@@ -284,7 +284,7 @@ void ScaleKernel(EnergyModel& model, KernelRows& k, const uint64_t count, const 
         if (!std::isnan(row.measuredJ))
         {
             predictions.push_back(k.predictions[i]);
-            measuredDynamic.push_back(row.measuredJ - model.BaselineW(row.measuredTemperatureC) * row.measuredS);
+            measuredDynamic.push_back(row.measuredJ - model.BaselineW(row.measuredTemperatureC, row.smClockMHz) * row.measuredS);
         }
     }
 
@@ -316,7 +316,15 @@ int Report(const EnergyModel& fileModel, std::vector<TuneRow>& rows, const Optio
     const double maxSlowdown = options.maxSlowdownPct.has_value() ? options.maxSlowdownPct.value() / 100.0 : NaN;
     const double maxEnergyIncrease = options.maxEnergyIncreasePct.has_value() ? options.maxEnergyIncreasePct.value() / 100.0
         : NaN;
-    std::cout << "\nModel: " << model.DeviceName() << " at " << Fixed(model.ClockMHz(), 0) << " MHz, relative sd of the "
+    std::string added;
+
+    for (const double mhz : model.AddedClocksMHz())
+    {
+        added += (added.empty() ? " (added clocks: " : ", ") + Fixed(mhz, 0);
+    }
+
+    std::cout << "\nModel: " << model.DeviceName() << " at " << Fixed(model.ClockMHz(), 0) << " MHz"
+        << (added.empty() ? "" : added + " MHz)") << ", relative sd of the "
         << "dynamic energy " << Fixed(100.0 * model.RelativeSd(), 1) << " %, power limit "
         << (std::isnan(model.PowerLimitW()) ? std::string("none") : Fixed(model.PowerLimitW(), 0) + " W")
         << ", accounting " << options.accounting
@@ -673,7 +681,10 @@ int RunTune(const Options& options)
     }
 
     // The measured energy charges the model's baseline over the kernel time and the rest over the wall time.
-    meter.baselineW = [model](const double temperatureC) { return model.BaselineW(temperatureC); };
+    meter.baselineW = [model](const double temperatureC, const double smClockMHz)
+    {
+        return model.BaselineW(temperatureC, smClockMHz);
+    };
     EnergyTuner energyTuner(tuner, meter);
 
     for (const auto& name : options.tune)
@@ -730,7 +741,7 @@ int RunTune(const Options& options)
 
             if (gapRow->measuredPowerW > 0.0)
             {
-                const double below = model.BaselineW(gapRow->measuredTemperatureC) - gapRow->measuredPowerW;
+                const double below = model.BaselineW(gapRow->measuredTemperatureC, gapRow->smClockMHz) - gapRow->measuredPowerW;
                 energyTuner.SetGapBelowBaselineW(below);
                 std::cout << "Power between launches: " << Text(gapRow->measuredPowerW, 4) << " W, " << Text(below, 3)
                     << " W below the model's baseline\n";

@@ -93,11 +93,10 @@ def probe_rows(prefix):
             and r.get("active_sms", "all") == "all"]
 
 
-def probe_table(power_prefixes, counters_prefixes, busy_scale=None, checks=False):
-    """The probes (Probe tuples) and the energy table of the power run with the most sleep baselines, its baseline slope the
-    mean over the runs with three sleeps or more.
-    With several power runs, a probe's energy is the mean over the runs that have it; with several counter runs, its
-    counts come from the first that has it. The CHECK_PROBES are left out, or with `checks` returned as the only probes."""
+def probe_energies(power_prefixes):
+    """The probe energies per access (pJ) of power runs, by key (level, operation, width), with the energy table of the run
+    with the most sleep baselines (its baseline slope the mean over the runs with three sleeps or more) and the times per
+    access (ns). No counters are needed: tools/add_clock.py prices another clock from these and a model file's counts."""
     tables, collected, times = [], collections.defaultdict(list), collections.defaultdict(list)
     for prefix in power_prefixes:
         with open(prefix + "_energy_table.json") as file:
@@ -144,7 +143,15 @@ def probe_table(power_prefixes, counters_prefixes, busy_scale=None, checks=False
     sloped = [t["baseline"]["slope_w_per_c"] for t in tables if t["baseline"].get("runs", 3) >= 3] \
         or [t["baseline"]["slope_w_per_c"] for t in tables]
     table["baseline"] = dict(table["baseline"], slope_w_per_c=float(np.mean(sloped)))
+    return energies, table, times
 
+
+def probe_table(power_prefixes, counters_prefixes, busy_scale=None, checks=False):
+    """The probes (Probe tuples) and the energy table of the power run with the most sleep baselines, its baseline slope the
+    mean over the runs with three sleeps or more.
+    With several power runs, a probe's energy is the mean over the runs that have it; with several counter runs, its
+    counts come from the first that has it. The CHECK_PROBES are left out, or with `checks` returned as the only probes."""
+    energies, table, times = probe_energies(power_prefixes)
     probes = {}
     for row in (r for prefix in counters_prefixes for r in probe_rows(prefix)):
         key = key_of(row)

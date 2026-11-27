@@ -177,14 +177,16 @@ ktt::KernelConfiguration ParseConfiguration(ktt::Tuner& tuner, const ktt::Kernel
 
 } // namespace
 
-int RunRecount(const Options& options)
+// The kernels and configurations of an earlier --validate run (its PREFIX_validation.csv), in its order: valid rows, the
+// first measurement of each (--recount, --validate-from).
+static std::pair<std::vector<std::string>, std::map<std::string, std::vector<std::string>>> RunConfigurations(
+    const std::string& file)
 {
-    // The kernels and configurations of the earlier run, in its order: valid rows, the first measurement of each.
-    std::ifstream input(options.recountCsv);
+    std::ifstream input(file);
 
     if (!input)
     {
-        throw std::runtime_error("Unable to open " + options.recountCsv);
+        throw std::runtime_error("Unable to open " + file);
     }
 
     std::string line;
@@ -192,7 +194,7 @@ int RunRecount(const Options& options)
 
     if (line.rfind("kernel,configuration,valid,", 0) != 0)
     {
-        throw std::runtime_error(options.recountCsv + " is not the CSV of a --validate run");
+        throw std::runtime_error(file + " is not the CSV of a --validate run");
     }
 
     std::vector<std::string> kernels;
@@ -226,6 +228,12 @@ int RunRecount(const Options& options)
         }
     }
 
+    return {kernels, configurations};
+}
+
+int RunRecount(const Options& options)
+{
+    const auto [kernels, configurations] = RunConfigurations(options.recountCsv);
     GpuSession session(options);
     ktt::Tuner& tuner = session.GetTuner();
     EnergyTuner energy(tuner);
@@ -303,7 +311,8 @@ int RunRecount(const Options& options)
 int RunValidation(const Options& options)
 {
     GpuSession session(options);
-    std::cout << "Validation: " << options.validateConfigs << " random configurations each of";
+    std::cout << "Validation: " << (options.validateFromCsv.empty() ? std::to_string(options.validateConfigs) + " random"
+        : "the earlier run's") << " configurations each of";
 
     for (const auto& name : options.validate)
     {
@@ -345,11 +354,28 @@ int RunValidation(const Options& options)
         std::cout << "Input data of the kernels: " << options.validateData << "\n";
     }
 
+    // --validate-from: the configurations of an earlier run, instead of random ones.
+    std::map<std::string, std::vector<std::string>> replay;
+
+    if (!options.validateFromCsv.empty())
+    {
+        replay = RunConfigurations(options.validateFromCsv).second;
+        std::cout << "Configurations from " << options.validateFromCsv << "\n";
+    }
+
+    std::map<std::string, ktt::KernelId> kernelIds;
+
     for (const auto& name : options.validate)
     {
         const ValidationKernel kernel = AddValidationKernel(tuner, name, kernelPrefix + "../Examples/");
         energy.AddKernel(name, kernel.kernel, kernel.definition, kernel.compilerOptions);
         tuner.SetSearcher(kernel.kernel, std::make_unique<ktt::RandomSearcher>());
+        kernelIds[name] = kernel.kernel;
+
+        if (!options.validateFromCsv.empty() && replay[name].empty())
+        {
+            throw std::runtime_error(options.validateFromCsv + " has no valid configuration of " + name);
+        }
     }
 
     const ValidationKernel gap = AddValidationKernel(tuner, LaunchGapKernel, kernelPrefix + "../Examples/");
@@ -360,7 +386,22 @@ int RunValidation(const Options& options)
     for (const auto& name : options.validate)
     {
         std::cout << "\n=== Validation kernel " << name << ": time ===" << std::endl;
-        energy.TimeConfigurations(name, options.validateConfigs);
+
+        if (options.validateFromCsv.empty())
+        {
+            energy.TimeConfigurations(name, options.validateConfigs);
+            continue;
+        }
+
+        std::vector<ktt::KernelConfiguration> parsed;
+
+        for (const auto& text : replay.at(name))
+        {
+            parsed.push_back(ParseConfiguration(tuner, kernelIds.at(name), text));
+        }
+
+        std::cout << "  " << parsed.size() << " configurations from " << options.validateFromCsv << std::endl;
+        energy.TimeConfigurations(name, parsed);
     }
 
     std::cout << "\n=== Counters ===" << std::endl;

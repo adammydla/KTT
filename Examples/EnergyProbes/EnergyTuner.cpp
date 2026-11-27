@@ -314,7 +314,7 @@ void EnergyTuner::MeasurePower(TunedConfiguration& row, const double seconds)
 
     if (m_Meter.baselineW)
     {
-        const double baseline = m_Meter.baselineW(row.measuredTemperatureC);
+        const double baseline = m_Meter.baselineW(row.measuredTemperatureC, row.smClockMHz);
         row.measuredJ = baseline * row.measuredS + (row.measuredPowerW - baseline) * row.measuredWallS
             + m_Meter.gapBelowBaselineW * (row.measuredWallS - row.measuredS);
     }

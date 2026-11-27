@@ -203,6 +203,88 @@ void EnergyModel::Load(const nlohmann::json& root)
     m_ContextIdleW = NumberOr(baseline, "context_idle_w", NotANumber);
     m_Optional = counters.contains("optional") && counters.at("optional").is_array()
         ? counters.at("optional").get<std::vector<std::string>>() : DefaultOptional;
+
+    // Added clocks (tools/add_clock.py; energy_predictor.py Model reads them the same way).
+    if (root.contains("clocks") && root.at("clocks").is_object())
+    {
+        for (const auto& item : root.at("clocks").items())
+        {
+            const auto& entry = item.value();
+            const std::string where = file + ": clocks/" + item.key();
+
+            if (!entry.is_object() || !entry.contains("scales") || !entry.contains("baseline"))
+            {
+                throw std::runtime_error(where + " needs sm_clock_mhz, scales (SM, L2, DRAM) and a baseline");
+            }
+
+            AddedClock clock;
+            clock.mhz = entry.contains("sm_clock_mhz") ? entry.at("sm_clock_mhz").get<double>() : std::stod(item.key());
+            const auto& scales = entry.at("scales");
+            const double sm = scales.at("SM").get<double>();
+            const double l2 = scales.at("L2").get<double>();
+            const double dram = scales.at("DRAM").get<double>();
+
+            if (!(clock.mhz > 0.0) || !(sm > 0.0) || !(l2 > 0.0) || !(dram > 0.0) || !std::isfinite(clock.mhz)
+                || !std::isfinite(sm) || !std::isfinite(l2) || !std::isfinite(dram))
+            {
+                throw std::runtime_error(where + ": the clock and the scales must be positive numbers");
+            }
+
+            for (const auto& [name, energy] : m_Energies)
+            {
+                const double scale = name.rfind("DRAM", 0) == 0 ? dram : name.rfind("L2", 0) == 0 ? l2 : sm;
+                clock.energies.emplace_back(name, energy * scale);
+            }
+
+            const auto& clockBaseline = entry.at("baseline");
+            clock.baselineW = clockBaseline.at("mean_w").get<double>();
+            clock.baselineTemperatureC = clockBaseline.at("mean_temperature_c").get<double>();
+            clock.baselineSlope = clockBaseline.at("slope_w_per_c").get<double>();
+            m_Clocks.push_back(std::move(clock));
+        }
+    }
+}
+
+std::vector<double> EnergyModel::AddedClocksMHz() const
+{
+    std::vector<double> clocks;
+
+    for (const auto& clock : m_Clocks)
+    {
+        clocks.push_back(clock.mhz);
+    }
+
+    std::sort(clocks.begin(), clocks.end());
+    return clocks;
+}
+
+const EnergyModel::AddedClock* EnergyModel::ClockFor(const double smClockMHz) const
+{
+    if (std::isnan(smClockMHz) || !(smClockMHz > 0.0) || m_Clocks.empty())
+    {
+        return nullptr;
+    }
+
+    // The nearest of the calibration clock and the added ones (energy_predictor.py Model.clock_mhz).
+    const AddedClock* nearest = nullptr;
+    double distance = std::isnan(m_ClockMHz) ? std::numeric_limits<double>::infinity() : std::abs(smClockMHz - m_ClockMHz);
+
+    for (const auto& clock : m_Clocks)
+    {
+        if (std::abs(smClockMHz - clock.mhz) < distance)
+        {
+            distance = std::abs(smClockMHz - clock.mhz);
+            nearest = &clock;
+        }
+    }
+
+    return nearest != nullptr && std::abs(smClockMHz / nearest->mhz - 1.0) <= ClockTolerance ? nearest : nullptr;
+}
+
+double EnergyModel::PricedClockMHz(const double smClockMHz) const
+{
+    const AddedClock* clock = ClockFor(smClockMHz);
+    return clock != nullptr ? clock->mhz : m_ClockMHz;
 }
 
 double EnergyModel::IdlePowerW() const
@@ -358,9 +440,13 @@ std::vector<std::string> EnergyModel::MissingCounters(const CounterValues& count
     return missing;
 }
 
-double EnergyModel::BaselineW(const double temperatureC) const
+double EnergyModel::BaselineW(const double temperatureC, const double smClockMHz) const
 {
-    return std::isnan(temperatureC) ? m_BaselineW : m_BaselineW + m_BaselineSlope * (temperatureC - m_BaselineTemperatureC);
+    const AddedClock* clock = ClockFor(smClockMHz);
+    const double base = clock != nullptr ? clock->baselineW : m_BaselineW;
+    const double slope = clock != nullptr ? clock->baselineSlope : m_BaselineSlope;
+    const double reference = clock != nullptr ? clock->baselineTemperatureC : m_BaselineTemperatureC;
+    return std::isnan(temperatureC) ? base : base + slope * (temperatureC - reference);
 }
 
 // The same as events() and add_busy() of tools/energy_events.py; the comments there say why each event is what it is.
@@ -558,12 +644,15 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
     const double instructions = Count(counters, "smsp__inst_executed.sum");
     const auto scaleEntry = m_KernelScales.find(group);
     const double scale = scaleEntry != m_KernelScales.cend() ? scaleEntry->second.first : 1.0;
+    const AddedClock* clock = ClockFor(smClockMHz);
+    const auto& energies = clock != nullptr ? clock->energies : m_Energies;
+    const double pricedClockMHz = clock != nullptr ? clock->mhz : m_ClockMHz;
 
     for (size_t i = 0; i < prediction.events.size(); ++i)
     {
         const auto& [name, count] = prediction.events[i];
-        prediction.unscaledDynamicJ += count * m_Energies[i].second * 1e-12;
-        prediction.dynamicJ += count * m_Energies[i].second * 1e-12 * scale;
+        prediction.unscaledDynamicJ += count * energies[i].second * 1e-12;
+        prediction.dynamicJ += count * energies[i].second * 1e-12 * scale;
 
         if (count > 0.0 && std::find(m_Unpriced.cbegin(), m_Unpriced.cend(), name) != m_Unpriced.cend())
         {
@@ -581,13 +670,21 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
         }
     }
 
-    if (!std::isnan(smClockMHz) && !std::isnan(m_ClockMHz) && std::abs(smClockMHz / m_ClockMHz - 1.0) > ClockTolerance)
+    if (!std::isnan(smClockMHz) && !std::isnan(pricedClockMHz) && std::abs(smClockMHz / pricedClockMHz - 1.0) > ClockTolerance)
     {
+        std::string added;
+
+        for (const double mhz : AddedClocksMHz())
+        {
+            added += (added.empty() ? " (added clocks: " : ", ") + std::to_string(std::lround(mhz));
+        }
+
         prediction.warnings.push_back("SM clock " + std::to_string(std::lround(smClockMHz)) + " MHz, model calibrated at "
-            + std::to_string(std::lround(m_ClockMHz)) + " MHz: the prediction is only good for ranking");
+            + std::to_string(std::lround(m_ClockMHz)) + " MHz" + (added.empty() ? "" : added + " MHz)")
+            + ": the prediction is only good for ranking (tools/add_clock.py prices another clock)");
     }
 
-    const double awakeJ = BaselineW(temperatureC) * kernelS;
+    const double awakeJ = BaselineW(temperatureC, smClockMHz) * kernelS;
     double baselineSd = m_BaselineSdW * kernelS;
 
     if (std::isnan(temperatureC))

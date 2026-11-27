@@ -217,6 +217,10 @@ const std::vector<OptionSpec>& OptionSpecs()
             [](Options& o, const std::string& v) { o.tune = KernelList(v, "--tune"); }},
         {"--predict", "FILE", "the same choice from a --validate run's CSV (PREFIX_validation.csv), without a GPU",
             [](Options& o, const std::string& v) { o.predictCsv = v; }},
+        {"--validate-from", "FILE", "--validate: measure the configurations of an earlier --validate run (FILE: its\n"
+            "PREFIX_validation.csv) instead of random ones, for the kernels --validate names (the same configurations\n"
+            "at another clock, for example)",
+            [](Options& o, const std::string& v) { o.validateFromCsv = v; }},
         {"--recount", "FILE", "instead of the probes, the counter pass again over the configurations of a --validate run\n"
             "(FILE: its PREFIX_validation.csv), no power; writes PREFIX_recount.csv (tools/merge_counters.py)",
             [](Options& o, const std::string& v) { o.recountCsv = v; }},
@@ -366,6 +370,7 @@ void Check(Options& options)
     require(options.validateData == "example" || std::all_of(options.validate.cbegin(), options.validate.cend(),
         [](const std::string& k) { return SupportsDataMode(k); }), "--validate-data zeros or random: a kernel of --validate does not support it");
     require(!options.profile || options.validate.empty(), "--validate collects counters in a pass of its own, remove --profile");
+    require(options.validateFromCsv.empty() || !options.validate.empty(), "--validate-from goes with --validate");
     require(!options.lockClockMHz.has_value() || options.monitor, "--lock-clock needs the NVML monitor, remove --no-monitor");
 
     std::sort(options.duties.begin(), options.duties.end(), std::greater<uint64_t>());

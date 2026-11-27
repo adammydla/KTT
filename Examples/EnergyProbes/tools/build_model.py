@@ -142,6 +142,8 @@ def calibrate(model, prefixes, table, z=2.0):
             # scores with the same filter.
             group, off = m.at_model_clock(group, clock)
             off_clock += [(os.path.basename(prefix), kernel, m.number(r["sm_clock_mhz"])) for r in off]
+            if not group:  # every configuration of the kernel off the clock (at the power cap)
+                continue
             predictions = [model.predict(r, m.number(r["kernel_s"]), strict=False) for r in group]
             # The measured energies use the validation run's own baseline, so the comparison is on the dynamic part.
             errors = np.array([p.dynamic_j / m.number(r["dynamic_energy_j"]) - 1 for p, r in zip(predictions, group)])

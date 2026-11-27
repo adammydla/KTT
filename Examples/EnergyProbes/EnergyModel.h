@@ -70,7 +70,13 @@ public:
     explicit EnergyModel(const std::string& file);
 
     const std::string& DeviceName() const { return m_Device; }
-    double ClockMHz() const { return m_ClockMHz; }
+    double ClockMHz() const { return m_ClockMHz; } // the calibration clock
+
+    // Other SM clocks the file prices (tools/add_clock.py): one scale per clock domain (SM, L2, DRAM) on the calibration's
+    // energies and the baseline measured at that clock. Predict() and BaselineW() price a launch at the clock it ran at:
+    // the nearest of the calibration clock and the added ones if within 5 %, else the calibration clock (with a warning).
+    std::vector<double> AddedClocksMHz() const;
+    double PricedClockMHz(double smClockMHz) const; // NaN smClockMHz = the calibration clock
     double RelativeSd() const { return m_RelativeSd; }
 
     // The GPU's power limit (W; NVML reports it). A configuration whose predicted power is above it will not run at the
@@ -99,8 +105,10 @@ public:
     // The counters the model needs that `counters` does not have.
     std::vector<std::string> MissingCounters(const CounterValues& counters) const;
 
-    // Power of the GPU awake at the model's clock without work; temperatureC NaN = at the calibration's mean temperature.
-    double BaselineW(double temperatureC = std::numeric_limits<double>::quiet_NaN()) const;
+    // Power of the GPU awake without work at the model's clock (or the added clock smClockMHz selects, PricedClockMHz);
+    // temperatureC NaN = at the mean temperature of that clock's sleeps.
+    double BaselineW(double temperatureC = std::numeric_limits<double>::quiet_NaN(),
+        double smClockMHz = std::numeric_limits<double>::quiet_NaN()) const;
 
     // Event counts of one launch of kernelS seconds.
     std::vector<std::pair<std::string, double>> Events(const CounterValues& counters, double kernelS) const;
@@ -143,7 +151,17 @@ public:
         double maxEnergyIncrease = std::numeric_limits<double>::quiet_NaN()) const;
 
 private:
+    struct AddedClock
+    {
+        double mhz = 0.0;
+        std::vector<std::pair<std::string, double>> energies; // as m_Energies, times the clock's domain scales
+        double baselineW = 0.0;
+        double baselineTemperatureC = 0.0;
+        double baselineSlope = 0.0;
+    };
+
     void Load(const nlohmann::json& root);
+    const AddedClock* ClockFor(double smClockMHz) const; // null = the calibration clock
     double Value(const CounterValues& counters, const std::string& name) const; // NaN if absent, aliases resolved
     double Count(const CounterValues& counters, const std::string& name) const; // 0 if absent or negative
     double IndependentSd(const EnergyPrediction& prediction, const EnergyPrediction& other) const;
@@ -157,6 +175,7 @@ private:
     std::map<std::string, std::vector<std::string>> m_Aliases; // canonical name -> other names
     std::vector<std::string> m_LsuShared;
     std::vector<std::string> m_LsuGlobal;
+    std::vector<AddedClock> m_Clocks;
     double m_BusyScaleGbs = 95.0;
     double m_BaselineW = 0.0;
     double m_BaselineTemperatureC = 0.0;

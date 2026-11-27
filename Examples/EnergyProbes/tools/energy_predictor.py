@@ -59,6 +59,18 @@ VERSION = 1
 
 # A clock this far from the model's (relative) gets a warning: energies per event change with clock and voltage.
 CLOCK_TOLERANCE = 0.05
+# Other clocks (tools/add_clock.py, 2026-11-27): a model file may add clocks to its calibration clock, each with one scale
+# per clock domain on the calibration's energies and the baseline measured at that clock. The event counts do not change
+# with the clock (RTX 3090, 900-1800 MHz, handoff/clock_sweep_2026-11-19); the energy per event does, by voltage, and
+# differently for the SM, the L2 (a clock of its own) and the DRAM (fixed memory clock).
+CLOCK_DOMAINS = ("SM", "L2", "DRAM")
+
+
+def clock_domain(event):
+    """The clock domain of an event: DRAM, L2, or SM (instructions, L1, shared memory, constant cache)."""
+    return "DRAM" if event.startswith("DRAM") else "L2" if event.startswith("L2") else "SM"
+
+
 # An event without a price that makes up at least this share of a kernel's warp instructions gets a warning.
 UNPRICED_SHARE = 0.01
 
@@ -145,6 +157,19 @@ class Model:
             raise ModelError(f"{name}: events this tool does not know: {', '.join(unknown)}")
         self.unpriced = {event for event, entry in data["events"].items() if entry.get("status") == "no probe"}
         self.baseline = data["baseline"]
+        # The added clocks: MHz -> (energies per event, baseline).
+        self.clocks = {}
+        for key, entry in (data.get("clocks") or {}).items():
+            try:
+                mhz = float(entry.get("sm_clock_mhz", key))
+                scales = {domain: float(entry["scales"][domain]) for domain in CLOCK_DOMAINS}
+                baseline = {k: float(entry["baseline"][k]) for k in ("mean_w", "mean_temperature_c", "slope_w_per_c")}
+            except (KeyError, TypeError, ValueError, AttributeError):
+                raise ModelError(f"{name}: clocks/{key} needs sm_clock_mhz, scales ({', '.join(CLOCK_DOMAINS)}) and a "
+                                 "baseline (mean_w, mean_temperature_c, slope_w_per_c)")
+            if not all(0 < v < math.inf for v in scales.values()) or not 0 < mhz < math.inf:
+                raise ModelError(f"{name}: clocks/{key}: the clock and the scales must be positive numbers")
+            self.clocks[mhz] = ({event: pj * scales[clock_domain(event)] for event, pj in self.pj.items()}, baseline)
         self.uncertainty = data["uncertainty"]
         counters = data["counters"]
         self.required = list(counters["required"])
@@ -177,12 +202,30 @@ class Model:
             raise ModelError(f"{path}: not JSON ({error})")
         return cls(data, path)
 
-    def baseline_w(self, temperature_c=None):
-        """The power of the GPU awake at the model's clock without work, at a GPU temperature (default: the mean
-        temperature of the calibration)."""
-        base = float(self.baseline["mean_w"])
+    def clock_mhz(self, sm_clock_mhz=None):
+        """The clock a launch at `sm_clock_mhz` is priced at: of the calibration clock and the file's added clocks, the
+        nearest one if it is within CLOCK_TOLERANCE, else (or with no clock given) the calibration clock."""
+        calibration = float(self.device.get("sm_clock_mhz") or math.nan)
+        if not sm_clock_mhz or math.isnan(sm_clock_mhz) or not self.clocks:
+            return calibration
+        nearest = min([c for c in [calibration] + list(self.clocks) if not math.isnan(c)],
+                      key=lambda c: abs(c - sm_clock_mhz))
+        return nearest if abs(sm_clock_mhz / nearest - 1) <= CLOCK_TOLERANCE else calibration
+
+    def _at_clock(self, sm_clock_mhz):
+        """(clock, energies per event, baseline) for a launch at sm_clock_mhz (clock_mhz())."""
+        clock = self.clock_mhz(sm_clock_mhz)
+        if clock in self.clocks:
+            return (clock,) + self.clocks[clock]
+        return clock, self.pj, self.baseline
+
+    def baseline_w(self, temperature_c=None, sm_clock_mhz=None):
+        """The power of the GPU awake without work at the model's clock (or the file's added clock that sm_clock_mhz
+        selects, clock_mhz()), at a GPU temperature (default: the mean temperature of that clock's sleeps)."""
+        baseline = self._at_clock(sm_clock_mhz)[2]
+        base = float(baseline["mean_w"])
         if temperature_c is not None and not math.isnan(temperature_c):
-            base += float(self.baseline["slope_w_per_c"]) * (temperature_c - float(self.baseline["mean_temperature_c"]))
+            base += float(baseline["slope_w_per_c"]) * (temperature_c - float(baseline["mean_temperature_c"]))
         return base
 
     def idle_power_w(self):
@@ -272,10 +315,11 @@ class Model:
 
         counts = self.events(counters, kernel_s)
         scale = float(self.kernel_scales[group][0]) if group in self.kernel_scales else 1.0
-        parts = {name: counts[name] * self.pj.get(name, 0.0) * 1e-12 * scale for name in energy_events.EVENTS}
+        clock, pj, _ = self._at_clock(sm_clock_mhz)
+        parts = {name: counts[name] * pj.get(name, 0.0) * 1e-12 * scale for name in energy_events.EVENTS}
         dynamic = sum(parts.values())
         unscaled = dynamic / scale
-        awake = self.baseline_w(temperature_c) * kernel_s
+        awake = self.baseline_w(temperature_c, sm_clock_mhz) * kernel_s
 
         instructions = energy_events.counter(self._canonical(counters), "smsp__inst_executed.sum")
         for name in sorted(self.unpriced):
@@ -288,10 +332,11 @@ class Model:
         if device_name and self.device.get("name") and device_name != self.device["name"]:
             warnings.append(f"the model was calibrated on {self.device['name']}, this GPU is {device_name}: check it with "
                             "tools/check_model.py")
-        clock = float(self.device.get("sm_clock_mhz") or math.nan)
         if sm_clock_mhz and not math.isnan(clock) and abs(sm_clock_mhz / clock - 1) > CLOCK_TOLERANCE:
-            warnings.append(f"SM clock {sm_clock_mhz:.0f} MHz, model calibrated at {clock:.0f} MHz: energies per event "
-                            "change with the clock, the prediction is only good for ranking")
+            warnings.append(f"SM clock {sm_clock_mhz:.0f} MHz, model calibrated at {clock:.0f} MHz"
+                            + (f" (added clocks: {', '.join(f'{c:.0f}' for c in sorted(self.clocks))} MHz)" if self.clocks else "")
+                            + ": energies per event change with the clock, the prediction is only good for ranking "
+                            "(tools/add_clock.py prices another clock)")
 
         relative = float(self.uncertainty["dynamic_relative_sd"])
         baseline_sd = float(self.uncertainty.get("baseline_sd_w", 0.0)) * kernel_s
@@ -569,8 +614,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", required=True, help="model file (tools/build_model.py)")
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--ktt", help="KTT output file (JSON) of a tuning run with CUPTI profiling")
-    source.add_argument("--csv", help="PREFIX_validation.csv of a --validate run")
+    source.add_argument("--ktt", help="KTT output file (JSON) of a tuning run with CUPTI profiling; several, comma-separated "
+                        "(runs at different SM clocks: the choice is then a configuration and a clock)")
+    source.add_argument("--csv", help="PREFIX_validation.csv of a --validate run; several, comma-separated")
     parser.add_argument("--objective", choices=OBJECTIVES, default="energy", help="what to minimise (default energy)")
     parser.add_argument("--max-slowdown", type=float, help="only configurations at most this many %% slower than the "
                         "fastest")
@@ -597,15 +643,30 @@ def main():
         model.power_limit_w = file_power_limit(model) if arguments.power_limit is None else (arguments.power_limit or None)
         model.accounting = arguments.accounting
         model.idle_w = arguments.idle_w
-        kernels = from_ktt_json(arguments.ktt) if arguments.ktt else from_validation_csv(arguments.csv)
-        device = ktt_device(arguments.ktt) if arguments.ktt else None
+        paths = (arguments.ktt or arguments.csv).split(",")
+        kernels = collections.OrderedDict()
+        devices = set()
+        for path in paths:
+            for kernel, configurations in (from_ktt_json(path) if arguments.ktt else from_validation_csv(path)).items():
+                kernels.setdefault(kernel, []).extend(configurations)
+            devices |= {ktt_device(path)} if arguments.ktt else set()
+        devices.discard(None)
+        if len(devices) > 1:
+            raise ModelError("the KTT outputs come from different GPUs: " + ", ".join(sorted(devices)))
+        device = devices.pop() if devices else None
+        # Runs at different clocks: each configuration is priced at its clock (Model.clock_mhz()), and its label names it.
+        for kernel, configurations in kernels.items():
+            if len({model.clock_mhz(c[4]) for c in configurations}) > 1:
+                kernels[kernel] = [(f"{label} @ {model.clock_mhz(clock):.0f} MHz", counters, seconds, temperature, clock)
+                                   for label, counters, seconds, temperature, clock in configurations]
         if device and model.device.get("name") and device != model.device["name"] \
                 and not arguments.allow_uncalibrated_device:
             raise ModelError(f"the model was calibrated on {model.device['name']}, the KTT output is from {device}: calibrate "
                              "that GPU, or pass --allow-uncalibrated-device to use the model anyway")
         if not kernels:
             raise ModelError("no configuration with counters and a duration in the input")
-        print(f"Model: {model.device.get('name')} at {model.device.get('sm_clock_mhz')} MHz, "
+        print(f"Model: {model.device.get('name')} at {model.device.get('sm_clock_mhz')} MHz"
+              + (f" (added clocks: {', '.join(f'{c:.0f}' for c in sorted(model.clocks))} MHz)" if model.clocks else "") + ", "
               f"{sum(1 for v in model.pj.values() if v > 0)} priced events, relative sd of the dynamic energy "
               f"{100 * float(model.uncertainty['dynamic_relative_sd']):.1f} %, power limit "
               f"{f'{model.power_limit_w:.0f} W' if model.power_limit_w else 'none'}, accounting {model.accounting}"

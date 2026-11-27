@@ -40,6 +40,7 @@ struct Options
     std::string modelFile;             // --model-file: the model for --tune and --predict (tools/build_model.py)
     bool allowUncalibratedDevice = false; // --tune with a model of another GPU type (--allow-uncalibrated-device)
     std::string recountCsv;            // --recount: a --validate run's CSV whose configurations are counted again
+    std::string validateFromCsv;       // --validate-from: a --validate run's CSV whose configurations are measured again
     std::string predictCsv;            // --predict: a --validate run's CSV to predict without a GPU
     std::string analyzePrefix;         // --analyze: analyse the CSV of an earlier run instead of measuring
     bool dryRun = false;

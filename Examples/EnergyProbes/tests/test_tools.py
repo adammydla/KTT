@@ -1992,3 +1992,123 @@ def test_mixed_work_probes_price_as_documented():
     assert per_access(extra, "smsp__inst_executed_op_shared_ld.sum") * 32 == pytest.approx(8.0, rel=0.02)
     assert per_access(plain, "smsp__inst_executed_op_global_ld.sum") == pytest.approx(
         per_access(extra, "smsp__inst_executed_op_global_ld.sum"), rel=0.02)
+
+
+# ---- Other clocks (tools/add_clock.py, 2026-11-27) ----------------------------------------------------------------------
+
+def clocked_model(tmp_path, scales=None, mhz=1350.0, baseline=None):
+    """The model file with one added clock (given scales and baseline), written to tmp_path."""
+    with open(MODEL) as file:
+        data = json.load(file)
+    data["clocks"] = {f"{mhz:.0f}": {"sm_clock_mhz": mhz, "scales": scales or {"SM": 1.1, "L2": 1.05, "DRAM": 1.0},
+                                     "baseline": baseline or {"mean_w": 120.0, "mean_temperature_c": 66.0,
+                                                              "slope_w_per_c": 0.5}}}
+    path = tmp_path / "clocked.model.json"
+    path.write_text(json.dumps(data))
+    return str(path), data
+
+
+def test_added_clock_prices_launches_at_their_clock(tmp_path, validation):
+    """A launch is priced at the nearest of the calibration clock and the added ones within 5 %: the SM, L2 and DRAM events
+    times their domain's scale and the added clock's baseline; further away, the calibration clock with a warning."""
+    path, _ = clocked_model(tmp_path)
+    plain, clocked = energy_predictor.Model.load(MODEL), energy_predictor.Model.load(path)
+    label, row, seconds, temperature, _ = next(iter(validation.values()))[0]
+    assert clocked.clock_mhz(1340) == 1350 and clocked.clock_mhz(1210) == 1200 and clocked.clock_mhz(1500) == 1200
+    assert clocked.clock_mhz(None) == 1200
+    at_cal = clocked.predict(row, seconds, temperature, 1200, strict=False)
+    reference = plain.predict(row, seconds, temperature, 1200, strict=False)
+    assert at_cal.energy_j == pytest.approx(reference.energy_j, rel=1e-12)
+    at_added = clocked.predict(row, seconds, temperature, 1345, strict=False)
+    expected = sum(count * plain.pj.get(event, 0.0) * 1e-12 * {"SM": 1.1, "L2": 1.05, "DRAM": 1.0}[
+        energy_predictor.clock_domain(event)] for event, count in at_added.events.items())
+    assert at_added.dynamic_j == pytest.approx(expected, rel=1e-12)
+    assert at_added.baseline_j == pytest.approx((120.0 + 0.5 * (temperature - 66.0)) * seconds, rel=1e-12)
+    assert not any("SM clock" in w for w in at_added.warnings)
+    far = clocked.predict(row, seconds, temperature, 1500, strict=False)
+    assert any("SM clock 1500 MHz" in w and "added clocks: 1350" in w for w in far.warnings)
+    with pytest.raises(energy_predictor.ModelError):
+        energy_predictor.Model(dict(json.load(open(path)), clocks={"1350": {"sm_clock_mhz": 1350, "scales": {"SM": 1}}}))
+
+
+def test_add_clock_recovers_a_known_scale(tmp_path):
+    """The reference probe run with every energy 10 % higher and its clock set to 1350 MHz: every domain's scale is 1.1
+    (the scales are fitted against each probe's own calibration energy); the entry is written and loads."""
+    def scaled(row):
+        if row.get("pj_per_access") not in (None, "", "-", "nan"):
+            row["pj_per_access"] = repr(1.1 * float(row["pj_per_access"]))
+    run = edited_rows(tmp_path, "Probes", "Clk1350", scaled)
+    with open(os.path.join(DATA, "Probes_energy_table.json")) as file:
+        table = json.load(file)
+    table["sm_clock_mhz"] = 1350.0
+    for fit in table["fits"]:
+        if fit.get("pj_per_access") is not None:
+            fit["pj_per_access"] *= 1.1
+    with open(run + "_energy_table.json", "w") as file:
+        json.dump(table, file)
+    output = str(tmp_path / "out.model.json")
+    result = tool("add_clock.py", "--model", MODEL, "--power", run, "--output", output)
+    entry = json.load(open(output))["clocks"]["1350"]
+    for domain in ("SM", "L2", "DRAM"):
+        assert entry["scales"][domain] == pytest.approx(1.1, rel=0.01), result.stdout
+    assert entry["baseline"]["mean_w"] == pytest.approx(table["baseline"]["mean_w"], abs=0.001)
+    assert energy_predictor.Model.load(output).clock_mhz(1350) == 1350
+    # The calibration clock itself is refused.
+    table["sm_clock_mhz"] = 1200.0
+    with open(run + "_energy_table.json", "w") as file:
+        json.dump(table, file)
+    refused = tool("add_clock.py", "--model", MODEL, "--power", run, "--output", output, check=False)
+    assert refused.returncode != 0 and "calibration clock" in refused.stdout
+
+
+def test_add_clock_scores_the_held_out_clock_as_documented(tmp_path):
+    """Run Clk1350_Few (sleeps and the global, compute and shared groups at 1350 MHz, 2026-11-20) added to the shipped
+    model, scored on Clk1350_Val (the 9 calibration kernels at 1350 MHz, never fitted on): scales SM 1.031, L2 1.004,
+    DRAM 1.030 from 35 probes; scatter 6.2 %, bias +1.5 % (handoff/clock_sweep_2026-11-19/SUMMARY.md)."""
+    clock = os.path.join(DATA, "clock")
+    output = str(tmp_path / "out.model.json")
+    result = tool("add_clock.py", "--model", MODEL, "--power", os.path.join(clock, "Clk1350_Few"), "--calibration",
+                  os.path.join(clock, "Clk1350_Val"), "--output", output)
+    entry = json.load(open(output))["clocks"]["1350"]
+    assert len(entry["fit"]["probes"]) == 35
+    assert entry["scales"]["SM"] == pytest.approx(1.031, abs=0.002)
+    assert entry["scales"]["L2"] == pytest.approx(1.004, abs=0.002)
+    assert entry["scales"]["DRAM"] == pytest.approx(1.030, abs=0.002)
+    assert entry["scores"]["dynamic_relative_sd"] == pytest.approx(0.062, abs=0.001), result.stdout
+    assert entry["scores"]["dynamic_bias"] == pytest.approx(0.015, abs=0.001), result.stdout
+    # Only the 13 simple probes: the scale fit still works, with a larger bias.
+    short = tool("add_clock.py", "--model", MODEL, "--power", os.path.join(clock, "Clk1350_Few"), "--probes", "short",
+                 "--output", output)
+    assert "13 probes (short)" in short.stdout
+
+
+def test_predictor_chooses_a_configuration_and_a_clock(tmp_path):
+    """Validation runs at two clocks given together: each configuration is priced at its clock and labelled with it."""
+    path, _ = clocked_model(tmp_path)
+    result = tool("energy_predictor.py", "--model", path, "--csv",
+                  os.path.join(DATA, "clock", "Clk1350_Val_validation.csv") + "," + VALIDATION, "--lenient")
+    assert "added clocks: 1350 MHz" in result.stdout
+    assert " @ 1350 MHz" in result.stdout and " @ 1200 MHz" in result.stdout
+
+
+@needs_binary
+def test_cpp_predictor_equals_python_at_added_clocks(tmp_path):
+    """C++ and Python price the same rows the same at an added clock (rows at 1350 MHz) and at the calibration clock."""
+    path, _ = clocked_model(tmp_path)
+    source = os.path.join(DATA, "clock", "Clk1350_Val_validation.csv")
+    prefix = str(tmp_path / "cpp")
+    result = program("--predict", source, "--model-file", path, "--output", prefix, "--lenient")
+    assert result.returncode == 0, result.stdout
+    assert "added clocks: 1350 MHz" in result.stdout
+    model = energy_predictor.Model.load(path)
+    model.power_limit_w = energy_predictor.file_power_limit(model)  # as --predict: the file's power limit (350 W)
+    python = {}
+    for kernel, configurations in energy_predictor.from_validation_csv(source).items():
+        for label, row, seconds, temperature, clock in configurations:
+            python[(kernel, label)] = model.predict(row, seconds, temperature, clock, label, strict=False)
+    rows = counter_table.read_rows(prefix + "_predicted.csv")
+    assert len(rows) == len(python)
+    for row in rows:
+        p = python[(row["kernel"], row["configuration"])]
+        assert float(row["predicted_j"]) == pytest.approx(p.energy_j, rel=1e-9)
+        assert float(row["predicted_dynamic_j"]) == pytest.approx(p.dynamic_j, rel=1e-9)

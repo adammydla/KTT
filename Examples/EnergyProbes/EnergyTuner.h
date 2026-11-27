@@ -35,14 +35,14 @@ struct MeterReading
 };
 
 // A power meter for MeasurePower: start() begins a measurement, stop() ends it and returns what it read. baselineW
-// (optional): the power of the GPU awake without work at a temperature (EnergyModel::BaselineW); with it the measured
+// (optional): the power of the GPU awake without work at a temperature and SM clock (EnergyModel::BaselineW); with it the measured
 // energy charges the baseline over the kernel's time only and the power above it over the wall time, as the validation
 // does, so that gaps between launches (KTT's overhead, tens of microseconds) do not make a short kernel look cheaper.
 struct PowerMeter
 {
     std::function<void()> start;
     std::function<MeterReading()> stop;
-    std::function<double(double temperatureC)> baselineW = {};
+    std::function<double(double temperatureC, double smClockMHz)> baselineW = {};
     // How far below the baseline the GPU draws between two launches (W, 0 = at the baseline). Every launch through KTT
     // waits for its NVML hook (a context synchronisation and a sampling thread, about 0.6 ms on an RTX 3090), and the
     // GPU idles meanwhile at its context-idle power, about 6 W below the sleep baseline (2026-11-17).

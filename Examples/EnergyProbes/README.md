@@ -69,6 +69,7 @@ G="--device 0 --clock-locked --mt4g ../../Examples/EnergyProbes/models/NVIDIA_Ge
 ./EnergyProbesCuda $G --validate transpose,atfconv --validate-data zeros --output Zeros # input data zeros (or random)
 ./EnergyProbesCuda $G --only lanes --output Lanes && ./EnergyProbesCuda $G --only lanes --profile --output LanesProfile  # partly idle warps
 ./EnergyProbesCuda $G --recount Validation_validation.csv --output ValRecount # counters again, no power
+./EnergyProbesCuda $G --validate all,heldout,heldout2 --validate-from Validation_validation.csv --output Val900 # the same configurations again (another clock)
 ./EnergyProbesCuda $G --only opcodes --output Opcodes && ./EnergyProbesCuda $G --only opcodes --profile --output OpcodesProfile  # single SASS opcodes
 ./EnergyProbesCuda $G --only banks,broadcast --output Broadcast && ./EnergyProbesCuda $G --only banks,broadcast --profile --output BroadcastProfile  # broadcast shared loads
 ./EnergyProbesCuda $G --only reuse --output Reuse && ./EnergyProbesCuda $G --only reuse --profile --output ReuseProfile  # operand reuse cache
@@ -101,6 +102,43 @@ and idle powers. On the 2080 Ti's validation run this transferred model had a to
 4.5 %; the 3090 model with only the 2080 Ti's baseline: 7.2 %; one factor for everything: 6.2 %) and the same max regret
 (0.9 %). Its dynamic energies are rougher (median bias over the kernels +10.5 % against +3.2 %), so calibrate before
 comparing different kernels.
+
+### Other clocks (about 17 minutes per clock)
+
+A model is calibrated at one SM clock. Another clock needs no counter run and no refit, only the sleeps and the
+global, compute and shared probe groups at that clock:
+
+```bash
+sudo nvidia-smi -i 0 -lgc 1350,1350                                       # hold the new clock
+./EnergyProbesCuda $G --expect-clock 1350 --only global,compute,shared --output Clk1350                  # 17 min
+./EnergyProbesCuda $G --expect-clock 1350 --validate all,heldout,heldout2 --validate-from Validation_validation.csv --output Clk1350Val  # optional: score it
+python3 $T/add_clock.py --model my_gpu.model.json --power Clk1350 --calibration Clk1350Val --output my_gpu.model.json
+```
+
+- **What `add_clock.py` stores.** One scale per clock domain is fitted on the probes against their energies at the
+  calibration clock. The domains are SM (instructions, L1, shared memory, constant cache), L2 and DRAM. The tool also
+  stores the baseline of the new clock's sleeps.
+- **How a prediction uses it.** `energy_predictor.py`, `--predict` and `--tune` price every launch at the clock it
+  ran at: the nearest of the calibration clock and the added ones, if within 5 %.
+- **Clock as a tuning parameter.** Give the predictor runs at several clocks (`--csv A.csv,B.csv` or
+  `--ktt A.json,B.json`). It then picks a configuration and a clock.
+- **Why it works** (RTX 3090, 900-1800 MHz, `handoff/clock_sweep_2026-11-19`):
+  - event counts do not change with the clock;
+  - the energy per event does, by voltage: SM work x0.9 at 900 MHz, x1.03 at 1350, x1.16 at 1500 and x1.8 at 1800;
+  - the L2 has a clock of its own;
+  - DRAM sectors cost the same at every clock.
+- **Scores.** On the 9 calibration kernels, scatter and bias of the dynamic energy per clock:
+
+  | clock | 900 | 1200 (calibration) | 1350 (held out) | 1500 | 1650 |
+  |---|---|---|---|---|---|
+  | scatter | 6.0 % | 6.1 % | 6.2 % | 6.6 % | 6.6 % |
+  | bias | -1.3 % | +0.7 % | +1.5 % | +0.6 % | +2.0 % |
+  | power error against NVML | 2.1 % | 2.2 % | 2.4 % | 3.0 % | 2.8 % |
+
+  Given runs at 900-1650 MHz, the model picked the cheapest clock in all 9 kernels (regret at most 2.9 %).
+- **Interpolating scales between clocks does not work:** the rise is not linear in the clock. Measure each clock.
+- **Above the power limit there is no fixed clock.** On the RTX 3090 at 1800 MHz most kernels ran at the 350 W limit, so
+  `add_clock.py` refuses when a domain has too few probes with an energy.
 
 ## Using the model in a tuner
 
@@ -225,6 +263,9 @@ What a tuner should know:
   by time there (both predictors say so when most configurations ran at another clock). The model earns its place
   where the GPU is below its power limit and the clock is constant, which is where configurations of equal time
   differ in energy.
+- **Other clocks** need `tools/add_clock.py` (see "Other clocks" above). Ranking inside a kernel holds even without it;
+  absolute energies do not (the 1200 MHz model at 1800 MHz: -30 %). On the RTX 3090 the energy-optimal clock was about
+  1350 MHz, not the 1200 MHz of the calibration.
 - **Kernels unlike the calibration kernels.** The bias between kernels comes from nine kernels. On the five frozen
   PolyBench kernels the ranking inside each kernel held (regret at most 0.9 %), but the biases spread wider (-21 to
   +32 %, sd 19.6 % against 3.4 %). Measure a few configurations for a kernel's scale before comparing it with other
@@ -263,6 +304,7 @@ What a tuner should know:
 | `tools/energy_events.py` | The events and how they are counted from counters (shared by the fit and the predictor) |
 | `tools/energy_model.py`, `tools/build_model.py` | The fit and its scores (at the model's clock; `--bootstrap N`); the model file |
 | `tools/fit_busy.py` | The DRAM busy event's scale on this GPU (a scan of the probe fit) |
+| `tools/add_clock.py` | Another SM clock for a model file, from a 17-minute probe run at that clock |
 | `tools/energy_breakdown.py` | Predicted against measured power and energy per configuration of `--validate` runs, and where the energy goes (baseline, compute, issue, L1/shared, L2, DRAM) |
 | `tools/energy_predictor.py` | Energy and recommendation from counters and time (also from a KTT output JSON) |
 | `tools/check_run.py`, `tools/check_model.py`, `tools/check_sass.py` | Checks of a probe run, of a model on a GPU, of the probes' machine code |
