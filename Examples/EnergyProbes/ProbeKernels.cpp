@@ -197,9 +197,12 @@ ktt::KernelId CreateProbeKernel(ktt::Tuner& tuner, const std::string& name, cons
     const uint64_t blocksPerSm = options.blocksPerSm;
     const double minTimeS = static_cast<double>(options.minTimeMs) / 1000.0;
     const double maxTimeS = static_cast<double>(options.maxTimeMs) / 1000.0;
+    // --settle monitor (not the warm-up, which runs a fixed time, and not the counter run, which has no power).
+    const bool settleByMonitor = SettlesByMonitor(options, monitor) && name != "warmup";
+    const double settleRelative = options.settleSemPct / 100.0;
 
     tuner.SetLauncher(kernel, [&stats, name, definition, countsId, blocks, configure, checkPlacement, blocksPerSm, monitor,
-        traceIntervalMs, minTimeS, maxTimeS](ktt::ComputeInterface& interface)
+        traceIntervalMs, minTimeS, maxTimeS, settleByMonitor, settleRelative](ktt::ComputeInterface& interface)
     {
         const auto& configuration = interface.GetCurrentConfiguration();
         const std::string key = name + "|" + configuration.GetString();
@@ -224,29 +227,48 @@ ktt::KernelId CreateProbeKernel(ktt::Tuner& tuner, const std::string& name, cons
 
         const auto begin = std::chrono::steady_clock::now();
 
+        LaunchStats launch;
+        const auto elapsed = [&begin]() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count(); };
+
         if (interface.GetProfiling(definition))
         {
             interface.RunKernelWithProfiling(definition);
+        }
+        else if (settleByMonitor && firstPass)
+        {
+            // --settle monitor: KTT runs the launcher once (no precise measurement); the launches repeat here until
+            // --min-time-ms has passed and the monitor's reading has settled, or until --max-time-ms.
+            bool settled = false;
+
+            do
+            {
+                interface.RunKernel(definition);
+                settled = elapsed() >= minTimeS && monitor->HasSettled(SettleWarmupS, SettleTailS, settleRelative);
+            }
+            while (!settled && elapsed() < maxTimeS);
+
+            launch.monitorSettle = true;
+            launch.powerSettled = settled ? 1 : 0;
         }
         else
         {
             interface.RunKernel(definition);
         }
 
-        LaunchStats launch;
-        launch.measureS = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+        launch.measureS = elapsed();
 
         if (firstPass && monitor != nullptr)
         {
             // KTT judges the power over its samples of about the last --min-time-ms, after sliding past the start of the
             // measurement, where NVML's 1 s average still holds the previous configuration's power. The trace starts a
-            // little earlier than KTT's timer, so its last 90 % of --min-time-ms matches KTT's window.
-            launch.trace = monitor->Stop(0.9 * minTimeS);
+            // little earlier than KTT's timer, so its last 90 % of --min-time-ms matches KTT's window. Under --settle
+            // monitor the row's power is the mean over the settled tail.
+            launch.trace = monitor->Stop(launch.monitorSettle ? SettleTailS : 0.9 * minTimeS);
         }
 
         // KTT repeats the kernel until its power samples of the last --min-time-ms stay within --max-power-diff of their
         // mean, or until --max-time-ms, when it only warns on the console: such a measurement ran out of time.
-        if (firstPass && minTimeS > 0.0 && maxTimeS > minTimeS)
+        if (firstPass && !launch.monitorSettle && minTimeS > 0.0 && maxTimeS > minTimeS)
         {
             launch.powerSettled = launch.measureS < maxTimeS ? 1 : 0;
         }
@@ -318,6 +340,19 @@ Row MakeRow(const ktt::KernelResult& result, const std::string& probe, const std
     if (const auto words = parameter("PARTIAL_WORDS"))
     {
         row.operation += "-" + std::to_string(words.value()) + "words";
+    }
+
+    // The optional group "l1broadcast": lanes that load one element (a check like the shared "-bcast" probes).
+    if (const auto group = parameter("GLOBAL_GROUP"); group.has_value() && group.value() > 1)
+    {
+        row.operation += "-bcast" + std::to_string(group.value());
+    }
+
+    // The optional group "l1stride": the bytes between the elements of consecutive lanes.
+    if (const auto stride = parameter("LANE_STRIDE"); stride.has_value()
+        && stride.value() != parameter("WIDTH").value_or(DefaultWidth))
+    {
+        row.operation += "-lane" + std::to_string(stride.value());
     }
 
     // The optional groups "mix" and "saturate": the work added to every access.
@@ -445,6 +480,20 @@ Row MakeRow(const ktt::KernelResult& result, const std::string& probe, const std
 
     const auto& computation = result.GetResults()[0];
     row.durationS = static_cast<double>(computation.GetDuration()) * 1e-9;
+    const bool monitorSettle = statsIterator != stats.cend() && statsIterator->second.monitorSettle;
+
+    if (monitorSettle)
+    {
+        // The launches the launcher repeated: their mean duration (accesses per launch are the mean over them too).
+        double sum = 0.0;
+
+        for (const auto& launchResult : result.GetResults())
+        {
+            sum += static_cast<double>(launchResult.GetDuration()) * 1e-9;
+        }
+
+        row.durationS = sum / static_cast<double>(result.GetResults().size());
+    }
 
     if (computation.HasCompilationData())
     {
@@ -473,6 +522,20 @@ Row MakeRow(const ktt::KernelResult& result, const std::string& probe, const std
         row.temperatureC = computation.GetTemperature();
     }
 
+    // --settle monitor: KTT measured no power; the row's power is nvmlDeviceGetPowerUsage over the settled tail (the reading
+    // the validation and the applications use, not the energy counter, which covers other rails on an RTX 3090), and its
+    // clocks and temperature are the trace's.
+    if (monitorSettle && statsIterator->second.trace.has_value())
+    {
+        const TraceSummary& trace = statsIterator->second.trace.value();
+        row.hasPower = !std::isnan(trace.sampledPowerW);
+        row.powerW = trace.sampledPowerW;
+        row.energyJ = row.powerW * row.durationS;
+        row.smClockMHz = trace.meanClockMHz;
+        row.memoryClockMHz = trace.meanMemoryClockMHz;
+        row.temperatureC = trace.meanTemperatureC;
+    }
+
     if (row.accesses > 0 && row.width > 0 && IsProbeRow(row))
     {
         row.bandwidthGBs = static_cast<double>(row.accesses * row.width) / row.durationS * 1e-9;
@@ -489,8 +552,13 @@ Row MakeRow(const ktt::KernelResult& result, const std::string& probe, const std
     return row;
 }
 
+bool SettlesByMonitor(const Options& options, const NvmlMonitor* monitor)
+{
+    return options.settle == "monitor" && monitor != nullptr && !options.profile;
+}
+
 std::vector<ktt::KernelResult> RunProbe(ktt::Tuner& tuner, const ktt::KernelId kernel, const std::string& label,
-    const std::string& outputPrefix, const ktt::PreciseMeasurementParameters& precise)
+    const std::string& outputPrefix, const std::optional<ktt::PreciseMeasurementParameters>& precise)
 {
     std::cout << "\n=== Probe " << label << " ===" << std::endl;
     const auto results = tuner.Tune(kernel, nullptr, precise);

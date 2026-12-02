@@ -1,0 +1,1 @@
+RTX 2080 Ti runs of the lean bundle (v2, 2026-11-15; handoffs_from_different_servers/rtx2080ti_v2): the 16-byte write probes still had the pre-2026-11-16 SASS (2-3 blocks per SM). Kept for the tests that document v2 findings (check_run failures, the transfer of the 3090 model). The shipped 2080 Ti model is built from ../rtx2080ti (v4) since 2026-11-30.

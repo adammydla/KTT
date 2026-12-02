@@ -24,7 +24,7 @@ deep idle.
 ## The GPU without work (application probes)
 
 `app_energy.py probes` runs `apps/AppProbes.cu` (`apps/build_rodinia.sh` builds it) and fits the application model
-(`models/rtx3090_1200mhz.app.json`). Findings on the RTX 3090 at 1200 MHz:
+(the section `application` of `models/rtx3090.model.json`; `build_model.py --application` puts it there). Findings on the RTX 3090 at 1200 MHz:
 
 - **Deep idle.** 41-42 W, with or without a CUDA context (the model file's `idle_w`).
 - **Waking.** A process's first CUDA call creates its context and wakes the GPU, 0.53 s after the process starts
@@ -109,26 +109,35 @@ make their own input or read generated files (`apps/make_inputs.py`), at sizes w
 
 None of these kernels was used to fit or calibrate the model, and nothing was tuned on them.
 
-## Results (RTX 3090, 1200 MHz; run `Rodinia1nc`, model 2d90caf0)
+## Results (RTX 3090, 1200 MHz; run `Rodinia1nc`, model 1820609a)
 
 Over three runs the process energy has a standard deviation of 0.3-3.5 % of its mean (5-11 J). Errors of the
 prediction:
 
 | Application | Process energy (J) | Model, as NVML shows it | Model, not filtered | With the opcode table (not filtered) | Antepara et al.'s form | After the exit, measured / predicted as NVML shows it (J) |
 |---|---|---|---|---|---|---|
-| gaussian | 494.7 | -3.0 % | +1.2 % | +1.4 % | -48.1 % | 206 / 226 |
+| gaussian | 494.7 | -3.0 % | +1.2 % | +1.3 % | -48.1 % | 206 / 226 |
 | lud | 490.4 | +2.0 % | +10.8 % | +11.5 % | -24.1 % | 301 / 249 |
 | hotspot | 1028.8 | +4.6 % | +6.3 % | +3.0 % | -44.5 % | 148 / 224 |
 | particlefilter | 1481.6 | -0.6 % | +1.7 % | +2.2 % | -60.7 % | 187 / 241 |
 | lavaMD | 549.3 | +0.2 % | +3.7 % | +2.2 % | -25.4 % | 196 / 226 |
-| streamcluster | 1606.9 | +0.2 % | +1.2 % | +1.2 % | -52.5 % | 179 / 222 |
-| needle | 239.3 | -4.5 % | +2.7 % | +2.7 % | -52.9 % | 143 / 223 |
+| streamcluster | 1606.9 | +0.0 % | +1.0 % | +1.0 % | -52.5 % | 179 / 222 |
+| needle | 239.3 | -4.9 % | +2.2 % | +2.2 % | -52.9 % | 143 / 223 |
 | pathfinder | 1208.2 | -0.3 % | +1.1 % | +1.1 % | -57.2 % | 150 / 223 |
-| mean of the absolute errors | | 1.9 % | 3.6 % | 3.2 % | 45.7 % | |
+| mean of the absolute errors | | 1.9 % | 3.5 % | 3.0 % | 45.7 % | |
 
-Above the deep idle (process energy minus the deep idle power over the wall time), the mean absolute error is 3.9 %
-(3.1 % with the opcode table, 75 % for Antepara et al.'s form). With the after-exit energy, the whole run is predicted
-within -5.3 to +18 % (needle's after-exit energy varies most between runs, sd 35 J).
+Above the deep idle (process energy minus the deep idle power over the wall time), the mean absolute error is 3.7 %
+(2.9 % with the opcode table, 75 % for Antepara et al.'s form).
+
+Since 2026-11-27 (review of that day) the awake baseline is charged once over the time some GPU operation runs, so that
+overlapping kernels and copies do not count it twice; copies add their power above it, moved to the application's
+temperature; opcode corrections of lane-priced pipes use active lanes; the NVML filter is the app model's (`probes`
+measures it). On these runs only gaussian, streamcluster and needle moved, by at most 0.5 points (copy temperatures).
+The model is 1820609a: 2d90caf0 rebuilt with the launch's time for the busy event (prices within 0.03 %). Since 2026-11-28 the shipped model is 68718ea4; these results are of 1820609a, kept in
+`tests/data/previous_model/`.
+
+With the after-exit energy, the whole run is predicted within -5.3 to +18 % (needle's after-exit energy varies most
+between runs, sd 35 J).
 
 What this shows:
 
@@ -154,7 +163,7 @@ What this shows:
 - **hotspot (+6.3 %)** mixes float data with double literals (`2.0 * t`). So it runs F2F conversions, DADD and a DFMA by a
   constant on the fp64 pipe, which the model prices at a random-operand DFMA. The opcode table prices them apart
   (+3.0 %); see "Opcodes within a pipe" in [PROBES.md](PROBES.md).
-- **Host- and copy-heavy applications** (streamcluster, needle, pathfinder: 2-30 % GPU busy) are within 1.1-2.7 %. Here
+- **Host- and copy-heavy applications** (streamcluster, needle, pathfinder: 2-30 % GPU busy) are within 1.0-2.2 %. Here
   the idle states decide the energy. Without the wake-up delay they were 3.4-16 % high.
 - **Antepara et al.'s form** (P = Pconst + sum of e x bandwidth + e x FLOP rate, with this GPU's energies per byte and
   per FLOP computed their way: above the idle power, at full rate, marginal per level; L1 1.7, L2 over L1 7.3, DRAM over
@@ -241,6 +250,8 @@ fitted. The kernel model is unchanged (2d90caf0). Earlier states of the comparis
 2. with the wake-up delay: +0.7 to +18.7 %;
 3. with the in-situ baseline: +0.7 to +9.9 % (flushed counters).
 4. no flush, not filtered: +1.1 to +10.8 % (mean 3.6 %); as NVML shows it: -4.5 to +4.6 % (mean 1.9 %).
+5. the same with the baseline charged once over busy time and copies moved to the run's temperature (2026-11-27):
+   +1.0 to +10.8 % (mean 3.5 %); as NVML shows it: -4.9 to +4.6 % (mean 1.9 %).
 
 Limits:
 - one GPU at one locked clock;
@@ -257,11 +268,20 @@ apps/build_rodinia.sh ../../../third_party/rodinia_src/gpu-rodinia/cuda ../../..
 python3 apps/make_inputs.py ../../../third_party/rodinia_build/inputs
 B=../../../third_party/rodinia_build
 python3 tools/app_energy.py probes  --device 1 --build $B --out my_gpu.app.json                     # 12 min
-python3 tools/app_energy.py measure --device 1 --build $B --apps apps/rodinia.json --out Run        # 14 min
-python3 tools/app_energy.py profile --device 1 --build $B --apps apps/rodinia.json --model models/rtx3090_1200mhz.model.json --out Run   # 15 min
-python3 tools/app_energy.py score --model models/rtx3090_1200mhz.model.json --app-model my_gpu.app.json --run Run \
-    --apps apps/rodinia.json --opcodes models/rtx3090_1200mhz.opcodes.json
+python3 tools/app_energy.py measure --device 1 --build $B --apps apps/rodinia.json --app-model my_gpu.app.json --out Run   # 14 min
+python3 tools/app_energy.py profile --device 1 --build $B --apps apps/rodinia.json --model models/rtx3090.model.json --out Run   # 15 min
+python3 tools/app_energy.py score --model models/rtx3090.model.json --app-model my_gpu.app.json --run Run \
+    --apps apps/rodinia.json   # the opcode table: the model file's section (--opcodes FILE, --no-opcodes)
 ```
 
 Set `CUDA_DEVICE_ORDER=PCI_BUS_ID` on machines with several GPUs. Nothing else may run on the GPU. `--only NAME,...`
-picks applications. Nsight Systems needs a writable `TMPDIR` (the harness sets it to the run's work folder).
+picks applications.
+
+On another GPU (since 2026-11-27):
+- `probes` measures NVML's filter, its window and update period, from the ends of its steady copy probes. It stores
+  them in the app model's `"nvml"`; `measure --app-model` and `score` use them. Files without them get the RTX 3090's:
+  a 1 s window, an update every 0.5 s and a 0.5 s delay. The RTX 2080 Ti reports instantaneous power.
+- `profile` asks Nsight Compute for the metrics of the GPU of `--device`; `--chip NAME` names a chip instead
+  (`ncu --list-chips`).
+- The copy probes move pseudorandom words, not a constant byte, so that their bus toggles bits as real data does. App
+  models measured before 2026-11-27 copied a constant byte. Nsight Systems needs a writable `TMPDIR` (the harness sets it to the run's work folder).

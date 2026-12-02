@@ -333,7 +333,9 @@ ValidationKernel AddReduction(ktt::Tuner& tuner, const std::string& directory)
         ktt::DimensionVector(n), ktt::DimensionVector(1));
     const ktt::KernelId kernel = tuner.CreateSimpleKernel("Reduction", definition);
 
-    const std::vector<float> src = InputFloats(RandomFloats(n, 0.0f, 1000.0f, 11), 1011);
+    // Zero-mean values (since 2026-11-27): the atomic sums over back-to-back launches stay a bounded random walk instead
+    // of growing every launch.
+    const std::vector<float> src = InputFloats(RandomFloats(n, -500.0f, 500.0f, 11), 1011);
     const std::vector<float> dst(16, 0.0f);
     const ktt::ArgumentId srcId = tuner.AddArgumentVector(src, ktt::ArgumentAccessType::ReadOnly);
     const ktt::ArgumentId dstId = tuner.AddArgumentVector(dst, ktt::ArgumentAccessType::ReadWrite);
@@ -516,9 +518,10 @@ ValidationKernel AddBicg(ktt::Tuner& tuner, const std::string& directory)
         ktt::DimensionVector(1, 1), ktt::DimensionVector(1, 1));
     const ktt::KernelId kernel = tuner.CreateSimpleKernel("Bicg", definition);
 
-    const std::vector<float> a = RandomFloats(static_cast<size_t>(m) * n, 0.0f, 100.0f, 21);
-    const std::vector<float> x1 = RandomFloats(static_cast<size_t>(m), 0.0f, 100.0f, 22);
-    const std::vector<float> x2 = RandomFloats(static_cast<size_t>(n), 0.0f, 100.0f, 23);
+    // Zero-mean values (since 2026-11-27), as for Reduction.
+    const std::vector<float> a = RandomFloats(static_cast<size_t>(m) * n, -50.0f, 50.0f, 21);
+    const std::vector<float> x1 = RandomFloats(static_cast<size_t>(m), -50.0f, 50.0f, 22);
+    const std::vector<float> x2 = RandomFloats(static_cast<size_t>(n), -50.0f, 50.0f, 23);
     const std::vector<float> y1(static_cast<size_t>(n), 0.0f);
     const std::vector<float> y2(static_cast<size_t>(m), 0.0f);
     const ktt::ArgumentId aId = tuner.AddArgumentVector(a, ktt::ArgumentAccessType::ReadOnly);
@@ -673,15 +676,18 @@ ValidationKernel AddPolyBench(ktt::Tuner& tuner, const std::string& name, const 
         const int nj = 1024;
         const size_t elements = static_cast<size_t>(ni) * nj;
         definition = tuner.AddKernelDefinitionFromFile(name, file, ktt::DimensionVector(1, 1), ktt::DimensionVector(1, 1));
+        // C = beta C + alpha A B^T runs back to back within a measurement and C is not reset: with beta = 1.2 it reached
+        // +INF after about 490 launches (the measurement ran up to 964). Since 2026-11-27 beta = 0.5 and zero-mean inputs
+        // keep C bounded over any number of launches.
         arguments = {tuner.AddArgumentScalar(ni), tuner.AddArgumentScalar(nj), tuner.AddArgumentScalar(1.5f),
-            tuner.AddArgumentScalar(1.2f),
-            tuner.AddArgumentVector(RandomFloats(elements, 0.0f, 1.0f, 44), ktt::ArgumentAccessType::ReadOnly)};
+            tuner.AddArgumentScalar(0.5f),
+            tuner.AddArgumentVector(RandomFloats(elements, -0.25f, 0.25f, 44), ktt::ArgumentAccessType::ReadOnly)};
         if (name == "syr2k")
         {
-            arguments.push_back(tuner.AddArgumentVector(RandomFloats(elements, 0.0f, 1.0f, 45),
+            arguments.push_back(tuner.AddArgumentVector(RandomFloats(elements, -0.25f, 0.25f, 45),
                 ktt::ArgumentAccessType::ReadOnly));
         }
-        arguments.push_back(tuner.AddArgumentVector(RandomFloats(static_cast<size_t>(ni) * ni, 0.0f, 1.0f, 46),
+        arguments.push_back(tuner.AddArgumentVector(RandomFloats(static_cast<size_t>(ni) * ni, -0.25f, 0.25f, 46),
             ktt::ArgumentAccessType::ReadWrite));
         sizeX = ni;
         sizeY = ni;
@@ -924,8 +930,10 @@ ValidationKernel AddAtfConvolution(ktt::Tuner& tuner, const std::string& directo
     // L_CB / NUM_WI iterations of NUM_WI + 4 values, the register tile P_CB iterations of 5).
     tuner.AddConstraint(kernel, {"NUM_WI_L_1", "NUM_WI_L_2"}, [](const std::vector<uint64_t>& v)
         { return v[0] * v[1] >= 32 && v[0] * v[1] <= 1024; });
-    tuner.AddConstraint(kernel, {"NUM_WG_L_1", "NUM_WI_L_1", "NUM_WG_L_2", "NUM_WI_L_2"}, [](const std::vector<uint64_t>& v)
-        { return v[0] * v[1] * v[2] * v[3] >= 82 * 256; });
+    // At least 256 threads per SM of this GPU (was 82 SMs, the RTX 3090's, until 2026-11-27).
+    const uint64_t computeUnits = tuner.GetCurrentDeviceInfo().GetMaxComputeUnits();
+    tuner.AddConstraint(kernel, {"NUM_WG_L_1", "NUM_WI_L_1", "NUM_WG_L_2", "NUM_WI_L_2"},
+        [computeUnits](const std::vector<uint64_t>& v) { return v[0] * v[1] * v[2] * v[3] >= computeUnits * 256; });
     tuner.AddConstraint(kernel, {"CACHE_L_CB", "L_CB_RES_DEST_LEVEL", "P_CB_RES_DEST_LEVEL", "L_CB_SIZE_L_1", "NUM_WI_L_1",
         "L_CB_SIZE_L_2", "NUM_WI_L_2"}, [](const std::vector<uint64_t>& v)
     {

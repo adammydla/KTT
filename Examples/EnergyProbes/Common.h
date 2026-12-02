@@ -28,6 +28,7 @@ constexpr double NaN = std::numeric_limits<double>::quiet_NaN();
 enum LoadOp : uint64_t
 {
     LoadDefault = 0,
+    LoadBypass = 1, // ld.global.cg: L1 bypassed (the optional group "bypass")
     LoadNone = 2,
     StoreDefault = 5,
     AtomicRed = 6, // red.global.add.u32, atomicAdd with unused result
@@ -116,6 +117,15 @@ std::string JoinList(const std::vector<uint64_t>& values, const std::string& sep
 // (`supportedMHz`, NVML's list), or `fallbackStepMHz` without a list. Empty too if either value is unknown (NaN).
 std::string ClockMismatch(const std::string& domain, const double expectedMHz, const double observedMHz,
     const std::vector<double>& supportedMHz, const double fallbackStepMHz);
+
+// Whether a power reading has settled (--settle monitor, 2026-11-27), from samples (time s, power W, energy counter J or
+// NaN) in time order: after warmupS + tailS, the last tailS seconds are split into 1-s bins (their means average out
+// instantaneous readings' jitter, as on an RTX 2080 Ti, and match the 1-s average of Ampere's reading); the drift between
+// the two halves of the tail and the standard error of the bin means must both be at most maxRelative of the mean. The
+// drift uses the energy counter where every sample has one (useEnergy), else the bin means. A thermal ramp keeps the
+// drift up, so it does not settle early.
+bool PowerSettled(const std::vector<double>& timesS, const std::vector<double>& powersW, const std::vector<double>& energiesJ,
+    double warmupS, double tailS, double maxRelative, bool useEnergy);
 
 nlohmann::json ToJson(const double value);
 

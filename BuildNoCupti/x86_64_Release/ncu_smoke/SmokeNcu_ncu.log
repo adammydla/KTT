@@ -1,0 +1,89 @@
+==WARNING== Note: Running with unmodified GPU clocks. If not controlled otherwise, profiling results may be inconsistent.
+==PROF== Connected to process 668815 (/home/xmydla/thesis/KTT/BuildNoCupti/x86_64_Release/EnergyProbesCuda)
+[Info] Initializing tuner for device NVIDIA GeForce RTX 3090
+Device: NVIDIA GeForce RTX 3090, 82 SMs, 328 blocks x 256 threads
+L1 size: 108288 B, L2 size: 6 MiB
+Footprints: L1 32 KiB, L2 2 MiB, DRAM 256 MiB; constant L1 1 KiB, L1.5 32 KiB
+Stripes: the 4 blocks of an SM access disjoint stripes; footprints from 64 MiB on are split over all 328 blocks (512 stripes, 164 MiB of the DRAM footprint accessed)
+Slow paths on sm_86: FP64 and DMMA at 1/64 of FP32
+Plan (the probes of a group in random order): idle power for 0 s (without a CUDA context, before the warm-up and at the end), warm-up 0 s, a sleep baseline, then every group followed by a sleep baseline:
+  compute      13 at duty 100     the empty loop, FFMA (x * x + c and three registers), DFMA, IMAD, HFMA2, HMMA, IMMA, MUFU, shuffle, barrier, the FFMA loop with branches, FFMA accumulators with a runtime index
+15 configurations (2 of them baselines), about 2 min of measurement if every power reading settles at once, at most 15 min
+WARNING: without the NVML monitor the GPU cannot be checked. On machines with several GPUs, run with CUDA_DEVICE_ORDER=PCI_BUS_ID so that KTT reads the power of the GPU it runs on.
+SM clock declared as locked (--clock-locked): rows at another clock than the baseline are withheld.
+
+=== Probe compute ===
+[Info] Starting offline tuning for kernel compute
+[Info] Generating configurations for kernel compute
+[Info] Total count of 13 configurations was generated in 1882us
+[Info] Searcher selected configuration 4: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 4, DUTY 100, UNROLL 16
+[Info] Launching configuration 1 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 4, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2949043us, kernel duration was 2948851us
+[Info] Searcher selected configuration 12: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 13, DUTY 100, UNROLL 16
+[Info] Launching configuration 2 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 13, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2433750us, kernel duration was 2433632us
+[Info] Searcher selected configuration 0: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 0, DUTY 100, UNROLL 16
+[Info] Launching configuration 3 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 0, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2432157us, kernel duration was 2432035us
+[Info] Searcher selected configuration 2: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 2, DUTY 100, UNROLL 16
+[Info] Launching configuration 4 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 2, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2442355us, kernel duration was 2442233us
+[Info] Searcher selected configuration 6: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 9, DUTY 100, UNROLL 16
+[Info] Launching configuration 5 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 9, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437644us, kernel duration was 2437524us
+[Info] Searcher selected configuration 9: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 12, DUTY 100, UNROLL 16
+[Info] Launching configuration 6 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 12, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2433350us, kernel duration was 2433228us
+[Info] Searcher selected configuration 5: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 6, DUTY 100, UNROLL 16
+[Info] Launching configuration 7 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 6, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2434087us, kernel duration was 2433971us
+[Info] Searcher selected configuration 7: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 10, DUTY 100, UNROLL 16
+[Info] Launching configuration 8 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 10, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2432539us, kernel duration was 2432418us
+[Info] Searcher selected configuration 8: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 11, DUTY 100, UNROLL 16
+[Info] Launching configuration 9 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 11, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2432427us, kernel duration was 2432286us
+[Info] Searcher selected configuration 1: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 1, DUTY 100, UNROLL 16
+[Info] Launching configuration 10 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 1, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437983us, kernel duration was 2437861us
+[Info] Searcher selected configuration 10: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 8, DUTY 100, UNROLL 16
+[Info] Launching configuration 11 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 8, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437838us, kernel duration was 2437719us
+[Info] Searcher selected configuration 11: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 5, DUTY 100, UNROLL 16
+[Info] Launching configuration 12 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 5, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437818us, kernel duration was 2437699us
+[Info] Searcher selected configuration 3: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 3, DUTY 100, UNROLL 16
+[Info] Launching configuration 13 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 3, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2441656us, kernel duration was 2441537us
+[Info] Ending offline tuning for kernel compute, total number of tested configurations is 13
+[Info] Saving kernel results to file: ncu_smoke/SmokeNcu_compute.json
+
+Wrote ncu_smoke/SmokeNcu.csv: 13 probe rows, one launch each, without counters (tools/ncu_counters.py adds Nsight Compute's)
+==PROF== Disconnected from process 668815
+==PROF== Report: /home/xmydla/thesis/KTT/BuildNoCupti/x86_64_Release/ncu_smoke/SmokeNcu_ncu.ncu-rep

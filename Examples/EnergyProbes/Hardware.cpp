@@ -240,7 +240,14 @@ Footprints ChooseFootprints(const Hardware& hardware, const Options& options)
     // DRAM: far larger than L2 so that almost every access misses.
     result.dram = hardware.l2Size.has_value() ? CeilPowerOfTwo(8 * hardware.l2Size.value()) : GiB;
     result.dram = std::max(result.dram, 256 * MiB);
-    result.dram = std::min({result.dram, 2 * GiB, FloorPowerOfTwo(hardware.globalMemory / 4)});
+    if (hardware.globalMemory > 0) // unknown memory size (0): no cap, rather than a DRAM footprint of 1 byte
+    {
+        result.dram = std::min({result.dram, 2 * GiB, FloorPowerOfTwo(hardware.globalMemory / 4)});
+    }
+    else
+    {
+        result.dram = std::min(result.dram, 2 * GiB);
+    }
 
     // DRAM footprints are split over all blocks, so that blocks on different SMs cannot convoy in L2. Only `blocks` of the
     // stripes are read, and that part must still be a DRAM footprint. A stripe needs two rows, and the data of one SM must
@@ -269,7 +276,7 @@ uint64_t ResidentBlocks(const uint64_t registers, const uint64_t blockSize, cons
     }
 
     const uint64_t partitions = 4;
-    const uint64_t registersPerPartition = 65536 / partitions;
+    const uint64_t registersPerPartition = hardware.registersPerMultiprocessor.value_or(65536) / partitions;
     const uint64_t perWarp = (registers * 32 + 255) / 256 * 256;
     const uint64_t warpsPerBlock = (blockSize + 31) / 32;
     const uint64_t byRegisters = registersPerPartition / perWarp * partitions / warpsPerBlock;

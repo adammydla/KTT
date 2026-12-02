@@ -50,6 +50,21 @@ int RunProbes(const Options& options)
         kernels.push_back(kernel);
     }
 
+    // --ncu-pass: the probes once each, nothing else (tools/ncu_counters.py runs this under Nsight Compute and adds the
+    // counts of every launch to the rows, in order).
+    if (options.ncuPass)
+    {
+        for (size_t i = 0; i < groups.size(); ++i)
+        {
+            session.Run(kernels[i], groups[i].name, groups[i].probe, "", "");
+        }
+
+        WriteCsv(session.GetRows(), options.outputPrefix + ".csv");
+        std::cout << "\nWrote " << options.outputPrefix << ".csv: " << session.GetRows().size() << " probe rows, one launch "
+            << "each, without counters (tools/ncu_counters.py adds Nsight Compute's)\n";
+        return 0;
+    }
+
     SleepBaselines sleeps(session, baseline.sleep, baseline.counts, 1 + groups.size());
 
     if (options.profile)

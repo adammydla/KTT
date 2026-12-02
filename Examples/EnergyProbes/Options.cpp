@@ -168,7 +168,7 @@ const std::vector<OptionSpec>& OptionSpecs()
         {"--only", "LIST", "probe groups to run (default all but tensor): global, compute, shared, latency, banks,\n"
             "constant, locality, sub-sector, write-path, misaligned, writes; tensor (optional, not part of\n"
             "the calibration): DMMA, sparse HMMA and FP8 mma.sync, checks of the tensor price; the other\n"
-            "optional groups (checks): lanes, opcodes, broadcast, reuse, mix, saturate",
+            "optional groups (checks): lanes, opcodes, broadcast, reuse, mix, saturate, bypass, l1broadcast, l1stride",
             [](Options& o, const std::string& v) { o.only = NameList(v, "--only", ProbeGroupNames()); }},
         {"--profile", "", "the counter run: CUPTI counters of every probe, at duty 100 with short windows (--duty 100\n"
             "--min-time-ms 500 --max-time-ms 1000 --warmup-s 10 --idle-s 0); the counts are a property of\n"
@@ -181,6 +181,18 @@ const std::vector<OptionSpec>& OptionSpecs()
             o.maxTimeMs = 1000;
             o.warmupS = 10;
             o.idleS = 0;
+        }},
+        {"--ncu-pass", "", "the counter run for Nsight Compute instead of KTT's CUPTI profiling (GPUs where KTT's\n"
+            "CUPTI Profiling API stops: Rubin and later): every probe configuration launched once, at duty 100,\n"
+            "without power, warm-up, sleeps or KTT profiling; run under tools/ncu_counters.py, which merges the\n"
+            "counts into the profile CSV",
+            [](Options& o, const std::string&)
+        {
+            o.ncuPass = true;
+            o.duties = {100};
+            o.warmupS = 0;
+            o.idleS = 0;
+            o.monitor = false;
         }},
         {"--quick", "", "the 4-minute run that tools/check_model.py compares with a model file: the global, compute\n"
             "and shared probes at duty 100, 5-10 s each. Not a calibration: one duty gives no fit",
@@ -209,8 +221,14 @@ const std::vector<OptionSpec>& OptionSpecs()
             "kernels that support them (transpose, reduction, atfconv, sortreduce, radixblocks, radixoffsets),\n"
             "to check whether data values move power",
             [](Options& o, const std::string& v) { o.validateData = v; }},
-        {"--validate-ms", "N", "--validate, --tune-measure: power measurement per configuration (default 4000)",
+        {"--validate-ms", "N", "--validate, --tune-measure: power measurement per configuration in ms (default 4000;\n"
+            "1000 for a --tune-measure that reads NVML's sample buffer)",
             [](Options& o, const std::string& v) { o.validateMs = Number(v, "--validate-ms"); }},
+        {"--power-reading", "WHAT", "--validate, --tune-measure: the power of a measurement, over its second half: usage\n"
+            "(nvmlDeviceGetPowerUsage, a 1-s mean that the driver updates every 0.5 s on Ampere), buffer\n"
+            "(nvmlDeviceGetSamples, a sample about every 20 ms; usage where the GPU keeps no buffer) or auto\n"
+            "(default: buffer for --tune-measure, usage for --validate)",
+            [](Options& o, const std::string& v) { o.powerReading = Choice(v, "--power-reading", {"auto", "usage", "buffer"}); }},
         {"--tune", "LIST", "instead of the probes, tune example kernels (names as for --validate) with the energy\n"
             "model: time and CUPTI counters of random configurations, no power measurement; prints the\n"
             "configuration to use and the ones the model cannot tell apart from it",
@@ -259,11 +277,11 @@ const std::vector<OptionSpec>& OptionSpecs()
             "them the model's choice, else the fastest (default 1)",
             [](Options& o, const std::string& v) { o.measureMarginPct = Fraction(v, "--measure-margin"); }},
         {"--measure-max", "N", "--tune-measure contenders: measure the choice and at most N - 1 of its contenders, the\n"
-            "best predicted first (default 0: all of them). On the random sweep of 2026-11-18 the measured best was\n"
-            "among the model's 5 best in 7 of 8 kernels and among its 10 best in all 8",
+            "best predicted first (default 10; 0: all of them). Offline on 26 kernel runs, 10 had the regret of\n"
+            "measuring all contenders (max 0.9 %) with at most 11 measurements instead of up to 42",
             [](Options& o, const std::string& v) { o.measureMax = Number(v, "--measure-max"); }},
         {"--tune-scale-configs", "N", "--tune-measure: also measure N configurations spread over each kernel's predicted\n"
-            "energy and take the kernel's scale from them (default 5 with more than one kernel, else 0)",
+            "energy and take the kernel's scale from them (default 8 with more than one kernel, else 0)",
             [](Options& o, const std::string& v) { o.tuneScaleConfigs = Number(v, "--tune-scale-configs"); }},
         {"--lenient", "", "--tune, --predict: counters the model needs and does not find, and values that are not\n"
             "finite, count as 0 with a warning (default: an error)",
@@ -298,7 +316,20 @@ const std::vector<OptionSpec>& OptionSpecs()
             "within --max-power-diff of their mean (default 10000)",
             [](Options& o, const std::string& v) { o.minTimeMs = Number(v, "--min-time-ms"); }},
         {"--max-time-ms", "N", "... or after N ms (default 60000)",
-            [](Options& o, const std::string& v) { o.maxTimeMs = Number(v, "--max-time-ms"); }},
+            [](Options& o, const std::string& v) { o.maxTimeMs = Number(v, "--max-time-ms"); o.maxTimeGiven = true; }},
+        {"--settle", "MODE", "when a probe's power measurement ends: monitor (default with the NVML monitor: the drift\n"
+            "between the halves of its last 4 s (from their 1-s means) and their standard error both below --settle-sem-pct, after\n"
+            "--min-time-ms; at most --max-time-ms, default then 30000) or ktt (KTT's precise measurement, --max-power-diff)",
+            [](Options& o, const std::string& v)
+            {
+                if (v != "monitor" && v != "ktt")
+                {
+                    throw std::runtime_error("--settle must be monitor or ktt");
+                }
+                o.settle = v;
+            }},
+        {"--settle-sem-pct", "X", "--settle monitor: the largest drift and standard error, % of the power (default 0.5)",
+            [](Options& o, const std::string& v) { o.settleSemPct = std::stod(v); }},
         {"--max-power-diff", "X", "tolerated relative power variation, above 0 and at most 1 (default 0.02)",
             [](Options& o, const std::string& v) { o.maxPowerDiff = Fraction(v, "--max-power-diff"); }},
         {"--block-size", "N", "threads per block, a power of two from 32 to 1024 (default 256)",
@@ -354,6 +385,19 @@ void Check(Options& options)
     require(options.burstAccesses > 0 && options.burstAccesses % options.unroll == 0,
         "--burst-accesses must be a positive multiple of --unroll");
     require(options.fitMinDuty >= 1 && options.fitMinDuty <= 100, "--fit-min-duty must be between 1 and 100");
+    require(options.validateMs.value_or(1) > 0, "--validate-ms must be positive");
+    require(options.settleSemPct > 0.0 && options.settleSemPct <= 10.0, "--settle-sem-pct must be above 0 and at most 10");
+
+    if (!options.monitor)
+    {
+        options.settle = "ktt"; // the monitor is what judges the power
+    }
+
+    if (options.settle == "monitor" && !options.maxTimeGiven && options.maxTimeMs == 60000)
+    {
+        options.maxTimeMs = 30000;
+    }
+
     require(options.maxTimeMs >= options.minTimeMs, "--max-time-ms must not be smaller than --min-time-ms");
     require(!options.duties.empty() && std::all_of(options.duties.cbegin(), options.duties.cend(),
         [](const uint64_t duty) { return duty >= 1 && duty <= 100; }), "--duty values must be between 1 and 100");
@@ -370,6 +414,8 @@ void Check(Options& options)
     require(options.validateData == "example" || std::all_of(options.validate.cbegin(), options.validate.cend(),
         [](const std::string& k) { return SupportsDataMode(k); }), "--validate-data zeros or random: a kernel of --validate does not support it");
     require(!options.profile || options.validate.empty(), "--validate collects counters in a pass of its own, remove --profile");
+    require(!options.ncuPass || (!options.profile && options.validate.empty() && options.tune.empty()),
+        "--ncu-pass is a probe run of its own: remove --profile, --validate and --tune");
     require(options.validateFromCsv.empty() || !options.validate.empty(), "--validate-from goes with --validate");
     require(!options.lockClockMHz.has_value() || options.monitor, "--lock-clock needs the NVML monitor, remove --no-monitor");
 
@@ -382,6 +428,16 @@ void Check(Options& options)
 bool ClockIsLocked(const Options& options)
 {
     return options.lockClockMHz.has_value() || options.clockLockedExternally;
+}
+
+bool UseSampleBuffer(const Options& options, const bool tuneMeasure, const bool gpuHasBuffer)
+{
+    return gpuHasBuffer && (options.powerReading == "buffer" || (options.powerReading == "auto" && tuneMeasure));
+}
+
+uint64_t MeasureMs(const Options& options, const bool tuneMeasure, const bool buffer)
+{
+    return options.validateMs.value_or(tuneMeasure && buffer ? 1000 : 4000);
 }
 
 void PrintUsage()

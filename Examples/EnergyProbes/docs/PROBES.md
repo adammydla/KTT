@@ -6,9 +6,17 @@ The tuner's side is in [../README.md](../README.md).
 ## How a probe measures
 
 All probe kernels run on every SM (`--blocks-per-sm` x `--block-size`, default 4 x 256 threads) and are
-**time-bounded**: each thread loops until `--launch-ms` (200 ms) has passed and counts its accesses. KTT repeats the
-launch until every NVML power sample of the last `--min-time-ms` (10 s) is within 2 % of their mean, then reports mean
-power and mean duration. The kernels add their counts to a buffer that the launcher clears once per configuration, so
+**time-bounded**: each thread loops until `--launch-ms` (200 ms) has passed and counts its accesses. The launch repeats
+until the power has settled, then the mean power and mean duration are reported:
+- **`--settle monitor`** (default since 2026-11-27, with the NVML monitor). At least `--min-time-ms` (10 s) pass. The last
+  4 s of the program's own NVML trace are then split into 1-s bins. The drift between the two halves and the standard
+  error of the bin means must both be at most `--settle-sem-pct` (0.5 %). The drift comes from the bins too: the RTX
+  3090's energy counter swung by 2-8 % over 2-s halves while the bins agreed within 0.1 %. The run stops at
+  `--max-time-ms` (30 s in this mode) otherwise. The row's power is `nvmlDeviceGetPowerUsage`
+  over the settled 4 s, the same reading the validation uses.
+- **`--settle ktt`** (all runs before 2026-11-27). KTT stops once every NVML sample of the last `--min-time-ms` is within
+  `--max-power-diff` (2 %) of their mean, or at `--max-time-ms` (60 s). On an RTX 2080 Ti, whose reading is instantaneous
+  and jitters by 2-5 %, 107 of 242 configurations ran into the 60 s limit. The kernels add their counts to a buffer that the launcher clears once per configuration, so
 accesses per launch are averaged over the same launches as power and duration.
 
 **Baseline.** Energy is counted above a kernel whose warps sleep (`probeSleep`): the GPU is awake at the same clock but
@@ -48,7 +56,7 @@ One KTT kernel per group; its tuning parameters are the probe's variants (`Probe
 | `compute` | `probeCompute` | 4 independent chains per thread of FFMA (`x*x + c`, and with three different register operands as in real kernels), DFMA, IMAD, HFMA2, HMMA (the GPU's `mma.sync` shape), IMMA (s8, sm_80+; since 2026-11-16), MUFU (`rsqrt` plus the FFMA that feeds it); the empty loop; warp shuffle; block barrier; the FFMA chain in a loop with branches; 32 FFMA accumulators with a runtime index (guarded moves, as in the Coulomb example). |
 | `shared` | `probeShared` | Conflict-free `LDS.128`, `STS.128` and `ATOMS.ADD`. |
 | `latency` | `probeLatency` | Chains of dependent 4-byte loads at L2 and DRAM (each address depends on the previous load's data), 1, 4 or 16 chains per warp, 1, 2, 4 or 8 working warps per block (the 4-chain and 2- and 4-warp points since 2026-11-17): steady traffic from about 100 to 900 GB/s at DRAM, which prices the DRAM busy event and pins its shape. Duty 100 only (the rate varies with the parallelism). |
-| `rows` | `probeLatency` (ROWS 1) | Every thread walking a row of its own with 4-byte loads at DRAM (one thread per matrix row, as PolyBench's gesummv and atax do): a warp instruction touches 32 lines, the rows lie in different DRAM pages, 1, 2, 4 or 8 working warps per block (at 1 and 2 warps the L1 tag stage, one lookup per cycle per SM, sets the rate). Added 2026-11-17 for the row-per-thread kernels the model under-predicted; the fit still under-predicts it by 3-10 % (see below). Duty 100 only. |
+| `rows` | `probeLatency` (ROWS 1) | Every thread walking a row of its own with 4-byte loads at DRAM (one thread per matrix row, as PolyBench's gesummv and atax do): a warp instruction touches 32 lines, the rows lie in different DRAM pages, 1, 2, 4 or 8 working warps per block (at 1 and 2 warps the L1 tag stage, one lookup per cycle per SM, sets the rate). Added 2026-11-17 for the row-per-thread kernels the model under-predicted; the fit under-predicted it by 3-10 % until the event "L2 sector miss request" (2026-12-01: a thread asks for its line's four sectors one at a time, and each request after the tag miss fetches its sector from DRAM on its own). Since then its runs at one block per SM (`--only rows --blocks-per-sm 1`, rows-w1 and rows-w2 at 170-280 GB/s) are added to the fit too. Duty 100 only. |
 | `banks` | `probeSharedBanks` | Shared loads and stores of 4 and 16 bytes whose lanes fall on fewer banks: 1 and 8 times the wavefronts of the conflict-free access. The degree is a kernel argument. |
 | `constant` | `probeConstant` | `LDC` (all threads of a warp read one word) at the constant L1 and L1.5 footprints. |
 | `locality` | `probeScatter` | 16-byte loads and stores in one stream, or in runs of 32 B (one sector per L2 request) and 128 B placed apart: what a request costs beyond its sectors. |
@@ -62,6 +70,9 @@ One KTT kernel per group; its tuning parameters are the probe's variants (`Probe
 | `mix` (optional) | `probeGlobal` (LOAD_OP 0, MIX_FFMA 4, 16) | Loads of 4 and 16 bytes at L1, L2 and DRAM with 4 or 16 FFMAs per load (three registers, the recurrence of the compute group's ffma3). Runs only with `--only mix`. Checks, not in the fit (see "Mixed work" below). |
 | `saturate` (optional) | `probeGlobal` (LOAD_OP 0, MIX_L1 2, 8 or MIX_SHARED 2, 8) | Loads of 4 and 16 bytes streaming from L2 or DRAM with 2 or 8 more loads per access from two rows of the block's stripe (L1 hits) or 16-byte shared loads. Step and mask of those loads pass through memory, so that ptxas cannot merge them. Runs only with `--only saturate`. Checks, not in the fit (see "Mixed work" below). |
 | `broadcast` (optional) | `probeSharedBanks` (SHARED_GROUP) | Shared loads of 4 and 16 bytes where 2, 16 or 32 neighbouring lanes read the same address, so a warp load reads 16, 2 or 1 distinct elements. Same loop as the conflict-free `banks` probe; only the start index differs. Runs only with `--only broadcast`. Checks, not in the fit (see "Broadcast shared loads" below). |
+| `bypass` (optional) | `probeGlobal` (LOAD_OP 1) | `ld.global.cg` of 4 and 16 bytes at L2 and DRAM: L2 requests and DRAM sectors without L1. Runs only with `--only bypass`; in a fit if its runs are given. |
+| `l1broadcast` (optional) | `probeGlobal` (GLOBAL_GROUP) | Loads of 4 and 16 bytes at L1 where 2, 16 or 32 neighbouring lanes load one element: fewer sectors and bank reads for the same bytes returned. Runs only with `--only l1broadcast`. Checks, not in the fit. |
+| `l1stride` (optional) | `probeGlobal` (LANE_STRIDE) | Loads of 4 and 16 bytes at L1 with the lanes 32, 128 or 128 + WIDTH bytes apart: 32 sectors per warp load in 8 or 32 lines, the 128-byte stride with all lanes in one bank (32 data wavefronts). Runs only with `--only l1stride`; in a fit if its runs are given (see "L1 lines, wavefronts and bank reads" below). |
 | `tensor` (optional) | `probeCompute` | The other tensor-core paths, one warp instruction per step as HMMA: `DMMA` (f64), sparse `HMMA.SP` (2:4) from sm_80, and FP8 `QMMA` (e4m3) on sm_89 and sm_12x only, where it is native (sm_90 and sm_100 emulate it with conversions and HMMA). Runs only with `--only tensor`, not in the calibration run. `energy_model.py` reports these probes as checks, measured against what the fitted prices predict: whether one "inst tensor" price covers them. |
 
 ## Why these probes and no others
@@ -173,7 +184,10 @@ not independent generalisation. The independent number is the frozen `heldout4` 
 The `heldout3` evaluation of the model of 2026-11-16 (SHA-256 `a2192a090d43689d...`, run `HeldOut3Frozen1`, 120
 configurations, in `tests/data/heldout3/`): scatter 5.8 %, total MAPE 4.7 %, max regret 0.9 % (time only 9.4 %),
 biases gesummv -21.3, syrk +5.0, syr2k -4.4, conv2d +11.9, conv3d +31.6 %. Most of conv3d's and conv2d's bias was the
-timing error below; gesummv's is not.
+timing error below; gesummv's is not. **Note (2026-11-27):** syrk and syr2k ran with beta = 1.2 and C not reset
+between back-to-back launches, so C reached +INF after about 490 launches (the measurement ran 267-964 per
+configuration): those two kernels' numbers here partly measure arithmetic on INF. Since then beta = 0.5 with zero-mean
+inputs (ValidationKernels.cpp); a new heldout3 run is needed for comparable numbers.
 
 **Kernel time (fixed 2026-11-17).** KTT starts its timer before `cuLaunchKernel`, and with `--power-usage` its CUPTI
 callback (the NVML hook) runs in between: KTT's time of a launch includes about 0.6 ms of host time. A 0.2 ms kernel
@@ -266,7 +280,7 @@ the energies add up to the energy of real kernels is what the validation run and
 ### RTX 2080 Ti (Turing, sm_75)
 
 The lean program of 2026-11-14 ran on an RTX 2080 Ti locked at 1200 MHz (68 SMs, 2026-11-15/16) without a code change
-or an override. The runs and its model are in `tests/data/rtx2080ti/` and `models/rtx2080ti_1200mhz.model.json`; the full
+or an override. The runs and its model are in `tests/data/rtx2080ti/` (the shipped model is now `models/rtx2080ti.model.json`, built from the v4 runs); the full
 report is `thesis/handoffs_from_different_servers/rtx2080ti_v2/REPORT_v2.md`.
 
 - **Time:** probe run 2 h 34 min (3090: 47 min), counters 12 min, validation 30 min. KTT's power reading did not settle
@@ -292,9 +306,28 @@ report is `thesis/handoffs_from_different_servers/rtx2080ti_v2/REPORT_v2.md`.
   86, 89, 90 and 120 unchanged, so the 3090's numbers stand. The latency check now tests requests and sectors per
   warp access each: CUPTI counted them in different kernel replays (0.96 requests, 4.04 sectors), which made their
   ratio 4.2.
-- **Open:** a second probe run on the card (probe repeatability), the indexed FFMA probe (fitted -20 % there, +3 % on
+- **Open then:** a second probe run on the card (probe repeatability), the indexed FFMA probe (fitted -20 % there, +3 % on
   the 3090), the price of a shared-load bank conflict (0 there: collinear with the wavefront), and why the scatter
   stays near 10 %.
+- **v4 (2026-11-30): the shipped model is now the 11-27 bundle's runs** (`handoffs_from_different_servers/rtx2080ti_v4`,
+  measured 2026-11-27/28 with the kernels fixed above; copied to `tests/data/rtx2080ti/`, the v2 runs kept in
+  `tests/data/rtx2080ti_v2/`). Built with today's code (`--power Probes,Lanes --counters Profile,LanesProfile
+  --calibration Validation,Validation2`): 174 probes, fit median 5.3 %, scatter within a kernel 8.4 %, bias +3.0 %
+  (Bicg +20 %, Pnpoly -14 %, Ktconvolution +10 %, Reduction +9 %), bias sd between kernels 9.9 %; `check_run` 42 passed,
+  0 failed. The L1 read wavefront event prices at 52 pJ there and changes nothing (scatter 8.0 against 8.1 % without
+  it). The other server's report: 8 of 9 first choices were the measured best with `--tune-measure all`, and the
+  3090's model transferred with one `--quick` run (`check_model.py --other-gpu`) ranked as well as the card's own.
+- **Clock sweep on the 2080 Ti (v4):** `add_clock.py` works there too, but the scales are the card's own: SM x1.15 at
+  900 MHz (3090: x0.92), x1.35 at 1500, x2.07 at 1800; the energy per operation is lowest near 1050-1200 MHz, and the
+  L2 clock follows the SM clock (990-1724 MHz; on the 3090 it stays at 1395 MHz up to 1200). The bias of the dynamic
+  energy rises away from 1200 MHz (+13 % at 900). A per-clock correction of that bias (leave one kernel out) lowers
+  the mean |bias| at 900 MHz from 13.6 to 8.9 % but does not improve the choice of (configuration, clock) on either
+  GPU (2080 Ti mean regret 1.14 to 1.36 %, 3090 1.64 to 1.66 %): not adopted
+  (`handoff/rtx2080ti_v4_2026-11-30/clock_bias.py`). The multi-clock model is
+  `handoff/rtx2080ti_v4_2026-11-30/models/rtx2080ti_multiclock.model.json`.
+- **Reduction's 8-9 % first-choice miss in Validation2 (v3 and v4)** is a near-tie: its best configurations have the
+  same time and predicted energies within 0.3 %, and the same configuration measured in different runs on the 3090
+  varies by up to 9 % (median 1.4 %). Measuring the contenders closes it (regret 0).
 
 ### Newer architectures (Ada, Hopper, Blackwell)
 
@@ -310,9 +343,10 @@ python3 tools/check_sass.py --arch 90 --sms 132         # every probe compiles; 
 ```
 
 - `check_chip_metrics.py` says which counters a chip has under their name, an alias or an alternative, and which
-  events would lose a counter there (counting as 0). Offline lists of Nsight Compute 2025.2.1: Turing, GA100, GA102,
-  AD102, GH100, GB100 and GB202 have every counter the events need; GB10 (DGX Spark, unified LPDDR5x) has no DRAM
-  sectors, so the DRAM events would cost nothing there.
+  events would lose a counter there (counting as 0). Offline lists of Nsight Compute 2025.2.1 and 2026.1.1: Turing, GA100,
+  GA102, AD102, GH100, GB100, GB110 (B300) and GB202 have every counter the events need; the unified-memory chips gb10b
+  (Jetson Thor) and gb20b/gb20c (GB10, DGX Spark) have no DRAM sectors, so the DRAM events would cost nothing there. The
+  chip-to-compute-capability map was corrected on 2026-11-30 (gb10b 11.0, gb20b/gb20c 12.1, gb110/gb112 10.3).
 - `check_sass.py` passes on sm_70, 75, 80, 86, 89, 90, 120 (all probes, all at 4 blocks per SM since 2026-11-16) and
   sm_100 except the known `probeWrite WRITE_OP=2 WIDTH=16` footprint difference. It fails a tensor probe that does not compile to its instruction (FP8 on sm_90:
   `F2FP` conversions and `HMMA`, so it is not planned there).
@@ -361,7 +395,8 @@ Measured on the RTX 3090 at 1200 MHz (2026-11-16, runs `Tensor1` with `--only te
   configurations in the calibration run instead of 242). On the RTX 3090: 3293 pJ per warp instruction, against 2414
   for HMMA. No other price, the baseline, or any score of the validation runs moved (no validation kernel uses IMMA:
   scatter 5.9 %, total MAPE 2.7 %, regret 2.4 % over the eight runs, before and after); the IMMA probe's error went
-  from -26.7 % to 0. The shipped model adds the IMMA probe of `Tensor1` with the counts of `ComputeProfile1` (a
+  from -26.7 % to 0. (Since the HMMA operands changed on 2026-11-27, HMMA costs 2.89 nJ per warp instruction and IMMA
+3.37 nJ in the model of 2026-11-28; see the last section.) The shipped model adds the IMMA probe of `Tensor1` with the counts of `ComputeProfile1` (a
   `--only compute --profile` run with the IMMA counter). A model file without the event prices IMMA as "inst tensor",
   as before; a counter run without the IMMA count leaves the IMMA probe out of the fit (it would be fitted as HMMA).
 - DMMA costs about what a DFMA does per warp instruction but does 7 times the FLOP; priced with the fp64 pipe it comes
@@ -399,7 +434,8 @@ are IMAD.MOV). The counter `smsp__thread_inst_executed.sum` counts predicated-of
 `smsp__inst_executed.sum` minus it is the inactive lanes alone. With it (counter runs `Profile2`, `LanesProfile2`) the
 event **"inst inactive lanes"** (in warp instructions of 32 lanes, all pipes) takes 68.9 pJ, the lanes probes fit within
 7 % (one FFMA lane +5 %), the indexing probe stays at +3 %, and the other prices move by less than 1 %. It is in the
-shipped model since then (2d90caf0). Few configurations of the recorded kernels have inactive lanes (up to 50 % in five
+shipped model since then (2d90caf0). In the model of 2026-11-28 (68718ea4, from `P5_Lanes`) it takes 62.6 pJ, and the
+lanes probes fit within 10 %. Few configurations of the recorded kernels have inactive lanes (up to 50 % in five
 of bicg, 15-32 % in some of convolution, reduction and ktconvolution); their dynamic error moved by 0.5-1.8 points and
 the scores by at most 0.3. A kernel profiled without the thread counter counts the event as 0, as before.
 
@@ -417,15 +453,16 @@ group runs one opcode per chain and step (19 opcodes, the first seven also with 
 model's prediction of each probe (pipe prices times the counted events, helpers and loop included) and puts the rest of
 the measured energy on the target opcode, with the target count from the SASS of the probe's loop. A second pass prices
 the helpers that have probes of their own (LOP3, IADD3, FMUL, a DMUL by a constant) at their measured energy. The table
-(`models/rtx3090_1200mhz.opcodes.json`, both runs averaged) has these entries, per warp instruction and as a ratio to the
-pipe's price:
+(both runs averaged; since 2026-12-01 the section `opcode_table` of `models/rtx3090.model.json`, rebuilt on that file's
+prices, here those of 2026-12-01 with the reuse probes in the fit) has these entries, per warp instruction and as a ratio
+to the pipe's price:
 
 | Pipe (model price) | Opcode: pJ (ratio) | With almost constant operands |
 |---|---|---|
-| fma (280 pJ) | FADD 237 (0.84), FMUL 268 (0.96), FFMA with three registers 350 (1.25) | 0.68, 0.73, 0.43 of random |
-| fp64 (2127 pJ, fitted on DFMA x * x + c) | DADD 1091 (0.51), DMUL 1215 (0.57), DFMA with three registers 2262 (1.06), F2F (to double and back) about 270 (0.13) | 0.41, 0.41, 0.46 |
-| alu (213 pJ) | IADD3 with three inputs 391 (1.84), LOP3 with three inputs 377 (1.77), SHF 301 (1.41), I2FP 247 (1.16) | IADD3 0.67 |
-| xu (325 pJ) | MUFU EX2 419, LG2 431, RCP 409, SQRT 429, TANH 409 (1.26-1.33), SIN 345 (1.06, its FMUL.RZ helper at the FMUL price), F2I 210 (0.65), POPC 214 (0.66) | - |
+| fma (286 pJ) | FADD 234 (0.82), FMUL 265 (0.93), FFMA with three registers 347 (1.21) | 0.68, 0.73, 0.42 of random |
+| fp64 (2306 pJ, fitted on DFMA x * x + c) | DADD 1088 (0.47), DMUL 1212 (0.53), DFMA with three registers 2259 (0.98), F2F (to double and back) about 272 (0.12) | 0.41, 0.41, 0.46 |
+| alu (218 pJ) | IADD3 with three inputs 386 (1.77), LOP3 with three inputs 372 (1.71), SHF 298 (1.37), I2FP 240 (1.10) | IADD3 0.67 |
+| xu (312 pJ) | MUFU EX2 413, LG2 424, RCP 403, SQRT 423, TANH 403 (1.29-1.36), SIN 342 (1.10, its FMUL.RZ helper at the FMUL price), F2I 206 (0.66), POPC 208 (0.67) | - |
 
 The FP32, integer and MUFU entries repeat within 1-5 % between the two runs. The FP64 ones repeat only within 5-30 %:
 at a 64th of the FP32 rate their probes draw 10-30 W above the baseline, so the baseline's noise weighs more. F2F rests on
@@ -437,7 +474,7 @@ What this says:
   calibration probes and kernels use the pipe: the fma pipe sits between FADD and the three-register FFMA; the alu
   price comes from loop and address instructions (two-input IADD3, ISETP, MOV), cheaper than three-input IADD3 and LOP3
   with random data; the xu price mixes MUFU with the conversions and POPC that also run there.
-- **Constant operands halve the energy of an FMA** (0.43 for FFMA, 0.46 for DFMA) and cut additions and multiplications
+- **Constant operands halve the energy of an FMA** (0.42 for FFMA, 0.46 for DFMA) and cut additions and multiplications
   to 0.4-0.7. This is the same effect as the payload factors (zero data), at the level of one operand. A counter cannot
   see it; static SASS can see immediate and constant-bank operands, not loop-invariant registers.
 - **On whole applications** the opcode table moves the predictions where the opcode mix is unusual. hotspot (float data
@@ -562,3 +599,306 @@ and 1 per four-byte load for 1, 2, 16 and 32 lanes per word. Conflicts do not ad
   for broadcasts would need more probes (group sizes 4 and 8) first.
 - **lud is priced right by this.** Its two patterns are the 4-byte pair (+1.0 %) and the 16-byte half-warp broadcast
   (+0.6 %). Broadcast loads do not explain lud's +11 % (docs/APPLICATIONS.md).
+
+## Changes of the review of 2026-11-27 that change measured data
+
+The code since 2026-11-27 no longer measures exactly what the runs before it measured; re-measure before comparing:
+
+- **Tensor probes** (`kernels/Compute.cu`): HMMA and sparse-HMMA operands have a random sign and all 10 mantissa bits
+  random (zero-mean values in [-2, -1] and [1, 2]; before: 9 bits, positive, [1, 1.5)), DMMA operands all 52 mantissa
+  bits and a random sign (before: a positive float widened to double, 29 low bits 0). The main loops' SASS and the
+  registers are unchanged (`check_sass.py --against`, sm_70 to sm_90). The "inst tensor" price of runs before this
+  date was measured with the old operands.
+- **Validation inputs** (`ValidationKernels.cpp`): syrk and syr2k use beta = 0.5 and zero-mean inputs (they overflowed,
+  see `heldout3` above); Reduction and Bicg use zero-mean inputs ([-500, 500], [-50, 50]), so their sums over
+  back-to-back launches stay bounded. ATF convolution's thread constraint uses the GPU's SM count, not 82.
+- **Application copy probes** (`apps/AppProbes.cu`): pseudorandom words instead of a constant byte.
+- **The probe fit's busy event** takes each probe's launch time (`duration_s`), not its blocks' active time: on the
+  RTX 3090 the prices move by at most 0.03 % (model 2d90caf0 rebuilt as 1820609a), on the RTX 2080 Ti, whose ten probes
+  with too many registers ran in two waves, by up to 34 %. `check_run.py` now fails a run with such probes.
+- **Sub-sector and write-path probes** (`kernels/Partial.cu`): their duty now uses the windowed sleep of the compute
+  probes (`IdleForDutyWindow`), so all warps sleep together. Their loads and stores are unchanged; only the idle check
+  differs.
+- **The measurement's end** (`--settle monitor`, above): the default is now the program's own NVML check, not KTT's.
+- **Long `--validate` sweeps** get a sleep baseline every 50 configurations of a kernel, so the baseline follows the
+  temperature and fans over the sweep.
+
+Not done from that review: the odd GridWalk step for 64/80/128/144 SMs. It was measured on 2026-11-16 (`ProbePlan.h`):
+the blocks of an SM then share one cycle and hit each other's lines in L1. The new optional groups `bypass`
+(`ld.global.cg` at L2 and DRAM) and `l1broadcast` (2, 16 or 32 lanes load one element at L1) were run on 2026-11-28
+(see "L1 lines, wavefronts and bank reads" below); the default plan is unchanged.
+
+### Re-measured on 2026-11-28: the model 68718ea4
+
+All of the above was re-measured on the RTX 3090 at 1200 MHz (runs `P5_*` in `tests/data`; the whole report is
+`handoff/analysis_2026-11-27/REVIEW_RESULTS.md`, Phase 5):
+
+- **Tensor probes:** HMMA 76 → 91 pJ per access (+20 %; "inst tensor" 2414 → 2892 pJ), sparse HMMA 82 → 111 pJ, DMMA
+  76 → 113 pJ. IMMA is unchanged (104 → 106 pJ). As checks of the fitted prices, DMMA is now -35 % (priced as DFMA)
+  and sparse HMMA -18 % (priced as HMMA); they stay out of the fit.
+- **Sub-sector duty:** at duty 25 these probes now run at 0.26-0.31 of their full rate (before 0.45-0.59).
+  `DRAM st-sub-adjacent w8`, the worst-fitted probe (+49 %), is at +27 %.
+- **Validation inputs:** bicg +1.8 % and reduction -1.1 % dynamic energy; syrk and syr2k +3 % without the overflow.
+- **The shipped model** is rebuilt from `P5_Probes`, `P5_Lanes` (counters `P5_Profile`, `P5_LanesProfile`, calibration
+  `AllMany2Dev2`, `P5_Val`): SHA-256 `68718ea4...`, probe median error 4.3 % (was 4.8 %). On the calibration kernels and
+  the random sweep it scores scatter 6.3 %, bias +1.5 %, total MAPE 3.1 % (the previous model on the same runs: 5.9 %,
+  +0.9 %, 2.8 %); swapping probe groups between the runs puts this down to run-to-run noise spread over many probes.
+  The previous model and its opcode table are kept in `tests/data/previous_model/`; the documented results of
+  2026-11-17 to 2026-11-27 (applications, broadcast, lud, operand reuse, the clock sweep, the transfer to the 2080 Ti)
+  were scored with it.
+
+## L1 lines, wavefronts and bank reads (2026-11-28)
+
+The default probes all load 4 sectors per 128-byte line at the L1 footprint. So the fit cannot tell a cost per line (tag lookup) or per data wavefront from a cost per sector. At L2 and DRAM, each line is also an L2 request.
+
+The optional `l1stride` group spreads the lanes of a warp load, and was run with `l1broadcast` and `bypass`:
+- runs `I3_Probes` and `I3_Profile`, copied to `tests/data/l1stride`;
+- RTX 3090 at 1200 MHz;
+- the `global` group in the same run as a reference: it differs from P5_Probes by a median of 3.6 %.
+
+Energy per thread access, with sectors, lines (tag set accesses) and data wavefronts per warp load:
+
+| probe | pJ | sectors | lines | wavefronts |
+|---|---|---|---|---|
+| L1 ld w4 (coalesced) | 58.7 | 4 | 1 | 1 |
+| L1 ld-lane32 w4 | 74.1 | 32 | 8.8 | 8 |
+| L1 ld-lane132 w4 | 79.1 | 32 | 32 | 1 |
+| L1 ld-lane128 w4 | 202.2 | 32 | 32 | 32 |
+| L1 ld w16 (coalesced) | 124.5 | 16 | 4 | 4 |
+| L1 ld-bcast2 w16 | 112.2 | 16 | 4 | 4 |
+| L1 ld-lane144 w16 | 147.3 | 32 | 32 | 4 |
+| L1 ld-lane128 w16 | 227.8 | 32 | 32 | 32 |
+
+- **Lines are cheap and bank conflicts are expensive.**
+  - 32 lanes on 32 lines in different banks need one data wavefront and cost only 20 pJ per access more than a coalesced load.
+  - With all lanes in one bank (128-byte stride), the L1 replays 32 wavefronts. Each extra wavefront costs about 127 pJ (lane128 against lane132 at 4 bytes; 92 pJ at 16 bytes).
+- **Bytes read from the data banks cost too.** `bcast2 w16` has the sectors, lines and wavefronts of the coalesced 16-byte load but reads half the bytes from the banks: 12 pJ per access less, about 6–7 pJ per 4-byte bank read. The 4-byte probes agree.
+  - The counter `l1tex__data_bank_reads` counts shared-memory reads too.
+  - Two validation runs lack it (AllMany2Dev2, KttMany1).
+- **Fits** (`handoff/probes_2026-11-28/fit_l1.py`): the P5 probes plus the new ones. Chosen on the calibration runs and the random sweep; held-out reported only.
+
+  | variant | calibration scatter / mean abs bias | sweep scatter / mean abs bias / MAPE / max regret | held-out scatter / bias / MAPE / max regret |
+  |---|---|---|---|
+  | shipped events, P5 probes | 6.2 / 4.2 % | 6.5 / 6.3 / 3.6 / 7.0 % | 7.7 / +6.9 / 4.4 / 1.6 % |
+  | + new probes, shipped events | 5.9 / 3.6 % | 6.4 / 5.4 / 3.3 / 7.0 % | 8.1 / +5.8 / 4.3 / 1.2 % |
+  | + new probes, + L1 wavefront (127 pJ) | 5.7 / 3.6 % | 6.0 / 5.5 / 3.3 / 7.0 % | 7.9 / +5.6 / 4.1 / 1.2 % |
+
+  - **With the shipped events** the new probes fit badly: lane128 −47 %, lane32 w4 +44 %, lane132 +35 %.
+  - **The L1 wavefront event** fixes lane128 and lane132 (+1 %, +3 %), but lane32 w4 stays +47 % and lane144 w16 −30 %.
+  - **A bank-read event** fixes the L1 width tilt (w16 −13 → +8 %), gives a probe median of 3.6 % and gemm's sweep regret 7.0 → 3.9 %. But it makes the calibration and sweep bias worse (scored on the runs that have the counter).
+  - **No variant was adopted that day.** The random sweep had been looked at before, so a variant needed a fresh random
+    sweep first (below).
+  - HeldOut3Frozen1 has no wavefront counter, so the event counted 0 there: its syr2k at -15 % with the wavefront
+    variant is that, not a fit result (P5_HeldOut3, the same kernels with the counter: syr2k +2 %).
+
+### Adopted on 2026-11-29: the L1 read wavefront event (model 6ccd32bb)
+
+- **The test.** A fresh random sweep (`Sweep2`, the 8 kernels of Sweep1 with 250 new random configurations each,
+  `handoff/sweep_2026-11-29`) with a rule written before it ran (`PLAN.md` there): the variant "+ new probes, + L1
+  wavefront" against the shipped events refitted the same way had to lower the scatter by 0.3 points without a higher
+  MAPE, mean |bias| or regret. It passed all five parts: scatter 6.3 to 5.9 %, MAPE 3.6 to 3.2 %, mean |bias| 6.4 to
+  5.5 %, max regret 4.3 to 4.2 %, mean regret 1.06 to 0.74 %. Most of the gain comes from the new probes; the event adds
+  scatter -0.3 and MAPE -0.1 on top of them.
+- **The event.** "L1 read wavefront" = `l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_read.sum` (`tools/energy_events.py`,
+  `EnergyModel.cpp`), part L1/shared of the breakdown, clock domain SM. The l1broadcast probes enter the fit when their
+  counter run has the counter (otherwise checks, as the shared broadcast probes always are).
+- **The build.** `build_model.py --power P5_Probes,P5_Lanes --add-power I3_Probes --counters
+  P5_Profile,P5_LanesProfile,I3_Profile --calibration AllMany2Dev2,P5_Val`: 190 probes, median error 4.2 %. `--add-power`
+  takes only the probes the main runs lack, so the baseline (slope 0.26 W/K) and the global probes are those of
+  68718ea4; without it the slope would have moved to 0.36 W/K from I3's 19-minute run. Prices that moved: L1 sector 76
+  to 22 pJ, L1 read wavefront 127 pJ, inst lsu global 827 to 795, L2 read request 645 to 556, L2 read sector 797 to
+  846, inst lsu shared 303 to 263, inst alu 199 to 214 pJ; the others within 8 % (L2 write sector +8 %, const request
+  -6 %, DRAM busy -5 %, the rest within 4 %).
+- **Scores with the predictor** (`score_sweep.py`; 68718ea4 / 6ccd32bb): Sweep2 MAPE 3.4 / 3.1 %, pairs over 5 %
+  ordered right 99.8 / 99.9 %, regret the same (bicg 1.7 %, transpose 4.2 %, 0 elsewhere). Sweep1 MAPE 3.6 / 3.3 %,
+  transpose's regret 3.9 / 0 %. Calibration runs 2.9 / 2.7 %. Held-out runs (P5_HeldOut3, HeldOut4Frozen1, KttMany1)
+  4.1 / 3.6 %, max regret 1.6 / 1.2 %; syrk's bias -0.1 / +3.9 % and syr2k's -1.2 / +2.0 % (16 wavefronts per load),
+  the other twelve kernels closer to 0. Power error against NVML at 900-1650 MHz 0.1-0.3 points lower (multi-clock
+  model rebuilt the same way).
+- **What it needs.** The counter is required: a kernel profiled without it is refused (or, with `strict=False`, counts
+  0 wavefronts). The default counter list has had it since 2026-11-17. The 2080 Ti's model does not have the event (its
+  runs lack the counter).
+- **Left open.** lane32 w4 stays +47 % and lane144 w16 -30 % in the fit; bicg is still over-predicted (+7 % on
+  Sweep2). A bank-read event was not tested on a fresh sweep.
+
+## The handoffs of 2026-11-30 (newer architectures, RTX 2080 Ti v4, literature)
+
+Details and scripts: `handoff/IMPLEMENTATION_2026-11-30.md`.
+
+- **Chip map** (`check_chip_metrics.py`): gb10b is Jetson Thor (11.0), gb20b/gb20c GB10 (12.1), gb110/gb112 B300
+  (10.3), gb207 a GB20x die (12.0); a test checks every chip of `ncu --list-chips`.
+- **The L1 read wavefront counter has another name on Hopper and Blackwell**: `l1tex__data_pipe_lsu_wavefronts_mem_lgds_cmd_read`
+  (global, local and distributed shared memory; KTT launches no clusters). It is an alias in counters.json since
+  2026-11-30; before, the event of model 6ccd32bb would have counted 0 on every GH100/GB1xx/GB2xx. Untested on such a
+  GPU.
+- **`check_sass.py`**: loops closed by `BRA.U !UP0, ...` (sm_100 and newer) are found (sm_120/121 now pass; before: 0
+  DADD/FFMA per loop reported); the IADD3/LOP3 probes allow the loop's own instruction on the uniform or 64-bit path
+  (sm_120); `--nops FILE` and a printout give the NOPs per loop of every compute probe. NOPs per FP64 instruction:
+  3.9 on sm_103, sm_120, sm_121 (Thor in CUDA 12.9: sm_101), 37 per DMMA, 3.9 per IMMA on sm_103, none on sm_86. A
+  DFMA probe with independent FFMAs next to it was built to measure the NOPs' cost: ptxas 12.9 keeps 3.9 NOPs per DFMA
+  even with four independent FFMAs per DFMA, so the NOPs travel with every FP64 instruction in probes and kernels alike,
+  and the probe was removed again.
+- **Counters with Nsight Compute** (`--ncu-pass`, `tools/ncu_counters.py`): KTT's CUPTI Profiling API refuses GPUs after
+  Blackwell. The new pass launches every probe once under `ncu --clock-control none` (a KTT build without CUPTI
+  profiling and NVML power usage: KTT initialises the CUPTI profiler at start, which ncu does not allow). On the RTX
+  3090 (run NcuProfile1, 7 min, 11 passes per launch) all 61 counters agree with KTT's within 0.5 % (median over 172
+  probes); a model fitted on them has every price within 1.3 % of 6ccd32bb and the same scores. The model's counters
+  alone need 9 passes instead of 11: no single-pass set exists.
+- **DRAM on unified-memory chips**: `lts__d_sectors_fill_device` equals `dram__sectors_read` on all 71 DRAM probes of
+  the RTX 3090 (median 1.000) and is an alias from cc 12.1 (GB10); L2 write misses count 0 on GA102, so DRAM writes have
+  no stand-in. Thor has only `lts__d_sectors_fill_sysmem`, which on a discrete GPU counts host memory: no alias.
+- **System memory** (`lts__t_sectors_aperture_sysmem`, a check counter): every launch has some (1,200-430,000 sectors
+  per probe launch, at most 7e-4 per warp access); check_run warns from 0.01 per warp access, the predictors from 2 % of
+  the L2 sectors, 100,000 sectors and 5e7 sectors per second of kernel time. KTT's counter pass adds a background of
+  0.5-1.2e7 sectors per second to every kernel (0.2-0.4 GB/s, 100 times what Nsight Compute shows); without the rate
+  limit coulomb (29 % of its few L2 sectors), nbody and pnpoly got the warning (runs BufA/BufC).
+- **Power profiles**: the board record has `power_profiles_enforced`/`requested` (NVML's workload power profiles,
+  Blackwell data-centre boards; null where not reported), the model file's device `power_profiles`; `--tune` and
+  `check_model.py` warn when they differ.
+- **Slow paths**: `--dry-run` prints the GPU's slow units (FP64 1/64 on 8.6/8.9/11.x/12.x, 1/32 on 7.5, IMMA 1/30 of FP8
+  on 10.3); check_run's "duty windows met" compares each compute probe's rate at the low duties with duty 100 (RTX
+  3090: DFMA at duty 25 ran at 29 %).
+- **Literature experiments (offline, no model change)**: ridge-regularised NNLS changes nothing until it makes the fit
+  worse (the fit's condition number is 12, the 2080 Ti's 21; its L2-miss/DRAM-read swap is collinearity of those two
+  events, r 0.97, whose sum is what predicts); down-weighting the misaligned probes changes nothing; a D-optimal half of
+  the probes (100 of 190) keeps scatter and MAPE within 0.2 points; a pairwise ranking loss in the fit lowers the sweeps'
+  scatter 5.92 to 5.75 % (short of the 0.3-point rule); a residual GP over the tuning parameters lowers the max regret
+  with 3 measurements from 3.9 to 1.9 % and adds nothing at 8-10; conformal contender sets are smaller (median 3 against
+  8) but missed the best in 1 of 16 kernel runs; racing short windows saves a third of the measuring time but raises the
+  max regret to 4.2 % (10.4 % with NVML's lag); no residual follows board power, occupancy or DRAM activity per sector;
+  static SASS shares recover only 0.24-0.42x of the opcode correction of hotspot, lavaMD and particlefilter. On the RTX
+  3090, `nvmlDeviceGetSamples` gives distinct power samples every 20 ms whose mean matches the usual reading (-0.6 %)
+  and that cross a power step 0.4-0.6 s earlier.
+
+## Short power measurements with NVML's sample buffer (2026-11-30)
+
+`nvmlDeviceGetPowerUsage` is a 1-s mean on Ampere and newer, updated every 0.5 s, so a measurement needs about 4 s
+(the mean of its second half). `nvmlDeviceGetSamples` (NVML_TOTAL_POWER_SAMPLES) keeps a buffer of power samples with
+their own timestamps: on the RTX 3090 one every 20 ms under load, at idle about one a second with bursts of 20-ms
+samples, about 120 in all. The monitor drains it every 0.25 s and writes every sample to `PREFIX_buffer.csv`
+(`PREFIX_tune_buffer.csv` for `--tune-measure`); a measurement's buffer power is the mean over its second half, each
+sample weighted by the time it stands for. `--power-reading buffer` uses it for `--validate` and `--tune-measure`;
+a GPU without the buffer falls back to `usage` with a warning. The default `auto` (since 2026-12-01, after the test
+below) reads the buffer for `--tune-measure`, for 1000 ms per configuration, where the GPU keeps one; otherwise, and
+for `--validate`, it reads `usage` for 4000 ms. `--validate-ms` sets the length in every case. With fewer than 5 buffer
+samples in a measurement's second half, the reading falls back to `usage`, and `--tune` warns.
+
+Test on GPU 1 at 1200 MHz, the same 140 configurations of the 9 calibration kernels in four runs (scripts and output:
+`handoff/nvml_buffer_2026-11-30/`; runs BufA and BufC in `tests/data/buffer`):
+
+| Run | Measurement | Energy against BufA | GPU temperature |
+|---|---|---|---|
+| BufB | 4 s, usage (BufA again) | median +0.05 %, sd 0.43 % | +0.2 K |
+| BufC | 1 s, buffer | median -0.68 %, sd 0.61 % | -1.6 K |
+| BufD | 0.5 s, buffer | median -1.91 %, sd 0.89 % | -4.3 K |
+
+- **Same window, same measurement:** the buffer's mean over the second half of a 4-s measurement equals the usual
+  reading within 0.1 % (sd), no kernel off by more than 0.2 %.
+- **Shorter windows of the same 4-s measurement:** the buffer over 0.5-1.0 s is within sd 0.25 % of the usual reading
+  over 2-4 s, and over 0.25-0.5 s within 0.38 %. The usual reading over 0.5-1.0 s is off by -4.9 % (sd 11.5 %, up to
+  41 %), and over 1-2 s by -1.3 %.
+- **The offsets of the real short runs are temperature.** A shorter measurement heats the GPU less, and the power fell
+  1.1 W per K in both short runs (BufC 1.6 K, BufD 4.3 K cooler). That is the load power's temperature slope found on
+  2026-11-14 (0.5-1 W/K above the baseline's 0.33), and it applies to every configuration alike.
+- **The choice is the same:** all 957 pairs that BufA tells apart by more than 2 % are ordered the same way by BufC
+  (956 by BufD), and the lowest measured energy per kernel has a regret of mean 0.05 %, max 0.43 % against BufA
+  (BufB: 0).
+- **A real `--tune-measure contenders` with 1-s buffer measurements** (gemm and coulomb, 40 random configurations,
+  run BufTune1) took 77 s in all, with 25 measurements. The same command with the new defaults (BufTune2, 2026-12-01)
+  took 72 s with 21 measurements, at least 25 buffer samples in each one's second half, and the same final choices.
+
+
+## One model per GPU and the gap work (2026-12-01)
+
+Scripts and output: `handoff/one_model_2026-12-01/` (README there).
+
+**One file per GPU.** `models/rtx3090.model.json` and `models/rtx2080ti.model.json` each hold the event prices, the
+other clocks (`add_clock.py`), the application model (`build_model.py --application`, section `application`) and the
+opcode table (`opcode_energy.py --into`, section `opcode_table`). The older files are in `tests/data/model_6ccd32bb/`
+and `tests/data/rtx2080ti/model_9e4a35e9/`.
+
+**Joint fit** (`energy_model.fit(probes, kernels)`, `build_model.py --fit-kernels`).
+- One least-squares fit (prices >= 0) of two blocks:
+  - the probes, by the relative error of their energy;
+  - the configurations of every sound `--validate` run at the calibration clock, by (predicted - measured dynamic
+    energy) / measured total.
+- The probes weigh 1 together, the kernels 1 together, and each kernel the same share.
+- Only events that some probe exercises get a price.
+- On the RTX 3090 the pool is 24 runs: 23 kernels, 6,029 configurations, all measured after the launch-gap fix of
+  2026-11-17 with the thread counter (`pool_runs.txt`).
+- **Scores leave each kernel out:** it is predicted by a fit without it. The model file's uncertainty is computed the
+  same way. Configurations whose dynamic energy is below 5 % of their total are left out of the sd and the bias (8
+  configurations; sortreduce alone raised the sd from 5 to 9 %).
+- **No fresh sweep decides a change any more.** A change is adopted when these scores improve.
+
+**Scores on the pool, each kernel left out:**
+
+| | total MAPE | per kernel | mean \|bias\| | bias sd | scatter | regret mean / max | pairs > 5 % |
+|---|---|---|---|---|---|---|---|
+| probes only (6ccd32bb's recipe) | 3.11 % | 3.41 % | 9.0 % | 11.0 % | 5.93 % | 0.74 / 7.0 % | 99.82 % |
+| joint fit | 3.01 % | 3.01 % | 8.2 % | 11.2 % | 5.60 % | 0.73 / 4.9 % | 99.84 % |
+| + FFMA reuse probes | 2.87 % | 2.96 % | 8.0 % | 10.9 % | 5.52 % | 0.77 / 4.9 % | 99.84 % |
+
+Even with every kernel in the fit, the bias between kernels keeps an sd of 10.8 %: no choice of the event prices
+explains it. The gap work below looks for what the counters miss.
+
+**Tested and not adopted:**
+- the load power's temperature slope;
+- another DRAM busy scale (95 GB/s stays best);
+- extra terms from idle SMs, resident warps, stalls, or DRAM sectors x rate (`features.py`): mixed results;
+- probes at fewer SMs (they contradict gesummv's miss);
+- more probe data (the global group's repeats, the clock sweep's 1200 MHz run, the mixed probes);
+- **the load width** ("L1 load byte"). The bytes global and local loads deliver to the lanes come from
+  `sm__sass_data_bytes_mem_*`. CUPTI collects that counter in an instrumented replay, which runs the probes' timed
+  loops fewer times, so the bytes are taken per instruction of that replay and multiplied by the hardware's
+  instruction count.
+  - It fixes the probes: 3.4 pJ per byte, and the 16-byte L1 probes move from -21..-30 % to -15..+7 %.
+  - It does nothing for the kernels: per-kernel MAPE 3.01 to 3.08 %, scatter 5.63 to 5.54 %.
+
+**Adopted: the FFMA reuse probes in the fit.**
+- What the kernels say. Asked which price change explains a kernel's errors when it is left out (`fma.py`):
+  - nbody: FMA x1.19-1.24, which explains 61 % of its spread, the same at every unroll factor;
+  - gemm and pnpoly: 8-10 % more.
+- Why. The FMA price came from one probe, ffma3, whose operands come from the reuse cache 0.61 times per FFMA: the
+  cheap end. The reuse probes (`--only reuse`, "The operand reuse cache") measure the same FFMA in other registers:
+  347, 334, 284 and 280 pJ. They count the same, so the fit takes their mean.
+- How they enter. They enter the fit when all four are there (`energy_model.REUSE_PROBES`; the opcode runs have only
+  "rr", which stays a check) and stay checks for `opcode_energy.py`.
+- Effect:
+  - FMA 270 to 286 pJ, MUFU 333 to 312;
+  - nbody's bias -6.5 to -2.9 % and its scatter 7.1 to 5.4 %;
+  - pnpoly -4.1 to -1.5 %;
+  - the mean regret 0.73 to 0.77 %, through conv3d's near-ties alone.
+
+**Adopted: "L2 sector miss request"** (row walks from DRAM).
+- The problem. atax1 and gesummv walk one matrix row per thread and came out 14-20 % low with each left out. The rows
+  probe does the same and was 7 % low even in the fit, 9-12 % at one block per SM (170-280 GB/s). The coalesced chase
+  probes at those rates were 5-8 % high.
+- What the counters show. With extra L2 counters (`lts__t_tag_requests_hit/miss`,
+  `lts__t_sectors_lookup_miss_data_promoted`, L2 and crossbar active cycles), the two differ in one thing:
+  - in the rows probe, 0.75 read requests per DRAM sector hit the L2 tag but miss the sector (chase: 0.01);
+  - L2 promotes no sectors.
+  So a thread asks for its line's four sectors one at a time, and each request after the tag miss fetches its sector
+  from DRAM on its own. "L2 read miss request" counts lookup misses, which are tag misses (0.25 per DRAM sector in
+  both).
+- The event. "L2 sector miss request" = max(0, R x min(1, D / S) - M): R = L2 read requests from L1, M = their lookup
+  misses, S = their sectors, D = DRAM read sectors. It needs no new counter. Part DRAM of the breakdown, clock domain L2.
+- Threshold. It is priced only if a probe has at least 0.05 per access (`energy_model.MIN_PER_ACCESS`). Scattered loads
+  show 0.1-1.5 % of it, and a probe set without the rows probes otherwise used those traces to explain other probes.
+- Probes. The rows group at one block per SM (`--only rows --blocks-per-sm 1`, run LowRows1) adds rows-w1 and rows-w2.
+- Price. 900 pJ on the RTX 3090, 385 pJ on the 2080 Ti (its default rows probes). All six rows probes now fit within
+  5 %.
+- Scores, each kernel left out:
+  - per-kernel MAPE 2.96 to 2.89 %, bias sd 10.9 to 10.0 %, scatter 5.52 to 5.46 %, regret mean 0.77 to 0.75 %;
+  - atax1 -14 to -10 %, gesummv -20 to -17 %, mvt2 and corrstd about 2 points closer to 0;
+  - bicg +12 to +13 %.
+- In the model file: bias between kernels 8.2 to 7.5 %. On the 2080 Ti the first choices are unchanged and the sd 7.4
+  to 7.3 %.
+- Old model files have no price for the event, and both predictors count it as 0 there. The documented evaluations
+  that refit older models leave it out (`--without-events`).
+
+**Still open** (each with what was found; details in the handoff README):
+- gesummv at few SMs: -30 % at 4 SMs, where its L1 thrashes and every DRAM sector is read 8 times from L2;
+- syrk: about 19 % high, more the more of its row-walking loads hit L1, while the L1 row-walk probe fits;
+- bicg: about 12 % high, more the faster it streams (+6 % at 280 GB/s, +18 % at 450 GB/s);
+- the radix kernels: 9-12 % high on random keys.

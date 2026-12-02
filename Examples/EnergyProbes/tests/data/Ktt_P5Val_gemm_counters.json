@@ -1,0 +1,2749 @@
+{
+ "Metadata": {
+  "ComputeApi": "CUDA",
+  "Device": "NVIDIA GeForce RTX 3090",
+  "GlobalSizeType": "CUDA",
+  "KttVersion": "2.3.1",
+  "Platform": "NVIDIA CUDA",
+  "TimeUnit": "Microseconds",
+  "Timestamp": "2026-11-27 23:17:58 UTC"
+ },
+ "Results": [
+  {
+   "CompilationOverhead": 0.0,
+   "ComputationResults": [
+    {
+     "CompilationData": {
+      "ConstantMemorySize": 0,
+      "LocalMemorySize": 0,
+      "MaxWorkGroupSize": 1024,
+      "PrivateMemorySize": 0,
+      "RegistersCount": 40
+     },
+     "CompilationOverhead": 6.412,
+     "Duration": 45329.888,
+     "GlobalSize": {
+      "X": 256,
+      "Y": 128,
+      "Z": 1
+     },
+     "KernelFunction": "gemm_fast",
+     "LocalSize": {
+      "X": 8,
+      "Y": 16,
+      "Z": 1
+     },
+     "Overhead": 6.412,
+     "ProfilingData": {
+      "Counters": [
+       {
+        "Name": "l1tex__t_sector_hit_rate.pct",
+        "Type": "Double",
+        "Value": 70.8526292604242
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum",
+        "Type": "Double",
+        "Value": 3221225472.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_st.sum",
+        "Type": "Double",
+        "Value": 4193942.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_local_op_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_local_op_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_tex_mem_texture.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_op_read.sum",
+        "Type": "Double",
+        "Value": 945244742.0
+       },
+       {
+        "Name": "lts__t_sectors_op_write.sum",
+        "Type": "Double",
+        "Value": 2209746.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_read.sum",
+        "Type": "Double",
+        "Value": 937322390.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_write.sum",
+        "Type": "Double",
+        "Value": 2200208.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_read.sum",
+        "Type": "Double",
+        "Value": 563332971.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_write.sum",
+        "Type": "Double",
+        "Value": 1100096.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_read_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 93834390.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_write_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 595489.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_atom_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_red_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_red.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "dram__sectors_read.sum",
+        "Type": "Double",
+        "Value": 332343524.0
+       },
+       {
+        "Name": "dram__sectors_write.sum",
+        "Type": "Double",
+        "Value": 2107304.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__data_bank_reads.sum",
+        "Type": "Double",
+        "Value": 12902318144.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "idc__requests.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "idc__requests_lookup_miss_tag_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed.sum",
+        "Type": "Double",
+        "Value": 5508300800.0
+       },
+       {
+        "Name": "smsp__thread_inst_executed.sum",
+        "Type": "Double",
+        "Value": 176265625600.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_alu.sum",
+        "Type": "Double",
+        "Value": 53084160.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fma.sum",
+        "Type": "Double",
+        "Value": 3255173120.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fma_type_fp16.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_alu_pred_on.sum",
+        "Type": "Double",
+        "Value": 1690304512.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_fma_pred_on.sum",
+        "Type": "Double",
+        "Value": 104166176768.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_fma_type_fp16_pred_on.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fp64.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tensor.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_xu.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tex.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_lsu.sum",
+        "Type": "Double",
+        "Value": 2148532224.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_ldsm.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_ld.sum",
+        "Type": "Double",
+        "Value": 2147483648.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_st.sum",
+        "Type": "Double",
+        "Value": 524288.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_red.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_local_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_local_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_ldgsts.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tensor_op_imma.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_uniform.sum",
+        "Type": "Double",
+        "Value": 17039360.0
+       },
+       {
+        "Name": "lts__cycles_elapsed.avg.per_second",
+        "Type": "Double",
+        "Value": 1395301528.2096038
+       },
+       {
+        "Name": "gpu__time_duration.sum",
+        "Type": "Double",
+        "Value": 43999200.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_read.sum",
+        "Type": "Double",
+        "Value": 2148057239.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_write.sum",
+        "Type": "Double",
+        "Value": 2202720.0
+       },
+       {
+        "Name": "l1tex__t_set_accesses_pipe_lsu_mem_global_op_ld.sum",
+        "Type": "Double",
+        "Value": 2147483648.0
+       },
+       {
+        "Name": "l1tex__t_set_accesses_pipe_lsu_mem_global_op_st.sum",
+        "Type": "Double",
+        "Value": 2097152.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_ld_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 945218304.0
+       },
+       {
+        "Name": "l1tex__m_xbar2l1tex_read_sectors.sum",
+        "Type": "Double",
+        "Value": 943359464.0
+       },
+       {
+        "Name": "dram__cycles_active.sum",
+        "Type": "Double",
+        "Value": 1337803312.0
+       },
+       {
+        "Name": "sm__cycles_active.sum",
+        "Type": "Double",
+        "Value": 4324388719.0
+       },
+       {
+        "Name": "sm__warps_active.sum",
+        "Type": "Double",
+        "Value": 204668622885.0
+       }
+      ],
+      "RemainingProfilingRuns": 0
+     }
+    }
+   ],
+   "Configuration": [
+    {
+     "Name": "KWG",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "KWI",
+     "Value": 2,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MWG",
+     "Value": 16,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MDIMA",
+     "Value": 16,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "VWM",
+     "Value": 1,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MDIMC",
+     "Value": 8,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NWG",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NDIMB",
+     "Value": 16,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "VWN",
+     "Value": 1,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NDIMC",
+     "Value": 16,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "PRECISION",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "SA",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "SB",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "STRM",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "STRN",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    }
+   ],
+   "DataMovementOverhead": 7498.6,
+   "ExtraDuration": 39.658,
+   "KernelName": "Gemm",
+   "PreciseMeasurementOverhead": 0.0,
+   "ProfilingOverhead": 0.0,
+   "SearcherOverhead": 0.0,
+   "Status": "Ok",
+   "Timestamp": "2026-11-27 23:17:39 UTC",
+   "TotalDuration": 45369.546,
+   "TotalOverhead": 7499.141,
+   "ValidationOverhead": 0.541
+  },
+  {
+   "CompilationOverhead": 0.0,
+   "ComputationResults": [
+    {
+     "CompilationData": {
+      "ConstantMemorySize": 0,
+      "LocalMemorySize": 8192,
+      "MaxWorkGroupSize": 1024,
+      "PrivateMemorySize": 0,
+      "RegistersCount": 44
+     },
+     "CompilationOverhead": 6.021,
+     "Duration": 12525.184,
+     "GlobalSize": {
+      "X": 128,
+      "Y": 64,
+      "Z": 1
+     },
+     "KernelFunction": "gemm_fast",
+     "LocalSize": {
+      "X": 8,
+      "Y": 16,
+      "Z": 1
+     },
+     "Overhead": 6.021,
+     "ProfilingData": {
+      "Counters": [
+       {
+        "Name": "l1tex__t_sector_hit_rate.pct",
+        "Type": "Double",
+        "Value": 70.59644368559462
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum",
+        "Type": "Double",
+        "Value": 1342177280.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_st.sum",
+        "Type": "Double",
+        "Value": 4193460.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_local_op_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_local_op_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_tex_mem_texture.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_op_read.sum",
+        "Type": "Double",
+        "Value": 393848940.0
+       },
+       {
+        "Name": "lts__t_sectors_op_write.sum",
+        "Type": "Double",
+        "Value": 2343353.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_read.sum",
+        "Type": "Double",
+        "Value": 392903608.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_write.sum",
+        "Type": "Double",
+        "Value": 2337320.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_read.sum",
+        "Type": "Double",
+        "Value": 98062729.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_write.sum",
+        "Type": "Double",
+        "Value": 584721.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_read_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 30284254.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_write_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 524288.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_atom_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_red_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_red.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "dram__sectors_read.sum",
+        "Type": "Double",
+        "Value": 121137644.0
+       },
+       {
+        "Name": "dram__sectors_write.sum",
+        "Type": "Double",
+        "Value": 2094572.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_ld.sum",
+        "Type": "Double",
+        "Value": 268466513.0
+       },
+       {
+        "Name": "l1tex__data_bank_reads.sum",
+        "Type": "Double",
+        "Value": 12902467424.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_st.sum",
+        "Type": "Double",
+        "Value": 80908473.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum",
+        "Type": "Double",
+        "Value": 25696.0
+       },
+       {
+        "Name": "l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum",
+        "Type": "Double",
+        "Value": 13839112.0
+       },
+       {
+        "Name": "idc__requests.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "idc__requests_lookup_miss_tag_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed.sum",
+        "Type": "Double",
+        "Value": 2887286784.0
+       },
+       {
+        "Name": "smsp__thread_inst_executed.sum",
+        "Type": "Double",
+        "Value": 92393177088.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_alu.sum",
+        "Type": "Double",
+        "Value": 92798976.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fma.sum",
+        "Type": "Double",
+        "Value": 2319613952.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fma_type_fp16.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_alu_pred_on.sum",
+        "Type": "Double",
+        "Value": 2969567232.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_fma_pred_on.sum",
+        "Type": "Double",
+        "Value": 74227660704.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_fma_type_fp16_pred_on.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fp64.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tensor.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_xu.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tex.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_lsu.sum",
+        "Type": "Double",
+        "Value": 436535296.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_ld.sum",
+        "Type": "Double",
+        "Value": 134217728.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_st.sum",
+        "Type": "Double",
+        "Value": 16777216.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_ldsm.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_ld.sum",
+        "Type": "Double",
+        "Value": 285212672.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_st.sum",
+        "Type": "Double",
+        "Value": 262144.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_red.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_local_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_local_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_ldgsts.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tensor_op_imma.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_uniform.sum",
+        "Type": "Double",
+        "Value": 21135360.0
+       },
+       {
+        "Name": "lts__cycles_elapsed.avg.per_second",
+        "Type": "Double",
+        "Value": 1394780795.8907397
+       },
+       {
+        "Name": "gpu__time_duration.sum",
+        "Type": "Double",
+        "Value": 11204352.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_read.sum",
+        "Type": "Double",
+        "Value": 604559832.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_write.sum",
+        "Type": "Double",
+        "Value": 5472128.0
+       },
+       {
+        "Name": "l1tex__t_set_accesses_pipe_lsu_mem_global_op_ld.sum",
+        "Type": "Double",
+        "Value": 335544320.0
+       },
+       {
+        "Name": "l1tex__t_set_accesses_pipe_lsu_mem_global_op_st.sum",
+        "Type": "Double",
+        "Value": 1048576.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_ld_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 393845224.0
+       },
+       {
+        "Name": "l1tex__m_xbar2l1tex_read_sectors.sum",
+        "Type": "Double",
+        "Value": 392863452.0
+       },
+       {
+        "Name": "dram__cycles_active.sum",
+        "Type": "Double",
+        "Value": 492928864.0
+       },
+       {
+        "Name": "sm__cycles_active.sum",
+        "Type": "Double",
+        "Value": 1096341252.0
+       },
+       {
+        "Name": "sm__warps_active.sum",
+        "Type": "Double",
+        "Value": 42324177388.0
+       }
+      ],
+      "RemainingProfilingRuns": 0
+     }
+    }
+   ],
+   "Configuration": [
+    {
+     "Name": "KWG",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "KWI",
+     "Value": 2,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MWG",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MDIMA",
+     "Value": 8,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "VWM",
+     "Value": 2,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MDIMC",
+     "Value": 8,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NWG",
+     "Value": 64,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NDIMB",
+     "Value": 16,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "VWN",
+     "Value": 4,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NDIMC",
+     "Value": 16,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "PRECISION",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "SA",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "SB",
+     "Value": 1,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "STRM",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "STRN",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    }
+   ],
+   "DataMovementOverhead": 7507.967,
+   "ExtraDuration": 36.044,
+   "KernelName": "Gemm",
+   "PreciseMeasurementOverhead": 0.0,
+   "ProfilingOverhead": 0.0,
+   "SearcherOverhead": 0.0,
+   "Status": "Ok",
+   "Timestamp": "2026-11-27 23:17:39 UTC",
+   "TotalDuration": 12561.228,
+   "TotalOverhead": 7508.518,
+   "ValidationOverhead": 0.551
+  },
+  {
+   "CompilationOverhead": 0.0,
+   "ComputationResults": [
+    {
+     "CompilationData": {
+      "ConstantMemorySize": 0,
+      "LocalMemorySize": 8192,
+      "MaxWorkGroupSize": 1024,
+      "PrivateMemorySize": 0,
+      "RegistersCount": 44
+     },
+     "CompilationOverhead": 6.251,
+     "Duration": 14666.08,
+     "GlobalSize": {
+      "X": 64,
+      "Y": 64,
+      "Z": 1
+     },
+     "KernelFunction": "gemm_fast",
+     "LocalSize": {
+      "X": 32,
+      "Y": 8,
+      "Z": 1
+     },
+     "Overhead": 6.251,
+     "ProfilingData": {
+      "Counters": [
+       {
+        "Name": "l1tex__t_sector_hit_rate.pct",
+        "Type": "Double",
+        "Value": 88.8625171594557
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum",
+        "Type": "Double",
+        "Value": 2415919104.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_st.sum",
+        "Type": "Double",
+        "Value": 4196004.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_local_op_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_local_op_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_tex_mem_texture.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_op_read.sum",
+        "Type": "Double",
+        "Value": 267264526.0
+       },
+       {
+        "Name": "lts__t_sectors_op_write.sum",
+        "Type": "Double",
+        "Value": 2417209.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_read.sum",
+        "Type": "Double",
+        "Value": 267435400.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_write.sum",
+        "Type": "Double",
+        "Value": 2417608.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_read.sum",
+        "Type": "Double",
+        "Value": 66873091.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_write.sum",
+        "Type": "Double",
+        "Value": 604204.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_read_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 29927841.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_write_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 524288.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_atom_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_red_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_red.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "dram__sectors_read.sum",
+        "Type": "Double",
+        "Value": 119722256.0
+       },
+       {
+        "Name": "dram__sectors_write.sum",
+        "Type": "Double",
+        "Value": 2102568.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_ld.sum",
+        "Type": "Double",
+        "Value": 536875423.0
+       },
+       {
+        "Name": "l1tex__data_bank_reads.sum",
+        "Type": "Double",
+        "Value": 11828628224.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_st.sum",
+        "Type": "Double",
+        "Value": 67108864.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum",
+        "Type": "Double",
+        "Value": 33554432.0
+       },
+       {
+        "Name": "idc__requests.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "idc__requests_lookup_miss_tag_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed.sum",
+        "Type": "Double",
+        "Value": 2992570368.0
+       },
+       {
+        "Name": "smsp__thread_inst_executed.sum",
+        "Type": "Double",
+        "Value": 95762251776.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_alu.sum",
+        "Type": "Double",
+        "Value": 84475904.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fma.sum",
+        "Type": "Double",
+        "Value": 2302967808.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fma_type_fp16.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_alu_pred_on.sum",
+        "Type": "Double",
+        "Value": 2703228928.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_fma_pred_on.sum",
+        "Type": "Double",
+        "Value": 73695031776.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_fma_type_fp16_pred_on.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fp64.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tensor.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_xu.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tex.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_lsu.sum",
+        "Type": "Double",
+        "Value": 554237952.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_ld.sum",
+        "Type": "Double",
+        "Value": 268435456.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_st.sum",
+        "Type": "Double",
+        "Value": 8388608.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_ldsm.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_ld.sum",
+        "Type": "Double",
+        "Value": 276824064.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_st.sum",
+        "Type": "Double",
+        "Value": 524288.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_red.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_local_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_local_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_ldgsts.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tensor_op_imma.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_uniform.sum",
+        "Type": "Double",
+        "Value": 33783808.0
+       },
+       {
+        "Name": "lts__cycles_elapsed.avg.per_second",
+        "Type": "Double",
+        "Value": 1396132344.4800997
+       },
+       {
+        "Name": "gpu__time_duration.sum",
+        "Type": "Double",
+        "Value": 13292704.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_read.sum",
+        "Type": "Double",
+        "Value": 604423443.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_write.sum",
+        "Type": "Double",
+        "Value": 3211590.0
+       },
+       {
+        "Name": "l1tex__t_set_accesses_pipe_lsu_mem_global_op_ld.sum",
+        "Type": "Double",
+        "Value": 603979776.0
+       },
+       {
+        "Name": "l1tex__t_set_accesses_pipe_lsu_mem_global_op_st.sum",
+        "Type": "Double",
+        "Value": 1048576.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_ld_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 267255628.0
+       },
+       {
+        "Name": "l1tex__m_xbar2l1tex_read_sectors.sum",
+        "Type": "Double",
+        "Value": 267183540.0
+       },
+       {
+        "Name": "dram__cycles_active.sum",
+        "Type": "Double",
+        "Value": 487299296.0
+       },
+       {
+        "Name": "sm__cycles_active.sum",
+        "Type": "Double",
+        "Value": 1302142064.0
+       },
+       {
+        "Name": "sm__warps_active.sum",
+        "Type": "Double",
+        "Value": 50534043018.0
+       }
+      ],
+      "RemainingProfilingRuns": 0
+     }
+    }
+   ],
+   "Configuration": [
+    {
+     "Name": "KWG",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "KWI",
+     "Value": 2,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MWG",
+     "Value": 64,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MDIMA",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "VWM",
+     "Value": 1,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MDIMC",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NWG",
+     "Value": 64,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NDIMB",
+     "Value": 8,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "VWN",
+     "Value": 4,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NDIMC",
+     "Value": 8,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "PRECISION",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "SA",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "SB",
+     "Value": 1,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "STRM",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "STRN",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    }
+   ],
+   "DataMovementOverhead": 7523.657,
+   "ExtraDuration": 36.086,
+   "KernelName": "Gemm",
+   "PreciseMeasurementOverhead": 0.0,
+   "ProfilingOverhead": 0.0,
+   "SearcherOverhead": 0.0,
+   "Status": "Ok",
+   "Timestamp": "2026-11-27 23:17:40 UTC",
+   "TotalDuration": 14702.166,
+   "TotalOverhead": 7524.188,
+   "ValidationOverhead": 0.531
+  },
+  {
+   "CompilationOverhead": 0.0,
+   "ComputationResults": [
+    {
+     "CompilationData": {
+      "ConstantMemorySize": 0,
+      "LocalMemorySize": 4096,
+      "MaxWorkGroupSize": 1024,
+      "PrivateMemorySize": 0,
+      "RegistersCount": 40
+     },
+     "CompilationOverhead": 6.763,
+     "Duration": 26177.536,
+     "GlobalSize": {
+      "X": 128,
+      "Y": 128,
+      "Z": 1
+     },
+     "KernelFunction": "gemm_fast",
+     "LocalSize": {
+      "X": 16,
+      "Y": 16,
+      "Z": 1
+     },
+     "Overhead": 6.763,
+     "ProfilingData": {
+      "Counters": [
+       {
+        "Name": "l1tex__t_sector_hit_rate.pct",
+        "Type": "Double",
+        "Value": 83.08309123687911
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum",
+        "Type": "Double",
+        "Value": 3221225472.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_st.sum",
+        "Type": "Double",
+        "Value": 2097152.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_local_op_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_local_op_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_tex_mem_texture.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_op_read.sum",
+        "Type": "Double",
+        "Value": 543206942.0
+       },
+       {
+        "Name": "lts__t_sectors_op_write.sum",
+        "Type": "Double",
+        "Value": 2102036.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_read.sum",
+        "Type": "Double",
+        "Value": 543182860.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_write.sum",
+        "Type": "Double",
+        "Value": 2097152.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_read.sum",
+        "Type": "Double",
+        "Value": 135793165.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_write.sum",
+        "Type": "Double",
+        "Value": 524288.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_read_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 68336477.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_write_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 524288.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_atom_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_red_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_red.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "dram__sectors_read.sum",
+        "Type": "Double",
+        "Value": 273359512.0
+       },
+       {
+        "Name": "dram__sectors_write.sum",
+        "Type": "Double",
+        "Value": 2103832.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_ld.sum",
+        "Type": "Double",
+        "Value": 536875319.0
+       },
+       {
+        "Name": "l1tex__data_bank_reads.sum",
+        "Type": "Double",
+        "Value": 38671482880.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_st.sum",
+        "Type": "Double",
+        "Value": 67108864.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "idc__requests.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "idc__requests_lookup_miss_tag_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed.sum",
+        "Type": "Double",
+        "Value": 4049207296.0
+       },
+       {
+        "Name": "smsp__thread_inst_executed.sum",
+        "Type": "Double",
+        "Value": 129574633472.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_alu.sum",
+        "Type": "Double",
+        "Value": 103809024.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fma.sum",
+        "Type": "Double",
+        "Value": 2735079424.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fma_type_fp16.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_alu_pred_on.sum",
+        "Type": "Double",
+        "Value": 3321888768.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_fma_pred_on.sum",
+        "Type": "Double",
+        "Value": 87522648096.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_fma_type_fp16_pred_on.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fp64.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tensor.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_xu.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tex.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_lsu.sum",
+        "Type": "Double",
+        "Value": 1158152192.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_ld.sum",
+        "Type": "Double",
+        "Value": 536870912.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_st.sum",
+        "Type": "Double",
+        "Value": 16777216.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_ldsm.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_ld.sum",
+        "Type": "Double",
+        "Value": 603979776.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_st.sum",
+        "Type": "Double",
+        "Value": 262144.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_red.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_local_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_local_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_ldgsts.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tensor_op_imma.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_uniform.sum",
+        "Type": "Double",
+        "Value": 524288.0
+       },
+       {
+        "Name": "lts__cycles_elapsed.avg.per_second",
+        "Type": "Double",
+        "Value": 1394952371.7214704
+       },
+       {
+        "Name": "gpu__time_duration.sum",
+        "Type": "Double",
+        "Value": 24844064.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_read.sum",
+        "Type": "Double",
+        "Value": 1342882487.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_write.sum",
+        "Type": "Double",
+        "Value": 9016087.0
+       },
+       {
+        "Name": "l1tex__t_set_accesses_pipe_lsu_mem_global_op_ld.sum",
+        "Type": "Double",
+        "Value": 805306368.0
+       },
+       {
+        "Name": "l1tex__t_set_accesses_pipe_lsu_mem_global_op_st.sum",
+        "Type": "Double",
+        "Value": 524288.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_ld_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 543193824.0
+       },
+       {
+        "Name": "l1tex__m_xbar2l1tex_read_sectors.sum",
+        "Type": "Double",
+        "Value": 543201740.0
+       },
+       {
+        "Name": "dram__cycles_active.sum",
+        "Type": "Double",
+        "Value": 1101853376.0
+       },
+       {
+        "Name": "sm__cycles_active.sum",
+        "Type": "Double",
+        "Value": 2441137332.0
+       },
+       {
+        "Name": "sm__warps_active.sum",
+        "Type": "Double",
+        "Value": 115922646218.0
+       }
+      ],
+      "RemainingProfilingRuns": 0
+     }
+    }
+   ],
+   "Configuration": [
+    {
+     "Name": "KWG",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "KWI",
+     "Value": 2,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MWG",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MDIMA",
+     "Value": 16,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "VWM",
+     "Value": 2,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MDIMC",
+     "Value": 16,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NWG",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NDIMB",
+     "Value": 8,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "VWN",
+     "Value": 1,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NDIMC",
+     "Value": 16,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "PRECISION",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "SA",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "SB",
+     "Value": 1,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "STRM",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "STRN",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    }
+   ],
+   "DataMovementOverhead": 7489.553,
+   "ExtraDuration": 37.964,
+   "KernelName": "Gemm",
+   "PreciseMeasurementOverhead": 0.0,
+   "ProfilingOverhead": 0.0,
+   "SearcherOverhead": 0.0,
+   "Status": "Ok",
+   "Timestamp": "2026-11-27 23:17:40 UTC",
+   "TotalDuration": 26215.5,
+   "TotalOverhead": 7490.164,
+   "ValidationOverhead": 0.611
+  },
+  {
+   "CompilationOverhead": 0.0,
+   "ComputationResults": [
+    {
+     "CompilationData": {
+      "ConstantMemorySize": 0,
+      "LocalMemorySize": 12288,
+      "MaxWorkGroupSize": 1024,
+      "PrivateMemorySize": 0,
+      "RegistersCount": 40
+     },
+     "CompilationOverhead": 6.652,
+     "Duration": 31727.104,
+     "GlobalSize": {
+      "X": 128,
+      "Y": 64,
+      "Z": 1
+     },
+     "KernelFunction": "gemm_fast",
+     "LocalSize": {
+      "X": 8,
+      "Y": 32,
+      "Z": 1
+     },
+     "Overhead": 6.652,
+     "ProfilingData": {
+      "Counters": [
+       {
+        "Name": "l1tex__t_sector_hit_rate.pct",
+        "Type": "Double",
+        "Value": 81.81503972137682
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum",
+        "Type": "Double",
+        "Value": 2281701376.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_st.sum",
+        "Type": "Double",
+        "Value": 8388592.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_local_op_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_local_op_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_tex_mem_texture.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_op_read.sum",
+        "Type": "Double",
+        "Value": 413756442.0
+       },
+       {
+        "Name": "lts__t_sectors_op_write.sum",
+        "Type": "Double",
+        "Value": 2979037.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_read.sum",
+        "Type": "Double",
+        "Value": 413753480.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_write.sum",
+        "Type": "Double",
+        "Value": 2975932.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_read.sum",
+        "Type": "Double",
+        "Value": 103436709.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_write.sum",
+        "Type": "Double",
+        "Value": 745348.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_read_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 34450878.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_write_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 524288.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_atom_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_red_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_red.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "dram__sectors_read.sum",
+        "Type": "Double",
+        "Value": 137830576.0
+       },
+       {
+        "Name": "dram__sectors_write.sum",
+        "Type": "Double",
+        "Value": 2106744.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_ld.sum",
+        "Type": "Double",
+        "Value": 1610840040.0
+       },
+       {
+        "Name": "l1tex__data_bank_reads.sum",
+        "Type": "Double",
+        "Value": 22566446680.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_st.sum",
+        "Type": "Double",
+        "Value": 174845073.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum",
+        "Type": "Double",
+        "Value": 191604.0
+       },
+       {
+        "Name": "l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum",
+        "Type": "Double",
+        "Value": 74176575.0
+       },
+       {
+        "Name": "idc__requests.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "idc__requests_lookup_miss_tag_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed.sum",
+        "Type": "Double",
+        "Value": 3634888704.0
+       },
+       {
+        "Name": "smsp__thread_inst_executed.sum",
+        "Type": "Double",
+        "Value": 116316438528.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_alu.sum",
+        "Type": "Double",
+        "Value": 160432128.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fma.sum",
+        "Type": "Double",
+        "Value": 2214854656.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fma_type_fp16.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_alu_pred_on.sum",
+        "Type": "Double",
+        "Value": 5133828096.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_fma_pred_on.sum",
+        "Type": "Double",
+        "Value": 70875330048.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_fma_type_fp16_pred_on.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fp64.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tensor.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_xu.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tex.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_lsu.sum",
+        "Type": "Double",
+        "Value": 1225392128.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_ld.sum",
+        "Type": "Double",
+        "Value": 1073741824.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_st.sum",
+        "Type": "Double",
+        "Value": 50331648.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_ldsm.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_ld.sum",
+        "Type": "Double",
+        "Value": 100663296.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_st.sum",
+        "Type": "Double",
+        "Value": 524288.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_red.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_local_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_local_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_ldgsts.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tensor_op_imma.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_uniform.sum",
+        "Type": "Double",
+        "Value": 65536.0
+       },
+       {
+        "Name": "lts__cycles_elapsed.avg.per_second",
+        "Type": "Double",
+        "Value": 1395198754.8523362
+       },
+       {
+        "Name": "gpu__time_duration.sum",
+        "Type": "Double",
+        "Value": 30377120.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_read.sum",
+        "Type": "Double",
+        "Value": 570499195.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_write.sum",
+        "Type": "Double",
+        "Value": 6314579.0
+       },
+       {
+        "Name": "l1tex__t_set_accesses_pipe_lsu_mem_global_op_ld.sum",
+        "Type": "Double",
+        "Value": 570425344.0
+       },
+       {
+        "Name": "l1tex__t_set_accesses_pipe_lsu_mem_global_op_st.sum",
+        "Type": "Double",
+        "Value": 2097152.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_ld_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 413736604.0
+       },
+       {
+        "Name": "l1tex__m_xbar2l1tex_read_sectors.sum",
+        "Type": "Double",
+        "Value": 413711612.0
+       },
+       {
+        "Name": "dram__cycles_active.sum",
+        "Type": "Double",
+        "Value": 559749280.0
+       },
+       {
+        "Name": "sm__cycles_active.sum",
+        "Type": "Double",
+        "Value": 2978893591.0
+       },
+       {
+        "Name": "sm__warps_active.sum",
+        "Type": "Double",
+        "Value": 139606945935.0
+       }
+      ],
+      "RemainingProfilingRuns": 0
+     }
+    }
+   ],
+   "Configuration": [
+    {
+     "Name": "KWG",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "KWI",
+     "Value": 2,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MWG",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MDIMA",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "VWM",
+     "Value": 1,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MDIMC",
+     "Value": 8,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NWG",
+     "Value": 64,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NDIMB",
+     "Value": 8,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "VWN",
+     "Value": 1,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NDIMC",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "PRECISION",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "SA",
+     "Value": 1,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "SB",
+     "Value": 1,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "STRM",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "STRN",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    }
+   ],
+   "DataMovementOverhead": 7523.858,
+   "ExtraDuration": 36.322,
+   "KernelName": "Gemm",
+   "PreciseMeasurementOverhead": 0.0,
+   "ProfilingOverhead": 0.0,
+   "SearcherOverhead": 0.0,
+   "Status": "Ok",
+   "Timestamp": "2026-11-27 23:17:41 UTC",
+   "TotalDuration": 31763.426,
+   "TotalOverhead": 7524.479,
+   "ValidationOverhead": 0.621
+  },
+  {
+   "CompilationOverhead": 0.0,
+   "ComputationResults": [
+    {
+     "CompilationData": {
+      "ConstantMemorySize": 0,
+      "LocalMemorySize": 8192,
+      "MaxWorkGroupSize": 1024,
+      "PrivateMemorySize": 0,
+      "RegistersCount": 40
+     },
+     "CompilationOverhead": 6.823,
+     "Duration": 21458.336,
+     "GlobalSize": {
+      "X": 64,
+      "Y": 128,
+      "Z": 1
+     },
+     "KernelFunction": "gemm_fast",
+     "LocalSize": {
+      "X": 32,
+      "Y": 8,
+      "Z": 1
+     },
+     "Overhead": 6.823,
+     "ProfilingData": {
+      "Counters": [
+       {
+        "Name": "l1tex__t_sector_hit_rate.pct",
+        "Type": "Double",
+        "Value": 64.73909938305584
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum",
+        "Type": "Double",
+        "Value": 1073741824.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_st.sum",
+        "Type": "Double",
+        "Value": 2097152.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_local_op_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_local_op_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_tex_mem_texture.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_op_read.sum",
+        "Type": "Double",
+        "Value": 377840049.0
+       },
+       {
+        "Name": "lts__t_sectors_op_write.sum",
+        "Type": "Double",
+        "Value": 2101686.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_read.sum",
+        "Type": "Double",
+        "Value": 378326071.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_write.sum",
+        "Type": "Double",
+        "Value": 2097152.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_read.sum",
+        "Type": "Double",
+        "Value": 166955176.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_write.sum",
+        "Type": "Double",
+        "Value": 524288.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_read_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 65115383.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_write_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 524288.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_atom_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_requests_srcunit_tex_op_red_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "lts__t_sectors_srcunit_tex_op_red.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "dram__sectors_read.sum",
+        "Type": "Double",
+        "Value": 260472200.0
+       },
+       {
+        "Name": "dram__sectors_write.sum",
+        "Type": "Double",
+        "Value": 2100828.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_ld.sum",
+        "Type": "Double",
+        "Value": 536873462.0
+       },
+       {
+        "Name": "l1tex__data_bank_reads.sum",
+        "Type": "Double",
+        "Value": 21491613696.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_st.sum",
+        "Type": "Double",
+        "Value": 134217728.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum",
+        "Type": "Double",
+        "Value": 67108864.0
+       },
+       {
+        "Name": "idc__requests.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "idc__requests_lookup_miss_tag_miss.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed.sum",
+        "Type": "Double",
+        "Value": 3492478976.0
+       },
+       {
+        "Name": "smsp__thread_inst_executed.sum",
+        "Type": "Double",
+        "Value": 111759327232.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_alu.sum",
+        "Type": "Double",
+        "Value": 118620160.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fma.sum",
+        "Type": "Double",
+        "Value": 2458189824.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fma_type_fp16.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_alu_pred_on.sum",
+        "Type": "Double",
+        "Value": 3795845120.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_fma_pred_on.sum",
+        "Type": "Double",
+        "Value": 78663036128.0
+       },
+       {
+        "Name": "sm__thread_inst_executed_pipe_fma_type_fp16_pred_on.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_fp64.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tensor.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_xu.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tex.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_lsu.sum",
+        "Type": "Double",
+        "Value": 872808448.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_ld.sum",
+        "Type": "Double",
+        "Value": 268435456.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_st.sum",
+        "Type": "Double",
+        "Value": 33554432.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_shared_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_ldsm.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_ld.sum",
+        "Type": "Double",
+        "Value": 570425344.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_st.sum",
+        "Type": "Double",
+        "Value": 262144.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_global_red.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_atom.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_generic_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_local_ld.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_local_st.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_op_ldgsts.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_tensor_op_imma.sum",
+        "Type": "Double",
+        "Value": 0.0
+       },
+       {
+        "Name": "smsp__inst_executed_pipe_uniform.sum",
+        "Type": "Double",
+        "Value": 8716288.0
+       },
+       {
+        "Name": "lts__cycles_elapsed.avg.per_second",
+        "Type": "Double",
+        "Value": 1403014790.8348305
+       },
+       {
+        "Name": "gpu__time_duration.sum",
+        "Type": "Double",
+        "Value": 20108128.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_read.sum",
+        "Type": "Double",
+        "Value": 1208377451.0
+       },
+       {
+        "Name": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_write.sum",
+        "Type": "Double",
+        "Value": 4820213.0
+       },
+       {
+        "Name": "l1tex__t_set_accesses_pipe_lsu_mem_global_op_ld.sum",
+        "Type": "Double",
+        "Value": 671088640.0
+       },
+       {
+        "Name": "l1tex__t_set_accesses_pipe_lsu_mem_global_op_st.sum",
+        "Type": "Double",
+        "Value": 524288.0
+       },
+       {
+        "Name": "l1tex__t_sectors_pipe_lsu_mem_global_op_ld_lookup_miss.sum",
+        "Type": "Double",
+        "Value": 377821217.0
+       },
+       {
+        "Name": "l1tex__m_xbar2l1tex_read_sectors.sum",
+        "Type": "Double",
+        "Value": 377914595.0
+       },
+       {
+        "Name": "dram__cycles_active.sum",
+        "Type": "Double",
+        "Value": 1050292112.0
+       },
+       {
+        "Name": "sm__cycles_active.sum",
+        "Type": "Double",
+        "Value": 1957118944.0
+       },
+       {
+        "Name": "sm__warps_active.sum",
+        "Type": "Double",
+        "Value": 92731060129.0
+       }
+      ],
+      "RemainingProfilingRuns": 0
+     }
+    }
+   ],
+   "Configuration": [
+    {
+     "Name": "KWG",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "KWI",
+     "Value": 2,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MWG",
+     "Value": 64,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MDIMA",
+     "Value": 16,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "VWM",
+     "Value": 2,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "MDIMC",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NWG",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NDIMB",
+     "Value": 16,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "VWN",
+     "Value": 2,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "NDIMC",
+     "Value": 8,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "PRECISION",
+     "Value": 32,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "SA",
+     "Value": 1,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "SB",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "STRM",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    },
+    {
+     "Name": "STRN",
+     "Value": 0,
+     "ValueType": "UnsignedInt"
+    }
+   ],
+   "DataMovementOverhead": 7513.397,
+   "ExtraDuration": 36.802,
+   "KernelName": "Gemm",
+   "PreciseMeasurementOverhead": 0.0,
+   "ProfilingOverhead": 0.0,
+   "SearcherOverhead": 0.0,
+   "Status": "Ok",
+   "Timestamp": "2026-11-27 23:17:42 UTC",
+   "TotalDuration": 21495.138,
+   "TotalOverhead": 7513.928,
+   "ValidationOverhead": 0.531
+  }
+ ]
+}

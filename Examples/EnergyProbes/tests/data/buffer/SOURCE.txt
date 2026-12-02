@@ -1,0 +1,7 @@
+NVML sample-buffer test, 2026-11-30, RTX 3090 (GPU 1) locked at 1200 MHz, KTT/Build/x86_64_Release.
+The same 140 configurations of the 9 calibration kernels (16 random each; 4 failed):
+  BufA: --validate transpose,gemm,coulomb,reduction,bicg,ktconvolution,convolution,pnpoly,nbody --validate-configs 16
+        --validate-ms 4000  (nvmlDeviceGetPowerUsage, the usual measurement)
+  BufC: the same with --validate-from BufA_validation.csv --validate-ms 1000 --power-reading buffer
+Runs BufB (BufA repeated) and BufD (500 ms, buffer), the buffer and trace files, and the comparison are in
+handoff/nvml_buffer_2026-11-30/.

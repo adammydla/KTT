@@ -73,6 +73,16 @@ def clock_domain(event):
 
 # An event without a price that makes up at least this share of a kernel's warp instructions gets a warning.
 UNPRICED_SHARE = 0.01
+# From this share of the L2 sectors in system memory (managed memory that lives on the host, zero-copy, C2C on Grace
+# systems; counter lts__t_sectors_aperture_sysmem, 2026-11-30) a prediction gets a warning: no event prices that traffic.
+# Every launch has some (1,200 to 430,000 sectors per probe launch on an RTX 3090 under Nsight Compute, 25,000-44,000
+# where a probe hardly uses L2, 20 % of its L2 sectors), so the warning also needs more than SYSMEM_SECTORS. KTT's
+# counter pass adds a background that grows with the kernel's time: 0.5-1.2e7 sectors per second (0.2-0.4 GB/s) in
+# all 9 calibration kernels (run BufA), up to 29 % of the L2 sectors of coulomb, which hardly uses L2. So the warning
+# also needs more than SYSMEM_RATE sectors per second of kernel time (1.6 GB/s; PCIe 4.0 x16 carries about 25 GB/s).
+SYSMEM_SHARE = 0.02
+SYSMEM_SECTORS = 1e5
+SYSMEM_RATE = 5e7
 
 OBJECTIVES = ("energy", "edp", "ed2p", "time")
 ACCOUNTINGS = ("awake", "above-idle", "dynamic")
@@ -100,7 +110,12 @@ OPTIONAL_COUNTERS = ("sm__thread_inst_executed_pipe_alu_pred_on.sum", "sm__threa
                      # The tensor pipe's HFMA2.MMA and DMMA (GA100, GH100, GB100), priced as fp16 and fp64.
                      "smsp__inst_executed_pipe_tensor_op_hmma_type_hfma2.sum",
                      "smsp__inst_executed_pipe_tensor_op_dmma.sum", "smsp__inst_executed_pipe_tensor_subpipe_dmma.sum",
-                     "smsp__inst_executed_pipe_tensor_op_imma.sum")
+                     "smsp__inst_executed_pipe_tensor_op_imma.sum",
+                     # The thread instructions ("inst inactive lanes") and the kernel's own GPU time per launch (the tuner's
+                     # kernel time; KTT's includes its NVML hook). Optional: a caller may give kernel_s itself, and
+                     # without the thread count the inactive lanes count as 0. Model files from before 2026-11-27 do not
+                     # list them; Model merges this list into theirs.
+                     "smsp__thread_inst_executed.sum", "gpu__time_duration.sum")
 
 
 class ModelError(Exception):
@@ -109,15 +124,17 @@ class ModelError(Exception):
 
 Prediction = collections.namedtuple(
     "Prediction", "energy_j sd_j dynamic_j baseline_j kernel_s power_w events shares warnings label "
-                  "dynamic_sd_j baseline_weight clamped group unscaled_dynamic_j",
-    defaults=(None, 1.0, False, None, None))
+                  "dynamic_sd_j baseline_weight clamped group unscaled_dynamic_j priced_clock_mhz temperature_known",
+    defaults=(None, 1.0, False, None, None, None, False))
 Prediction.__doc__ = """One configuration: total energy per launch (J) and its standard deviation, its dynamic and
 baseline parts (the baseline under the model's accounting), the kernel's time (s), the mean power of the GPU (W), the
 event counts, each event's share of the dynamic energy, warnings (text), and the caller's label.
 dynamic_sd_j: the part of sd_j that is independent between configurations (None: the model's relative sd times
 dynamic_j). baseline_weight: how the baseline's error enters energy_j (1, 0, or -1 when the power limit applies under
 the dynamic accounting). clamped: the power limit applied. group: the kernel, for comparing different kernels.
-unscaled_dynamic_j: dynamic_j before the kernel's scale and the power limit (kernel_scale() reads it)."""
+unscaled_dynamic_j: dynamic_j before the kernel's scale and the power limit (kernel_scale() reads it).
+priced_clock_mhz: the clock the launch was priced at (calibration or added clock; clock_mhz()). temperature_known: whether
+the GPU temperature was given (pair_sd() adds the unknown-temperature part of the baseline only when one is not)."""
 
 Recommendation = collections.namedtuple("Recommendation", "index contenders confident objective values sds front")
 Recommendation.__doc__ = """index: the configuration with the lowest predicted objective among the admissible ones.
@@ -178,7 +195,7 @@ class Model:
         # counters whatever tools/counters.json says today. Files without group columns: the counter table's.
         self.aliases = dict(counters["aliases"])
         self.group_columns = dict(counters.get("group_columns") or {g: counter_table.GROUPS.get(g) for g in self.groups})
-        self.optional = list(counters.get("optional") or OPTIONAL_COUNTERS)
+        self.optional = list(dict.fromkeys(list(counters.get("optional") or []) + list(OPTIONAL_COUNTERS)))
         self.lsu = list(counters["lsu_shared"]) + list(counters["lsu_global"])
         # The GPU's power limit in W, if known (NVML reports it; --power-limit). A configuration predicted above it will
         # not run at the model's clock: the GPU lowers its clock to hold the limit, and the energy is then about the limit
@@ -329,6 +346,14 @@ class Model:
                                 "priced it (counts as free)")
             elif counts.get(name, 0.0) > 0 and not name.startswith("inst"):
                 warnings.append(f"{name}: {counts[name]:.3g} per launch, but no probe priced it (counts as free)")
+        canonical = self._canonical(counters)
+        sysmem = energy_events.counter(canonical, "lts__t_sectors_aperture_sysmem.sum")
+        l2_sectors = energy_events.counter(canonical, "lts__t_sectors_op_read.sum") \
+            + energy_events.counter(canonical, "lts__t_sectors_op_write.sum")
+        if l2_sectors > 0 and sysmem > SYSMEM_SHARE * l2_sectors and sysmem > SYSMEM_SECTORS \
+                and not sysmem <= SYSMEM_RATE * kernel_s:
+            warnings.append(f"{100 * sysmem / l2_sectors:.1f} % of the L2 sectors are system memory (managed memory on the "
+                            "host, zero-copy, C2C): no event prices that traffic")
         if device_name and self.device.get("name") and device_name != self.device["name"]:
             warnings.append(f"the model was calibrated on {self.device['name']}, this GPU is {device_name}: check it with "
                             "tools/check_model.py")
@@ -363,7 +388,9 @@ class Model:
         return Prediction(energy_j=baseline + dynamic, sd_j=math.hypot(dynamic_sd, weight * baseline_sd), dynamic_j=dynamic,
                           baseline_j=baseline, kernel_s=kernel_s, power_w=(awake + dynamic) / kernel_s, events=counts,
                           shares=shares, warnings=warnings, label=label, dynamic_sd_j=dynamic_sd, baseline_weight=weight,
-                          clamped=clamped, group=group, unscaled_dynamic_j=unscaled)
+                          clamped=clamped, group=group, unscaled_dynamic_j=unscaled, priced_clock_mhz=clock,
+                          temperature_known=temperature_c is not None and not (isinstance(temperature_c, float)
+                                                                                and math.isnan(temperature_c)))
 
     def kernel_scale(self, group, predictions, measured_dynamic_j, minimum=3):
         """Sets and returns the scale of a kernel from configurations measured with NVML: the mean of measured /
@@ -405,12 +432,27 @@ class Model:
     def pair_sd(self, a, b, scale_a=1.0, scale_b=1.0):
         """Standard deviation of objective(a) - objective(b), with objective = scale x energy (1 for energy). The
         independent parts add in quadrature; a baseline error is common to both and acts on the difference of their
-        times (weighted by how the baseline enters each energy)."""
+        times (weighted by how the baseline enters each energy). The unknown-temperature part of the baseline's sd enters
+        only if a temperature is unknown. Launches priced at different clocks have baselines measured apart (each
+        clock's own sleeps), so their baseline errors add in quadrature too (EnergyModel::PairSd)."""
+        unknown = not (getattr(a, "temperature_known", False) and getattr(b, "temperature_known", False))
         baseline = math.hypot(float(self.uncertainty.get("baseline_sd_w", 0.0)),
-                              float(self.uncertainty.get("baseline_unknown_temperature_sd_w", 0.0)))
+                              float(self.uncertainty.get("baseline_unknown_temperature_sd_w", 0.0)) if unknown else 0.0)
+        ta = a.baseline_weight * a.kernel_s * scale_a
+        tb = b.baseline_weight * b.kernel_s * scale_b
+        clock_a, clock_b = getattr(a, "priced_clock_mhz", None), getattr(b, "priced_clock_mhz", None)
+        apart = clock_a is not None and clock_b is not None and not (math.isnan(clock_a) or math.isnan(clock_b)) \
+            and clock_a != clock_b
+        baseline_term = (baseline * ta) ** 2 + (baseline * tb) ** 2 if apart else (baseline * (ta - tb)) ** 2
         return math.sqrt((self.independent_sd(a, b) * scale_a) ** 2 + (self.independent_sd(b, a) * scale_b) ** 2
-                         + (baseline * (a.baseline_weight * a.kernel_s * scale_a
-                                        - b.baseline_weight * b.kernel_s * scale_b)) ** 2)
+                         + baseline_term)
+
+
+def objective_scale(prediction, objective):
+    """The factor the objective puts on a configuration's energy (1, its time, its time squared; 0 for time, which is
+    measured): the objective's sd is the energy's sd times it. Not objective / energy, which is 0 / 0 for a zero energy
+    (accounting "dynamic" or "above-idle" with no dynamic energy)."""
+    return {"energy": 1.0, "edp": prediction.kernel_s, "ed2p": prediction.kernel_s ** 2, "time": 0.0}[objective]
 
 
 def objective_value(prediction, objective):
@@ -466,7 +508,10 @@ def contender_margin(model, z=2.0):
     """How far (relative) above the best objective value a configuration's value must be predicted to be neither the
     choice nor a contender of recommend() at z within one kernel (EnergyModel.cpp ContenderMargin); None when the
     accounting has no baseline."""
-    baseline_w = model.predict({}, 1.0, strict=False).energy_j
+    # The lowest baseline over the priced clocks (calibration and added): a smaller baseline makes its relative error larger,
+    # so the margin is taken where it is widest and pruning stays conservative at every clock.
+    clocks = [None] + sorted(model.clocks)
+    baseline_w = min(model.predict({}, 1.0, sm_clock_mhz=clock, strict=False).energy_j for clock in clocks)
     if not baseline_w > 0:
         return None
     baseline_sd = math.hypot(float(model.uncertainty.get("baseline_sd_w", 0.0)),
@@ -487,14 +532,22 @@ def pruned_indices(model, ktt_s, temperatures, value_of, objective="energy", z=2
     if objective == "time" or margin is None:
         return set()
     skipped, values = set(), []
+    known = [t for t in temperatures if t is not None and not math.isnan(t)]
+    coolest = min(known) if known else None
     for i in sorted(range(len(ktt_s)), key=lambda i: ktt_s[i]):
         if values:
             fastest = min(t for t, _ in values)
-            best = min((v for t, v in values if max_slowdown is None or t <= fastest * (1 + max_slowdown)),
-                       default=math.inf)
             low_s = PRUNE_TIME_FACTOR * ktt_s[i] - PRUNE_LAUNCH_OVERHEAD_S
+            # No configuration still to come is faster than low_s (the order is KTT's time): only those within
+            # max_slowdown of min(fastest, low_s) are sure to stay admissible and may set the best value.
+            guaranteed = min(fastest, low_s) if low_s > 0 else 0.0
+            best = min((v for t, v in values if max_slowdown is None or t <= guaranteed * (1 + max_slowdown)),
+                       default=math.inf)
             if low_s > 0 and math.isfinite(best):
-                bound = model.predict({}, low_s, temperatures[i], strict=False)
+                temperature = temperatures[i]
+                if temperature is not None and not math.isnan(temperature) and coolest is not None:
+                    temperature = min(temperature, coolest)  # the baseline at the coolest: the bound stays below
+                bound = model.predict({}, low_s, temperature, strict=False)
                 low = objective_value(bound, objective)
                 if low > best * (1 + margin):
                     skipped.add(i)
@@ -521,6 +574,25 @@ def admissible_indices(predictions, max_slowdown=None, max_energy_increase=None)
     return admissible
 
 
+def profile_text(profiles):
+    """A board's enforced workload power profiles as text (ProfileText in NvmlMonitor.cpp)."""
+    if not isinstance(profiles, list):
+        return "not reported"
+    return "+".join(profiles) or "none"
+
+
+def profile_mismatch(model_profiles, running_profiles):
+    """'' if a model calibrated under `model_profiles` (its device "power_profiles") may run under `running_profiles` (a
+    board's "power_profiles_enforced"): equal, or either not reported (None). Else the warning (ProfileMismatch in
+    NvmlMonitor.cpp). A workload power profile (Blackwell data-centre GPUs) changes the power limit, the memory clock and
+    the L2 clock (NEWER_ARCHITECTURES_UPDATE §3.5)."""
+    if not isinstance(model_profiles, list) or not isinstance(running_profiles, list) or model_profiles == running_profiles:
+        return ""
+    return (f"the model was calibrated under the power profile {profile_text(model_profiles)}, the GPU runs "
+            f"{profile_text(running_profiles)}: a profile changes the power limit, the memory clock and the L2 clock, so the "
+            "energies per event are not this profile's (calibrate under it, or request the model's profile)")
+
+
 def recommend(model, predictions, objective="energy", z=2.0, max_slowdown=None, max_energy_increase=None):
     """The configuration to use, and how sure that is.
 
@@ -539,7 +611,7 @@ def recommend(model, predictions, objective="energy", z=2.0, max_slowdown=None, 
         p = predictions[i]
         values[i] = objective_value(p, objective)
         # Time is measured, so the objective's sd is the energy's times the same power of the time.
-        sds[i] = 0.0 if objective == "time" else p.sd_j * values[i] / p.energy_j
+        sds[i] = p.sd_j * objective_scale(p, objective)
     best = min(admissible, key=lambda i: values[i])
     contenders = []
     if objective != "time":
@@ -548,7 +620,7 @@ def recommend(model, predictions, objective="energy", z=2.0, max_slowdown=None, 
             if i == best:
                 continue
             a = predictions[i]
-            sd = model.pair_sd(a, b, values[i] / a.energy_j, values[best] / b.energy_j)
+            sd = model.pair_sd(a, b, objective_scale(a, objective), objective_scale(b, objective))
             if values[i] - values[best] <= z * sd:
                 contenders.append(i)
         contenders.sort(key=lambda i: values[i])
@@ -579,6 +651,9 @@ def from_ktt_json(path):
                 temperatures.append(float(computation["Temperature"]))
             if computation.get("SMFrequency"):
                 clocks.append(float(computation["SMFrequency"]))
+        # The kernel's own GPU time (CUPTI, ns) where profiled: KTT's Duration includes its NVML hook and replay overhead.
+        if counters.get("gpu__time_duration.sum", 0.0) > 0.0:
+            seconds = counters["gpu__time_duration.sum"] * 1e-9
         if not counters or not seconds > 0:
             continue
         label = " ".join(f"{p['Name']}={p['Value']}" for p in result.get("Configuration", []))
@@ -654,11 +729,17 @@ def main():
         if len(devices) > 1:
             raise ModelError("the KTT outputs come from different GPUs: " + ", ".join(sorted(devices)))
         device = devices.pop() if devices else None
-        # Runs at different clocks: each configuration is priced at its clock (Model.clock_mhz()), and its label names it.
+        # Runs at different clocks: each configuration is priced at its clock (Model.clock_mhz()), and its label names it:
+        # the priced clock where the model has one, else the measured clock (so runs at a clock the model lacks do not
+        # collide with the calibration clock's labels).
+        def clock_label(clock):
+            priced = model.clock_mhz(clock)
+            return priced if not math.isnan(priced) and abs(clock / priced - 1) <= CLOCK_TOLERANCE else round(clock)
         for kernel, configurations in kernels.items():
-            if len({model.clock_mhz(c[4]) for c in configurations}) > 1:
-                kernels[kernel] = [(f"{label} @ {model.clock_mhz(clock):.0f} MHz", counters, seconds, temperature, clock)
-                                   for label, counters, seconds, temperature, clock in configurations]
+            clocks = [c[4] for c in configurations if c[4] and not math.isnan(c[4])]
+            if clocks and max(clocks) / min(clocks) - 1 > CLOCK_TOLERANCE:
+                kernels[kernel] = [(f"{label} @ {clock_label(clock):.0f} MHz" if clock else label, counters, seconds,
+                                    temperature, clock) for label, counters, seconds, temperature, clock in configurations]
         if device and model.device.get("name") and device != model.device["name"] \
                 and not arguments.allow_uncalibrated_device:
             raise ModelError(f"the model was calibrated on {model.device['name']}, the KTT output is from {device}: calibrate "

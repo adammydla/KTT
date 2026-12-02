@@ -60,7 +60,7 @@ def events(row):
     # in every lane). For fully active warps this is the warp instruction count; runs without the thread counters use it.
     def lanes(name, warp_count):
         value = value_of(row, name)
-        return value / 32 if not math.isnan(value) else warp_count
+        return max(value, 0.0) / 32 if not math.isnan(value) else warp_count  # a negative count is 0 (as counter())
     alu_lanes = lanes("sm__thread_inst_executed_pipe_alu_pred_on.sum", alu)
     fma_lanes = lanes("sm__thread_inst_executed_pipe_fma_pred_on.sum", fma)
     fp16_lanes = lanes("sm__thread_inst_executed_pipe_fp16_pred_on.sum" if separate_fp16
@@ -84,6 +84,15 @@ def events(row):
     inactive = max(total - thread_inst / 32, 0.0) if not math.isnan(thread_inst) else 0.0
     shared_inst = sum(counter(row, name) for name in SHARED_INSTRUCTIONS)
     global_inst = sum(counter(row, name) for name in GLOBAL_INSTRUCTIONS)
+    # Read requests that find their line's tag in L2 but not their sector (2026-12-01): each fetches its sector from DRAM
+    # on its own. A thread that walks a row of its own asks for a line's four sectors one at a time, so its tag miss is
+    # followed by three of these (lts__t_tag_requests_hit, 0.75 per DRAM sector in the rows probe against 0.01 in
+    # coalesced loads; L2 promotes no sectors). No counter of every chip counts them: they are the read requests that
+    # bring a DRAM sector (requests x DRAM sectors / L2 read sectors) less the lookup misses, which are tag misses.
+    l2_sectors = counter(row, "lts__t_sectors_srcunit_tex_op_read.sum")
+    sector_misses = max(counter(row, "lts__t_requests_srcunit_tex_op_read.sum")
+                        * min(counter(row, "dram__sectors_read.sum") / l2_sectors, 1.0)
+                        - counter(row, "lts__t_requests_srcunit_tex_op_read_lookup_miss.sum"), 0.0) if l2_sectors > 0 else 0.0
     return {
         "inst alu": alu_lanes,
         "inst fma (fp32, imad)": fma_lanes if separate_fp16 else max(fma_lanes - fp16_lanes, 0.0),
@@ -103,6 +112,12 @@ def events(row):
         + counter(row, "l1tex__t_sectors_pipe_lsu_mem_global_op_st.sum")
         + counter(row, "l1tex__t_sectors_pipe_lsu_mem_local_op_ld.sum")
         + counter(row, "l1tex__t_sectors_pipe_lsu_mem_local_op_st.sum"),
+        # The L1 data stage reads a load in wavefronts (2026-11-29): one per 128 bytes the lanes ask for if their words
+        # are in different banks or are the same word (a warp's 4-byte load is one, a 16-byte load four, broadcast or
+        # not, on one line or on 32), and more if different words share a bank (up to one per lane). The l1stride
+        # probes price an extra wavefront at about 127 pJ, while the lines of a conflict-free load cost little. Global
+        # and local loads; runs without the counter count 0.
+        "L1 read wavefront": counter(row, "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_read.sum"),
         "L1 tex sector": counter(row, "l1tex__t_sectors_pipe_tex_mem_texture.sum"),
         "L2 read sector": counter(row, "lts__t_sectors_srcunit_tex_op_read.sum"),
         "L2 write sector": counter(row, "lts__t_sectors_srcunit_tex_op_write.sum"),
@@ -112,6 +127,7 @@ def events(row):
         "L2 read request": counter(row, "lts__t_requests_srcunit_tex_op_read.sum"),
         "L2 write request": counter(row, "lts__t_requests_srcunit_tex_op_write.sum"),
         "L2 read miss request": counter(row, "lts__t_requests_srcunit_tex_op_read_lookup_miss.sum") + atomic_misses,
+        "L2 sector miss request": sector_misses,
         # Writes to DRAM are priced by their sectors: L2 writes back every dirty line, whether the store that dirtied
         # it missed L2 or hit a line a load had brought in. Write miss requests beyond one per four written-back
         # sectors are partial writes (1 to 3 sectors per request), which cost a request of their own.

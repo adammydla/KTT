@@ -152,6 +152,12 @@ void PrintChoice(const KernelRows& k, const EnergyRecommendation& choice, const 
 // --tune-measure: NVML's power of the candidates (the choice, its contenders and the fastest configuration, or all),
 // and the final choice among them. Measurements closer than --measure-margin are not told apart (NVML's
 // repeatability): among those near the measured best, the model's choice if it is one of them, else the fastest.
+// The SM clock of a row's power measurement, or of its timing pass when the meter recorded none.
+double MeasuredClock(const TuneRow& row)
+{
+    return !std::isnan(row.measuredSmClockMHz) ? row.measuredSmClockMHz : row.smClockMHz;
+}
+
 void MeasureCandidates(const EnergyModel& model, KernelRows& k, const EnergyRecommendation& choice, const size_t fastest,
     const Options& options, const Measure& measure)
 {
@@ -188,8 +194,8 @@ void MeasureCandidates(const EnergyModel& model, KernelRows& k, const EnergyReco
         return i == choice.index ? "the model's choice" : Contains(choice.contenders, i) ? "a contender"
             : i == fastest ? "the fastest configuration" : "another configuration";
     };
-    std::cout << "  measured with NVML (" << options.validateMs << " ms each; energy = baseline x kernel time + "
-        << "the power above it x wall time; predicted at the measurement's temperature):\n    " << std::setw(10)
+    std::cout << "  measured with NVML (energy = baseline x kernel time + the power above it x wall time; predicted "
+        << "at the measurement's temperature):\n    " << std::setw(10)
         << "E [J]" << std::setw(8) << "P [W]" << std::setw(10) << "t [ms]" << std::setw(11) << "predicted" << "  "
         << "configuration\n";
     std::vector<size_t> tied;
@@ -206,7 +212,7 @@ void MeasureCandidates(const EnergyModel& model, KernelRows& k, const EnergyReco
         }
 
         // The baseline at the temperature of this measurement, not of the timing pass.
-        const double atMeasurement = model.Predict(row.counters, row.kernelS, row.measuredTemperatureC, row.smClockMHz,
+        const double atMeasurement = model.Predict(row.counters, row.kernelS, row.measuredTemperatureC, MeasuredClock(row),
             false, row.kernel).energyJ;
         std::cout << "    " << std::setw(10) << Text(row.measuredJ, 4) << std::setw(8) << Fixed(row.measuredPowerW, 1)
             << std::setw(10) << Text(row.measuredS * 1e3, 4) << std::setw(9)
@@ -284,11 +290,13 @@ void ScaleKernel(EnergyModel& model, KernelRows& k, const uint64_t count, const 
         if (!std::isnan(row.measuredJ))
         {
             predictions.push_back(k.predictions[i]);
-            measuredDynamic.push_back(row.measuredJ - model.BaselineW(row.measuredTemperatureC, row.smClockMHz) * row.measuredS);
+            measuredDynamic.push_back(row.measuredJ - model.BaselineW(row.measuredTemperatureC, MeasuredClock(row)) * row.measuredS);
         }
     }
 
-    if (std::isnan(model.KernelScale(k.kernel, predictions, measuredDynamic)))
+    const double scale = model.KernelScale(k.kernel, predictions, measuredDynamic);
+
+    if (std::isnan(scale))
     {
         std::cout << "  no kernel scale: " << measuredDynamic.size() << " of the " << picked.size()
             << " configurations for it were measured (3 needed)\n";
@@ -302,7 +310,7 @@ void ScaleKernel(EnergyModel& model, KernelRows& k, const uint64_t count, const 
     }
 
     std::cout << "  the kernel's scale from " << measuredDynamic.size() << " configurations spread over its predicted "
-        << "dynamic energy: x " << Fixed(model.KernelScale(k.kernel, predictions, measuredDynamic), 3)
+        << "dynamic energy: x " << Fixed(scale, 3)
         << " (column scaled_predicted_j)\n";
 }
 
@@ -430,7 +438,7 @@ int Report(const EnergyModel& fileModel, std::vector<TuneRow>& rows, const Optio
             if (measure)
             {
                 MeasureCandidates(model, k, choice, fastest, options, measure);
-                const uint64_t scaleConfigs = options.tuneScaleConfigs.value_or(options.tune.size() > 1 ? 5 : 0);
+                const uint64_t scaleConfigs = options.tuneScaleConfigs.value_or(options.tune.size() > 1 ? 8 : 0);
 
                 if (scaleConfigs > 0)
                 {
@@ -655,6 +663,17 @@ int RunTune(const Options& options)
         }
     }
 
+    if (monitor != nullptr)
+    {
+        // A workload power profile (Blackwell data-centre boards) is a hidden clock and power setting.
+        const std::string mismatch = ProfileMismatch(model.PowerProfiles(), monitor->GetBoard()["power_profiles_enforced"]);
+
+        if (!mismatch.empty())
+        {
+            std::cout << "WARNING: " << mismatch << "\n";
+        }
+    }
+
     EnergyModel limited = model;
     limited.SetPowerLimitW(PowerLimitOf(options, monitor != nullptr && monitor->GetPowerLimitW() > 0.0
         ? monitor->GetPowerLimitW() : NaN));
@@ -662,6 +681,20 @@ int RunTune(const Options& options)
     if (options.tuneMeasure != "none" && monitor == nullptr)
     {
         throw std::runtime_error("--tune-measure needs the NVML monitor");
+    }
+
+    if (options.tuneMeasure != "none" && options.powerReading == "buffer" && !monitor->HasSampleBuffer())
+    {
+        std::cout << "WARNING: this GPU keeps no NVML power sample buffer; the measurements use nvmlDeviceGetPowerUsage\n";
+    }
+
+    const bool buffer = monitor != nullptr && UseSampleBuffer(options, true, monitor->HasSampleBuffer());
+    const uint64_t measureMs = MeasureMs(options, true, buffer);
+
+    if (options.tuneMeasure != "none")
+    {
+        std::cout << "Power measurements: " << measureMs << " ms each, the mean over the second half of "
+            << (buffer ? "NVML's sample buffer" : "nvmlDeviceGetPowerUsage") << " (--power-reading, --validate-ms)\n";
     }
 
     // The timing and counter passes (EnergyTuner.h), then the model's choice; with --tune-measure, NVML's power of the
@@ -672,11 +705,21 @@ int RunTune(const Options& options)
     {
         NvmlMonitor* const nvml = monitor.get();
         const uint64_t traceMs = options.traceIntervalMs;
-        meter.start = [nvml, traceMs]() { nvml->Start("tune", traceMs); };
-        meter.stop = [nvml]()
+        meter.start = [nvml, traceMs, count = 0]() mutable { nvml->Start("tune " + std::to_string(++count), traceMs); };
+        meter.stop = [nvml, buffer, warned = false]() mutable
         {
             const TraceSummary trace = nvml->Stop();
-            return MeterReading{trace.sampledPowerW, trace.meanTemperatureC};
+
+            // Too few buffer samples: the reading falls back to nvmlDeviceGetPowerUsage, which a short measurement
+            // reads too low or too high (by up to 41 % over 0.5-1 s in run BufA).
+            if (buffer && trace.bufferSamples < MinBufferSamples && !warned)
+            {
+                std::cout << "WARNING: " << trace.bufferSamples << " NVML buffer samples in the second half of a "
+                    << "measurement; it uses nvmlDeviceGetPowerUsage instead, which needs --validate-ms 4000\n";
+                warned = true;
+            }
+
+            return MeterReading{MeasuredPowerW(trace, buffer), trace.meanTemperatureC, trace.meanClockMHz};
         };
     }
 
@@ -732,7 +775,7 @@ int RunTune(const Options& options)
 
     if (options.tuneMeasure != "none")
     {
-        const double seconds = static_cast<double>(options.validateMs) * 1e-3;
+        const double seconds = static_cast<double>(measureMs) * 1e-3;
         const auto gapRow = std::find_if(rows.begin(), rows.end(), [](const TuneRow& r) { return r.kernel == LaunchGapKernel; });
 
         if (gapRow != rows.end())
@@ -741,7 +784,7 @@ int RunTune(const Options& options)
 
             if (gapRow->measuredPowerW > 0.0)
             {
-                const double below = model.BaselineW(gapRow->measuredTemperatureC, gapRow->smClockMHz) - gapRow->measuredPowerW;
+                const double below = model.BaselineW(gapRow->measuredTemperatureC, MeasuredClock(*gapRow)) - gapRow->measuredPowerW;
                 energyTuner.SetGapBelowBaselineW(below);
                 std::cout << "Power between launches: " << Text(gapRow->measuredPowerW, 4) << " W, " << Text(below, 3)
                     << " W below the model's baseline\n";
@@ -753,5 +796,12 @@ int RunTune(const Options& options)
         measure = [&energyTuner, seconds](TuneRow& row) { energyTuner.MeasurePower(row, seconds); };
     }
 
-    return Report(limited, rows, options, options.outputPrefix + "_tune.csv", measure);
+    const int result = Report(limited, rows, options, options.outputPrefix + "_tune.csv", measure);
+
+    if (monitor != nullptr && options.tuneMeasure != "none")
+    {
+        monitor->WriteBufferSamples(options.outputPrefix + "_tune_buffer.csv");
+    }
+
+    return result;
 }

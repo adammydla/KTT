@@ -1,0 +1,1307 @@
+{
+ "format": "energyprobes-opcodes",
+ "version": 1,
+ "model": "rtx3090_1200mhz.model.json",
+ "model_events_sha256": "cc1aa648f9cbe6733652f999229e1b8f64c258993679c60574846f52503f1bc1",
+ "power_runs": [
+  "tests/data/Opcodes1",
+  "tests/data/Opcodes2"
+ ],
+ "counter_runs": [
+  "tests/data/OpcodesProfile2",
+  "tests/data/OpcodesProfile1"
+ ],
+ "opcodes": {
+  "FADD": {
+   "pj": 235.00335270152794,
+   "pipe": "inst fma (fp32, imad)",
+   "pipe_pj": 279.2146677189777,
+   "probe": "compute opcode-fadd",
+   "constant_operands_pj": 159.68948349318873
+  },
+  "FMUL": {
+   "pj": 266.2856259718183,
+   "pipe": "inst fma (fp32, imad)",
+   "pipe_pj": 279.2146677189777,
+   "probe": "compute opcode-fmul",
+   "constant_operands_pj": 194.0893314203254
+  },
+  "FFMA": {
+   "pj": 348.5431064499812,
+   "pipe": "inst fma (fp32, imad)",
+   "pipe_pj": 279.2146677189777,
+   "probe": "compute opcode-ffma-rr",
+   "constant_operands_pj": 148.2398145012909
+  },
+  "DADD": {
+   "pj": 1088.9195675967906,
+   "pipe": "inst fp64",
+   "pipe_pj": 2306.9543911806213,
+   "probe": "compute opcode-dadd",
+   "constant_operands_pj": 447.3244810962642
+  },
+  "DMUL": {
+   "pj": 1212.9536829786439,
+   "pipe": "inst fp64",
+   "pipe_pj": 2306.9543911806213,
+   "probe": "compute opcode-dmul",
+   "constant_operands_pj": 494.348093436083
+  },
+  "DFMA": {
+   "pj": 2260.3118800863376,
+   "pipe": "inst fp64",
+   "pipe_pj": 2306.9543911806213,
+   "probe": "compute opcode-dfma-rr",
+   "constant_operands_pj": 1048.0729222234572
+  },
+  "IADD3": {
+   "pj": 388.1575767711007,
+   "pipe": "inst alu",
+   "pipe_pj": 198.8163282609694,
+   "probe": "compute opcode-iadd3",
+   "constant_operands_pj": 259.80701272638146
+  },
+  "LOP3.LUT": {
+   "pj": 373.94859262018406,
+   "pipe": "inst alu",
+   "pipe_pj": 198.8163282609694,
+   "probe": "compute opcode-lop3"
+  },
+  "SHF.L.W.U32.HI": {
+   "pj": 298.9789539859046,
+   "pipe": "inst alu",
+   "pipe_pj": 198.8163282609694,
+   "probe": "compute opcode-shf"
+  },
+  "MUFU.EX2": {
+   "pj": 420.50116343075496,
+   "pipe": "inst xu (mufu)",
+   "pipe_pj": 315.27917540841025,
+   "probe": "compute opcode-mufu-ex2"
+  },
+  "MUFU.LG2": {
+   "pj": 431.80027792785535,
+   "pipe": "inst xu (mufu)",
+   "pipe_pj": 315.27917540841025,
+   "probe": "compute opcode-mufu-lg2"
+  },
+  "MUFU.SIN": {
+   "pj": 348.0591439560662,
+   "pipe": "inst xu (mufu)",
+   "pipe_pj": 315.27917540841025,
+   "probe": "compute opcode-mufu-sin"
+  },
+  "MUFU.RCP": {
+   "pj": 410.132026429619,
+   "pipe": "inst xu (mufu)",
+   "pipe_pj": 315.27917540841025,
+   "probe": "compute opcode-mufu-rcp"
+  },
+  "MUFU.SQRT": {
+   "pj": 430.34142582917383,
+   "pipe": "inst xu (mufu)",
+   "pipe_pj": 315.27917540841025,
+   "probe": "compute opcode-mufu-sqrt"
+  },
+  "MUFU.TANH": {
+   "pj": 410.28987766214374,
+   "pipe": "inst xu (mufu)",
+   "pipe_pj": 315.27917540841025,
+   "probe": "compute opcode-mufu-tanh"
+  },
+  "I2FP.F32.S32": {
+   "pj": 247.75226244972308,
+   "pipe": "inst alu",
+   "pipe_pj": 198.8163282609694,
+   "probe": "compute opcode-i2f"
+  },
+  "F2I.NTZ": {
+   "pj": 212.39001823108055,
+   "pipe": "inst xu (mufu)",
+   "pipe_pj": 315.27917540841025,
+   "probe": "compute opcode-f2i"
+  },
+  "POPC": {
+   "pj": 215.18599548163508,
+   "pipe": "inst xu (mufu)",
+   "pipe_pj": 315.27917540841025,
+   "probe": "compute opcode-popc"
+  },
+  "F2F": {
+   "pj": 275.4038803438111,
+   "pipe": "inst fp64",
+   "pipe_pj": 2306.9543911806213,
+   "probe": "compute opcode-f2f"
+  }
+ },
+ "probes": [
+  {
+   "probe": "compute opcode-fadd",
+   "opcode": "FADD",
+   "pipe": "inst fma (fp32, imad)",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 8.198853642776573,
+   "predicted_pj_per_access": 9.580457237071878,
+   "pipe_pj": 279.2146677189777,
+   "opcode_pj": 235.00335270152794,
+   "ratio": 0.8416583362950427,
+   "loop": {
+    "FADD": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "LOP3.LUT": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.002441899511236329,
+    "inst fma (fp32, imad)": 0.031739332807425254,
+    "inst fp16": 0.0,
+    "inst fp64": 2.545046278768951e-09,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 1.2725231393844755e-09,
+    "inst lsu shared": 2.8928417893910413e-07,
+    "inst lsu global": 1.5911388796952988e-09,
+    "inst lsu other": 1.2734930503138845e-09,
+    "inst tex": 0.0,
+    "inst other": 0.002452032803643365,
+    "inst inactive lanes": 0.0
+   },
+   "first_pass_pj": 235.00335270152794
+  },
+  {
+   "probe": "compute opcode-fadd-const",
+   "opcode": "FADD",
+   "pipe": "inst fma (fp32, imad)",
+   "constant_operands": true,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 5.844026096468339,
+   "predicted_pj_per_access": 9.579188103524244,
+   "pipe_pj": 279.2146677189777,
+   "opcode_pj": 159.68948349318873,
+   "ratio": 0.5719236915372656,
+   "loop": {
+    "FADD": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "LOP3.LUT": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.002441818985765979,
+    "inst fma (fp32, imad)": 0.03173784570778159,
+    "inst fp16": 0.0,
+    "inst fp64": 2.5316114929884174e-09,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 1.2658057464942087e-09,
+    "inst lsu shared": 2.974479489797287e-07,
+    "inst lsu global": 1.5827395786004187e-09,
+    "inst lsu other": 9.189633944632117e-10,
+    "inst tex": 0.0,
+    "inst other": 0.0024428072063180906,
+    "inst inactive lanes": 9.711995893028175e-07
+   },
+   "first_pass_pj": 159.68948349318873
+  },
+  {
+   "probe": "compute opcode-fmul",
+   "opcode": "FMUL",
+   "pipe": "inst fma (fp32, imad)",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 9.174453138693167,
+   "predicted_pj_per_access": 9.578485693291897,
+   "pipe_pj": 279.2146677189777,
+   "opcode_pj": 266.2856259718183,
+   "ratio": 0.9536949765111477,
+   "loop": {
+    "FMUL": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "LOP3.LUT": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.002442037649414876,
+    "inst fma (fp32, imad)": 0.03173303218584296,
+    "inst fp16": 0.0,
+    "inst fp64": 2.5444302239499117e-09,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 1.1449936007774602e-08,
+    "inst lsu shared": 2.830508930817603e-07,
+    "inst lsu global": 1.5907537280449048e-09,
+    "inst lsu other": 7.078635912665531e-10,
+    "inst tex": 0.0,
+    "inst other": 0.0024473129687689146,
+    "inst inactive lanes": 3.7259642523885314e-06
+   },
+   "first_pass_pj": 266.2856259718183
+  },
+  {
+   "probe": "compute opcode-fmul-const",
+   "opcode": "FMUL",
+   "pipe": "inst fma (fp32, imad)",
+   "constant_operands": true,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 6.919229305480962,
+   "predicted_pj_per_access": 9.579396064813846,
+   "pipe_pj": 279.2146677189777,
+   "opcode_pj": 194.0893314203254,
+   "ratio": 0.6951258435164706,
+   "loop": {
+    "FMUL": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "LOP3.LUT": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.00244182284654864,
+    "inst fma (fp32, imad)": 0.031738750081100595,
+    "inst fp16": 0.0,
+    "inst fp64": 2.531634155615961e-09,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 1.2658170778079806e-09,
+    "inst lsu shared": 2.974457876936317e-07,
+    "inst lsu global": 1.5827537470609697e-09,
+    "inst lsu other": 3.323734628847937e-10,
+    "inst tex": 0.0,
+    "inst other": 0.002442826098540265,
+    "inst inactive lanes": 0.0
+   },
+   "first_pass_pj": 194.0893314203254
+  },
+  {
+   "probe": "compute opcode-ffma-rr",
+   "opcode": "FFMA",
+   "pipe": "inst fma (fp32, imad)",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 11.747838047061883,
+   "predicted_pj_per_access": 9.581324336718023,
+   "pipe_pj": 279.2146677189777,
+   "opcode_pj": 348.5431064499812,
+   "ratio": 1.2482979826861418,
+   "loop": {
+    "FFMA": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "LOP3.LUT": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     1.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.0024421864649416883,
+    "inst fma (fp32, imad)": 0.031738415107445794,
+    "inst fp16": 0.0,
+    "inst fp64": 3.6305014368749e-09,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 1.633725646593705e-08,
+    "inst lsu shared": 3.8358931816554176e-07,
+    "inst lsu global": 2.269755185668168e-09,
+    "inst lsu other": 3.909291848281261e-09,
+    "inst tex": 0.0,
+    "inst other": 0.002441608165166089,
+    "inst inactive lanes": 6.199696894446898e-07
+   },
+   "first_pass_pj": 348.5431064499812
+  },
+  {
+   "probe": "compute opcode-ffma-rr-const",
+   "opcode": "FFMA",
+   "pipe": "inst fma (fp32, imad)",
+   "constant_operands": true,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 5.680857268676282,
+   "predicted_pj_per_access": 9.773821431728994,
+   "pipe_pj": 279.2146677189777,
+   "opcode_pj": 148.2398145012909,
+   "ratio": 0.5309170027216852,
+   "loop": {
+    "MOV": 2,
+    "UIADD3": 1,
+    "FFMA": 64,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "LOP3.LUT": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.96875,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.0034184787930839127,
+    "inst fma (fp32, imad)": 0.0317397613115652,
+    "inst fp16": 0.0,
+    "inst fp64": 2.6244815460888486e-09,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 1.3122407730444243e-09,
+    "inst lsu shared": 3.038827571278722e-07,
+    "inst lsu global": 1.6408010580635505e-09,
+    "inst lsu other": 1.951858131551977e-09,
+    "inst tex": 0.0,
+    "inst other": 0.0024397617367608168,
+    "inst inactive lanes": 7.783365610353198e-07
+   },
+   "first_pass_pj": 148.2398145012909
+  },
+  {
+   "probe": "compute opcode-dadd",
+   "opcode": "DADD",
+   "pipe": "inst fp64",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 34.94069881337888,
+   "predicted_pj_per_access": 73.00428705037359,
+   "pipe_pj": 2306.9543911806213,
+   "opcode_pj": 1088.9195675967906,
+   "ratio": 0.4720160796241482,
+   "loop": {
+    "DADD": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "LOP3.LUT": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     1.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.002468390137590705,
+    "inst fma (fp32, imad)": 0.0004931854454103428,
+    "inst fp16": 0.0,
+    "inst fp64": 0.03125167982533275,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 7.905512305120039e-08,
+    "inst lsu shared": 1.4339647285707104e-05,
+    "inst lsu global": 9.884903152857792e-08,
+    "inst lsu other": 4.1305096685669104e-08,
+    "inst tex": 0.0,
+    "inst other": 0.002454488095359235,
+    "inst inactive lanes": 2.363363485975381e-05
+   },
+   "first_pass_pj": 1088.9195675967906
+  },
+  {
+   "probe": "compute opcode-dadd-const",
+   "opcode": "DADD",
+   "pipe": "inst fp64",
+   "constant_operands": true,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 14.9282873885597,
+   "predicted_pj_per_access": 73.04172207869586,
+   "pipe_pj": 2306.9543911806213,
+   "opcode_pj": 447.3244810962642,
+   "ratio": 0.19390261151514948,
+   "loop": {
+    "DADD": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "LOP3.LUT": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.0024636649009076527,
+    "inst fma (fp32, imad)": 0.0004916031473849323,
+    "inst fp16": 0.0,
+    "inst fp64": 0.03127044153246634,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 7.91544186603856e-08,
+    "inst lsu shared": 1.3289827800409857e-05,
+    "inst lsu global": 9.897318888137392e-08,
+    "inst lsu other": 8.241229869671245e-08,
+    "inst tex": 0.0,
+    "inst other": 0.0024533003477243054,
+    "inst inactive lanes": 2.1567591928960697e-05
+   },
+   "first_pass_pj": 447.3244810962642
+  },
+  {
+   "probe": "compute opcode-dmul",
+   "opcode": "DMUL",
+   "pipe": "inst fp64",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 38.824566447075085,
+   "predicted_pj_per_access": 73.01208857838688,
+   "pipe_pj": 2306.9543911806213,
+   "opcode_pj": 1212.9536829786439,
+   "ratio": 0.5257813884902576,
+   "loop": {
+    "DMUL": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "LOP3.LUT": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     1.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.002468904546723577,
+    "inst fma (fp32, imad)": 0.0004938617938039109,
+    "inst fp16": 0.0,
+    "inst fp64": 0.03125486912699392,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 7.075742289086159e-07,
+    "inst lsu shared": 1.0699034086009762e-05,
+    "inst lsu global": 9.830416010540179e-08,
+    "inst lsu other": 1.5705894766001712e-07,
+    "inst tex": 0.0,
+    "inst other": 0.002452758635226302,
+    "inst inactive lanes": 0.00013863396049963703
+   },
+   "first_pass_pj": 1212.9536829786439
+  },
+  {
+   "probe": "compute opcode-dmul-const",
+   "opcode": "DMUL",
+   "pipe": "inst fp64",
+   "constant_operands": true,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 16.349362317258432,
+   "predicted_pj_per_access": 72.99330912177525,
+   "pipe_pj": 2306.9543911806213,
+   "opcode_pj": 494.348093436083,
+   "ratio": 0.2142860280749167,
+   "loop": {
+    "DMUL": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "LOP3.LUT": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.002462173649995666,
+    "inst fma (fp32, imad)": 0.0004912830944536244,
+    "inst fp16": 0.0,
+    "inst fp64": 0.031250202582898776,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 7.910379856903775e-08,
+    "inst lsu shared": 1.388681654086513e-05,
+    "inst lsu global": 9.890989447599575e-08,
+    "inst lsu other": 0.0,
+    "inst tex": 0.0,
+    "inst other": 0.0024544986521735286,
+    "inst inactive lanes": 2.4866858642115846e-05
+   },
+   "first_pass_pj": 494.348093436083
+  },
+  {
+   "probe": "compute opcode-dfma-rr",
+   "opcode": "DFMA",
+   "pipe": "inst fp64",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 71.51792771990492,
+   "predicted_pj_per_access": 72.97550619160128,
+   "pipe_pj": 2306.9543911806213,
+   "opcode_pj": 2260.3118800863376,
+   "ratio": 0.9797817801372252,
+   "loop": {
+    "DFMA": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "LOP3.LUT": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     3.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.002452349256983704,
+    "inst fma (fp32, imad)": 0.0004909105894698387,
+    "inst fp16": 0.0,
+    "inst fp64": 0.0312519702039584,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 2.993330975399726e-07,
+    "inst lsu shared": 3.868363145190103e-06,
+    "inst lsu global": 4.1586716337595274e-08,
+    "inst lsu other": 1.3266935687461435e-07,
+    "inst tex": 0.0,
+    "inst other": 0.0024455532447784025,
+    "inst inactive lanes": 6.674096804428795e-06
+   },
+   "first_pass_pj": 2260.3118800863376
+  },
+  {
+   "probe": "compute opcode-dfma-rr-const",
+   "opcode": "DFMA",
+   "pipe": "inst fp64",
+   "constant_operands": true,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 34.21615965224849,
+   "predicted_pj_per_access": 73.55620555715987,
+   "pipe_pj": 2306.9543911806213,
+   "opcode_pj": 1048.0729222234572,
+   "ratio": 0.4543102049308781,
+   "loop": {
+    "IMAD.MOV.U32": 4,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "DFMA": 64,
+    "CS2R": 1,
+    "LOP3.LUT": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.015625,
+     0.984375
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.002463248505712265,
+    "inst fma (fp32, imad)": 0.0024445538250078367,
+    "inst fp16": 0.0,
+    "inst fp64": 0.03125080533139654,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 7.910540245181584e-08,
+    "inst lsu shared": 1.4023120809636683e-05,
+    "inst lsu global": 9.891189994070417e-08,
+    "inst lsu other": 1.8718195267657185e-07,
+    "inst tex": 0.0,
+    "inst other": 0.0024520398972398623,
+    "inst inactive lanes": 2.369287823160958e-05
+   },
+   "first_pass_pj": 1048.0729222234572
+  },
+  {
+   "probe": "compute opcode-iadd3",
+   "opcode": "IADD3",
+   "pipe": "inst alu",
+   "constant_operands": false,
+   "targets_per_iteration": 32,
+   "measured_pj_per_access": 6.9121901254139475,
+   "predicted_pj_per_access": 3.953733117443146,
+   "pipe_pj": 198.8163282609694,
+   "opcode_pj": 388.1575767711007,
+   "ratio": 1.9523425473465088,
+   "loop": {
+    "IADD3": 33,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "LOP3.LUT": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     1.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.018066414273159186,
+    "inst fma (fp32, imad)": 0.000488409051930104,
+    "inst fp16": 0.0,
+    "inst fp64": 2.4716283503362683e-09,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 1.2358141751681342e-09,
+    "inst lsu shared": 2.393928417935644e-07,
+    "inst lsu global": 1.5452386847281433e-09,
+    "inst lsu other": 2.2677001728028073e-09,
+    "inst tex": 0.0,
+    "inst other": 0.0023745593855687233,
+    "inst inactive lanes": 0.0
+   },
+   "first_pass_pj": 388.1575767711007
+  },
+  {
+   "probe": "compute opcode-iadd3-const",
+   "opcode": "IADD3",
+   "pipe": "inst alu",
+   "constant_operands": true,
+   "targets_per_iteration": 32,
+   "measured_pj_per_access": 5.232069628244508,
+   "predicted_pj_per_access": 4.279090183472445,
+   "pipe_pj": 198.8163282609694,
+   "opcode_pj": 259.80701272638146,
+   "ratio": 1.3067689912538507,
+   "loop": {
+    "IMAD.MOV.U32": 1,
+    "UIADD3": 1,
+    "LOP3.LUT": 2,
+    "UIADD3.X": 1,
+    "IADD3": 33,
+    "CS2R": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     1.5757575757575757,
+     0.21212121212121213
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.018554868787460082,
+    "inst fma (fp32, imad)": 0.0009766091751304913,
+    "inst fp16": 0.0,
+    "inst fp64": 2.5752066865534562e-09,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 1.2876033432767281e-09,
+    "inst lsu shared": 2.6258569979456147e-07,
+    "inst lsu global": 1.609994881589537e-09,
+    "inst lsu other": 1.5589618222523495e-09,
+    "inst tex": 0.0,
+    "inst other": 0.002441780835845101,
+    "inst inactive lanes": 5.462040125465783e-07
+   },
+   "first_pass_pj": 265.2798959876069
+  },
+  {
+   "probe": "compute opcode-lop3",
+   "opcode": "LOP3.LUT",
+   "pipe": "inst alu",
+   "constant_operands": false,
+   "targets_per_iteration": 32,
+   "measured_pj_per_access": 6.6967515268112745,
+   "predicted_pj_per_access": 3.9603098961985457,
+   "pipe_pj": 198.8163282609694,
+   "opcode_pj": 373.94859262018406,
+   "ratio": 1.8808746539636991,
+   "loop": {
+    "LOP3.LUT": 33,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.9696969696969697
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.018066832104171315,
+    "inst fma (fp32, imad)": 0.000488357653561791,
+    "inst fp16": 0.0,
+    "inst fp64": 2.4716890386395386e-09,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 1.2358445193197693e-09,
+    "inst lsu shared": 2.385151663647231e-07,
+    "inst lsu global": 1.5452766264817694e-09,
+    "inst lsu other": 2.125520699577027e-09,
+    "inst tex": 0.0,
+    "inst other": 0.0024431131182426446,
+    "inst inactive lanes": 6.148803348164561e-07
+   },
+   "first_pass_pj": 373.94859262018406
+  },
+  {
+   "probe": "compute opcode-shf",
+   "opcode": "SHF.L.W.U32.HI",
+   "pipe": "inst alu",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 10.197567377816107,
+   "predicted_pj_per_access": 7.067485323911883,
+   "pipe_pj": 198.8163282609694,
+   "opcode_pj": 298.9789539859046,
+   "ratio": 1.5037947667631208,
+   "loop": {
+    "SHF.L.W.U32.HI": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "LOP3.LUT": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.033693599426217705,
+    "inst fma (fp32, imad)": 0.0004884289085779496,
+    "inst fp16": 0.0,
+    "inst fp64": 4.540873211150078e-09,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 2.270436605575039e-09,
+    "inst lsu shared": 4.121110669053043e-07,
+    "inst lsu global": 2.838911014821533e-09,
+    "inst lsu other": 4.018257468098506e-09,
+    "inst tex": 0.0,
+    "inst other": 0.00244091244712713,
+    "inst inactive lanes": 7.798244555000279e-07
+   },
+   "first_pass_pj": 298.9789539859046
+  },
+  {
+   "probe": "compute opcode-mufu-ex2",
+   "opcode": "MUFU.EX2",
+   "pipe": "inst xu (mufu)",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 28.5280601956834,
+   "predicted_pj_per_access": 25.239873069985126,
+   "pipe_pj": 315.27917540841025,
+   "opcode_pj": 420.50116343075496,
+   "ratio": 1.3337422710714748,
+   "loop": {
+    "FFMA": 64,
+    "MUFU.EX2": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "LOP3.LUT": 33,
+    "CS2R": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IADD3.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.01855717900633101,
+    "inst fma (fp32, imad)": 0.03125002375390771,
+    "inst fp16": 0.0,
+    "inst fp64": 1.678081880048939e-08,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 0.031249867799890915,
+    "inst lsu shared": 1.8335570615535495e-06,
+    "inst lsu global": 1.049120931486389e-08,
+    "inst lsu other": 9.624669319640446e-09,
+    "inst tex": 0.0,
+    "inst other": 0.0024428843114266867,
+    "inst inactive lanes": 2.3154983883896036e-06
+   },
+   "first_pass_pj": 508.06729561036224
+  },
+  {
+   "probe": "compute opcode-mufu-lg2",
+   "opcode": "MUFU.LG2",
+   "pipe": "inst xu (mufu)",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 28.880945512709403,
+   "predicted_pj_per_access": 25.239661058976743,
+   "pipe_pj": 315.27917540841025,
+   "opcode_pj": 431.80027792785535,
+   "ratio": 1.36958071324725,
+   "loop": {
+    "FFMA": 64,
+    "MUFU.LG2": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "LOP3.LUT": 33,
+    "CS2R": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IADD3.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.01855747470755039,
+    "inst fma (fp32, imad)": 0.03125055516011066,
+    "inst fp16": 0.0,
+    "inst fp64": 1.678094418714282e-08,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 0.03125037572943326,
+    "inst lsu shared": 1.829925511099591e-06,
+    "inst lsu global": 1.0491287705414556e-08,
+    "inst lsu other": 2.1871505000010836e-09,
+    "inst tex": 0.0,
+    "inst other": 0.002442396207396269,
+    "inst inactive lanes": 3.103477426723486e-06
+   },
+   "first_pass_pj": 519.3664101074626
+  },
+  {
+   "probe": "compute opcode-mufu-sin",
+   "opcode": "MUFU.SIN",
+   "pipe": "inst xu (mufu)",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 34.58611368103344,
+   "predicted_pj_per_access": 33.56173966391919,
+   "pipe_pj": 315.27917540841025,
+   "opcode_pj": 348.0591439560662,
+   "ratio": 1.1039712455007313,
+   "loop": {
+    "FFMA": 64,
+    "FMUL.RZ": 64,
+    "MUFU.SIN": 64,
+    "LOP3.LUT": 33,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IADD3.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.01855755860765925,
+    "inst fma (fp32, imad)": 0.06250110262304905,
+    "inst fp16": 0.0,
+    "inst fp64": 1.7190233810575314e-08,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 0.03125026063119738,
+    "inst lsu shared": 1.8141494443374318e-06,
+    "inst lsu global": 1.0747171709698476e-08,
+    "inst lsu other": 1.331850050948918e-08,
+    "inst tex": 0.0,
+    "inst other": 0.0024429093906748467,
+    "inst inactive lanes": 1.8666250242162178e-06
+   },
+   "first_pass_pj": 422.69623438851414
+  },
+  {
+   "probe": "compute opcode-mufu-rcp",
+   "opcode": "MUFU.RCP",
+   "pipe": "inst xu (mufu)",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 28.272924018549674,
+   "predicted_pj_per_access": 25.3087724241369,
+   "pipe_pj": 315.27917540841025,
+   "opcode_pj": 410.132026429619,
+   "ratio": 1.3008535241769046,
+   "loop": {
+    "FFMA": 64,
+    "MUFU.RCP": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "LOP3.LUT": 33,
+    "CS2R": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IADD3.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.018557297829711474,
+    "inst fma (fp32, imad)": 0.031250243362820534,
+    "inst fp16": 0.0,
+    "inst fp64": 1.6780941384878997e-08,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 0.031250032231686195,
+    "inst lsu shared": 1.8422902779912413e-06,
+    "inst lsu global": 1.04912859534657e-08,
+    "inst lsu other": 5.247241770691013e-09,
+    "inst tex": 0.0,
+    "inst other": 0.002442688174187213,
+    "inst inactive lanes": 3.1927855389741963e-06
+   },
+   "first_pass_pj": 497.69815860922625
+  },
+  {
+   "probe": "compute opcode-mufu-sqrt",
+   "opcode": "MUFU.SQRT",
+   "pipe": "inst xu (mufu)",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 28.835753407413087,
+   "predicted_pj_per_access": 25.240058081764225,
+   "pipe_pj": 315.27917540841025,
+   "opcode_pj": 430.34142582917383,
+   "ratio": 1.3649535376756579,
+   "loop": {
+    "FFMA": 64,
+    "MUFU.SQRT": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "LOP3.LUT": 33,
+    "CS2R": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IADD3.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.018557375467529422,
+    "inst fma (fp32, imad)": 0.03125068032152244,
+    "inst fp16": 0.0,
+    "inst fp64": 1.6780988693811324e-08,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 0.03125017047028759,
+    "inst lsu shared": 1.8213480142923468e-06,
+    "inst lsu global": 1.0491315530563062e-08,
+    "inst lsu other": 1.133228352341222e-08,
+    "inst tex": 0.0,
+    "inst other": 0.002442535769139901,
+    "inst inactive lanes": 2.4420287581705243e-06
+   },
+   "first_pass_pj": 517.907558008781
+  },
+  {
+   "probe": "compute opcode-mufu-tanh",
+   "opcode": "MUFU.TANH",
+   "pipe": "inst xu (mufu)",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 28.20941885926932,
+   "predicted_pj_per_access": 25.24033441384015,
+   "pipe_pj": 315.27917540841025,
+   "opcode_pj": 410.28987766214374,
+   "ratio": 1.3013541954702759,
+   "loop": {
+    "FFMA": 64,
+    "MUFU.TANH": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "LOP3.LUT": 33,
+    "CS2R": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IADD3.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.018557411100221834,
+    "inst fma (fp32, imad)": 0.03125063856269312,
+    "inst fp16": 0.0,
+    "inst fp64": 1.6780941110147302e-08,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 0.031250250486242914,
+    "inst lsu shared": 1.8349869571485882e-06,
+    "inst lsu global": 1.049128578170604e-08,
+    "inst lsu other": 1.281912974668074e-08,
+    "inst tex": 0.0,
+    "inst other": 0.0024421106626184947,
+    "inst inactive lanes": 2.4551899001499706e-06
+   },
+   "first_pass_pj": 497.856009841751
+  },
+  {
+   "probe": "compute opcode-i2f",
+   "opcode": "I2FP.F32.S32",
+   "pipe": "inst alu",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 23.31688351513848,
+   "predicted_pj_per_access": 21.787635571739926,
+   "pipe_pj": 198.8163282609694,
+   "opcode_pj": 247.75226244972308,
+   "ratio": 1.246136394413841,
+   "loop": {
+    "IMAD.MOV.U32": 1,
+    "UIADD3": 1,
+    "IMAD": 64,
+    "UIADD3.X": 1,
+    "I2FP.F32.S32": 64,
+    "LOP3.LUT": 33,
+    "CS2R": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.04935692756081548,
+    "inst fma (fp32, imad)": 0.03225235179804223,
+    "inst fp16": 0.0,
+    "inst fp64": 7.143299758635079e-09,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 3.5716498793175396e-09,
+    "inst lsu shared": 5.908957160860568e-07,
+    "inst lsu global": 4.4659234962045915e-09,
+    "inst lsu other": 6.110189141866019e-09,
+    "inst tex": 0.0,
+    "inst other": 0.0024422888817261026,
+    "inst inactive lanes": 5.38214560939652e-07
+   },
+   "first_pass_pj": 335.3183946293303
+  },
+  {
+   "probe": "compute opcode-f2i",
+   "opcode": "F2I.NTZ",
+   "pipe": "inst xu (mufu)",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 30.37178774399436,
+   "predicted_pj_per_access": 33.587073905785914,
+   "pipe_pj": 315.27917540841025,
+   "opcode_pj": 212.39001823108055,
+   "ratio": 0.6736569833892522,
+   "loop": {
+    "FFMA": 64,
+    "FMUL": 64,
+    "F2I.NTZ": 64,
+    "LOP3.LUT": 33,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "CS2R": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IADD3.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.018572323629260166,
+    "inst fma (fp32, imad)": 0.06255035170498056,
+    "inst fp16": 0.0,
+    "inst fp64": 1.727066731177748e-08,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 0.03127503883444341,
+    "inst lsu shared": 1.8553034105104527e-06,
+    "inst lsu global": 1.0797457974455397e-08,
+    "inst lsu other": 8.576097373188285e-09,
+    "inst tex": 0.0,
+    "inst other": 0.0024453458108127414,
+    "inst inactive lanes": 3.4697776000714572e-06
+   },
+   "first_pass_pj": 287.0271086635286
+  },
+  {
+   "probe": "compute opcode-popc",
+   "opcode": "POPC",
+   "pipe": "inst xu (mufu)",
+   "constant_operands": false,
+   "targets_per_iteration": 64,
+   "measured_pj_per_access": 22.510370612163463,
+   "predicted_pj_per_access": 25.638282484875187,
+   "pipe_pj": 315.27917540841025,
+   "opcode_pj": 215.18599548163508,
+   "ratio": 0.682525241963364,
+   "loop": {
+    "IMAD.MOV.U32": 1,
+    "UIADD3": 1,
+    "IMAD": 64,
+    "UIADD3.X": 1,
+    "POPC": 64,
+    "IADD3": 33,
+    "CS2R": 1,
+    "LOP3.LUT": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.018069061789166365,
+    "inst fma (fp32, imad)": 0.0322268439547641,
+    "inst fp16": 0.0,
+    "inst fp64": 1.6807475956122663e-08,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 0.03125002034319498,
+    "inst lsu shared": 1.911251495572254e-06,
+    "inst lsu global": 1.050787511662318e-08,
+    "inst lsu other": 1.1798540667369643e-08,
+    "inst tex": 0.0,
+    "inst other": 0.0024433851997860885,
+    "inst inactive lanes": 3.996299274294838e-06
+   },
+   "first_pass_pj": 309.8566197367007
+  },
+  {
+   "probe": "compute opcode-f2f",
+   "opcode": "F2F",
+   "pipe": "inst fp64",
+   "constant_operands": false,
+   "targets_per_iteration": 128,
+   "measured_pj_per_access": 48.23910953651126,
+   "predicted_pj_per_access": 175.2110164638119,
+   "pipe_pj": 2306.9543911806213,
+   "opcode_pj": 275.4038803438111,
+   "ratio": 0.11937985484093976,
+   "loop": {
+    "FFMA": 64,
+    "F2F.F64.F32": 64,
+    "UIADD3": 1,
+    "UIADD3.X": 1,
+    "DMUL": 64,
+    "F2F.F32.F64": 64,
+    "LOP3.LUT": 33,
+    "CS2R": 1,
+    "ISETP.GE.U32.AND": 2,
+    "BRA": 2,
+    "IADD3": 1,
+    "IMAD.X": 1,
+    "ISETP.GE.U32.AND.EX": 1,
+    "CALL.REL.NOINC": 1,
+    "_reads": [
+     0.0,
+     0.0
+    ]
+   },
+   "pipe_counts_per_access": {
+    "inst alu": 0.018109959441888153,
+    "inst fma (fp32, imad)": 0.03174747905094398,
+    "inst fp16": 0.0,
+    "inst fp64": 0.09375223536424887,
+    "inst tensor": 0.0,
+    "inst tensor imma": 0.0,
+    "inst xu (mufu)": 2.221274940636931e-07,
+    "inst lsu shared": 2.6105313643995377e-05,
+    "inst lsu global": 2.7774401982582967e-07,
+    "inst lsu other": 0.0,
+    "inst tex": 0.0,
+    "inst other": 0.002957273821721148,
+    "inst inactive lanes": 4.7819424284810645e-05
+   },
+   "first_pass_pj": -587.1162024386545
+  }
+ ],
+ "operand_reuse": {
+  "ffma-rr": {
+   "pj_per_ffma": 348.5431064499812,
+   "reused_per_ffma": 0.0,
+   "same_bank_pairs_per_ffma": 1.0
+  }
+ }
+}

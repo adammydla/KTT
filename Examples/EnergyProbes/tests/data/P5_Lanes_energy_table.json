@@ -1,0 +1,21 @@
+{
+ "baseline": {"mean_temperature_c":65.77127659574468,"mean_w":114.73949999999999,"runs":2,"slope_w_per_c":0.0},
+ "board": {"clock_policy_ms_during_run":{"board-limit":0.0,"hw-power-brake":null,"hw-thermal":null,"reliability":0.0,"sw-power-cap":0.0,"sw-thermal":null},"ecc_enabled":null,"memory_power_w":null,"memory_temperature_c":null,"nvlink_low_power":null,"power_smoothing_enabled":null},
+ "compute_capability": "8.6",
+ "cuda_context": {"generic_compression_supported":true,"l2_fetch_granularity_bytes":64,"l2_persisting_set_aside_bytes":1179648},
+ "device": "NVIDIA GeForce RTX 3090",
+ "fit_min_duty_pct": 25,
+ "fits": [
+  {"duties":"100/25","fixed_w":-0.4541281693878396,"footprint_bytes":0,"level":"compute","operation":"ffma-lanes1","pj_per_access":99.52196372502237,"r2":null,"width_bytes":0},
+  {"duties":"100/25","fixed_w":-1.7460903494100712,"footprint_bytes":0,"level":"compute","operation":"ffma-lanes8","pj_per_access":18.921011050651753,"r2":null,"width_bytes":0},
+  {"duties":"100/25","fixed_w":-1.6234144070766465,"footprint_bytes":0,"level":"compute","operation":"imad-lanes1","pj_per_access":117.94129747607528,"r2":null,"width_bytes":0},
+  {"duties":"100/25","fixed_w":-1.010549155653603,"footprint_bytes":0,"level":"compute","operation":"imad-lanes8","pj_per_access":19.532209357065312,"r2":null,"width_bytes":0}
+ ],
+ "idle": [
+  {"label":"idle-noctx","memory_clock_mhz":810.0,"power_w":45.462878947368424,"sm_clock_mhz":1200.0,"temperature_c":62.51052631578948},
+  {"label":"idle-start","memory_clock_mhz":6679.837696335078,"power_w":94.26812565445016,"sm_clock_mhz":1200.0,"temperature_c":62.54973821989529},
+  {"label":"idle-end","memory_clock_mhz":7498.884816753926,"power_w":98.66001047120454,"sm_clock_mhz":1200.0,"temperature_c":63.738219895287955}
+ ],
+ "provenance": {"cuda_driver_version":"13.0","driver_version":"580.126.09","power_limit_w":350.0,"serial":null,"uuid":"GPU-7df088a1-fff4-ab84-ab61-fecb110faa53"},
+ "sm_clock_mhz": 1200.0
+}

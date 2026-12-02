@@ -6,7 +6,7 @@ driver update, or at another clock, run a short probe run at full rate there and
 calibration run measured for the same probes:
 
     ./EnergyProbesCuda $GPU --mt4g FILE --quick --output Quick                        # about 4 min
-    python3 tools/check_model.py --model rtx3090_1200mhz.model.json --run Quick
+    python3 tools/check_model.py --model rtx3090.model.json --run Quick
 
 It compares, per probe: the time per access (the clock and the memory behave as in the calibration), and the energy per
 access at full rate. It also compares the baseline power at the run's temperature (40-60 % of a kernel's energy is the
@@ -52,6 +52,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import counter_table  # noqa: E402
 import energy_events  # noqa: E402
+import energy_model  # noqa: E402
 import energy_predictor  # noqa: E402
 
 number = counter_table.number
@@ -114,11 +115,11 @@ def compare(model, rows, use_withheld=False):
             continue
         if math.isnan(energy):
             dynamic = number(row["power_w"]) - number(row["baseline_w"])
-            energy = dynamic * number(row["active_s"]) / accesses * 1e12 if use_withheld else math.nan
+            energy = dynamic * energy_model.launch_s(row) / accesses * 1e12 if use_withheld else math.nan
         if not energy > 0:
             withheld.append(label)
             continue
-        ns = number(row["active_s"]) / accesses * 1e9
+        ns = energy_model.launch_s(row) / accesses * 1e9
         found.append((label, ns / probe["ns_per_access"], energy / probe["full_rate_pj_per_access"], probe["dynamic_w"],
                       number(row["sm_clock_mhz"])))
     return found, withheld
@@ -220,6 +221,14 @@ def main():
     if not math.isnan(base_w):
         print(f"  baseline: {base_w:.1f} W at {base_t:.1f} C, the model expects {expected:.1f} W "
               f"({100 * (base_w / expected - 1):+.1f} %)")
+    try:
+        with open(arguments.run + "_energy_table.json") as file:
+            board = json.load(file).get("board") or {}
+    except (OSError, ValueError):
+        board = {}
+    mismatch = energy_predictor.profile_mismatch(model.device.get("power_profiles"), board.get("power_profiles_enforced"))
+    if mismatch:
+        print("  WARNING: " + mismatch)
 
     counts_ok = True
     if arguments.counters:
@@ -295,8 +304,19 @@ def main():
         if verdict == "TRANSFER":
             # Another GPU: its name (so that --tune accepts the model there) and idle powers; the baseline's slope over
             # temperature stays the calibration GPU's (a short run cannot measure it).
-            data["device"] = {"name": arguments.other_gpu, "sm_clock_mhz": data["device"].get("sm_clock_mhz"),
+            # The clock is the run's (the probes ran at it), not the calibration GPU's.
+            clocks = [c for *_, c in found if not math.isnan(c)]
+            data["device"] = {"name": arguments.other_gpu,
+                              "sm_clock_mhz": statistics.median(clocks) if clocks else data["device"].get("sm_clock_mhz"),
                               "calibrated_on": data["device"]}
+            # The uncertainty was measured on the calibration GPU: widened by the spread of the probe ratios here and
+            # marked assumed, so that contender intervals are not as narrow as the calibration's.
+            uncertainty = data["uncertainty"]
+            uncertainty["dynamic_relative_sd"] = math.hypot(float(uncertainty["dynamic_relative_sd"]), spread)
+            if uncertainty.get("dynamic_bias_sd_between_kernels") is not None:
+                uncertainty["dynamic_bias_sd_between_kernels"] = math.hypot(
+                    float(uncertainty["dynamic_bias_sd_between_kernels"]), spread)
+            uncertainty["assumed"] = True
             idle, context_idle = run_idle(rows)
             if not math.isnan(idle):
                 data["baseline"]["idle_w"] = idle

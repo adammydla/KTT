@@ -91,6 +91,29 @@ GpuSession::GpuSession(const Options& options) :
     m_Hardware.sharedPerBlock = deviceInfo.GetLocalMemorySize();
     m_Hardware.computeCapabilityMajor = deviceInfo.GetCudaComputeCapabilityMajor();
     m_Hardware.computeCapabilityMinor = deviceInfo.GetCudaComputeCapabilityMinor();
+
+    // Threads and registers per SM from the driver (ResidentBlocks): without --mt4g the thread limit was 2048, which is
+    // wrong on Turing (1024) and on consumer Ampere and Ada (1536). An MT4G file may still set the thread limit.
+    CUdevice device;
+
+    if (cuDeviceGet(&device, static_cast<int>(options.device)) == CUDA_SUCCESS)
+    {
+        int threads = 0;
+        int registers = 0;
+
+        if (cuDeviceGetAttribute(&threads, CU_DEVICE_ATTRIBUTE_MAX_THREADS_PER_MULTIPROCESSOR, device) == CUDA_SUCCESS
+            && threads > 0)
+        {
+            m_Hardware.maxThreadsPerMultiprocessor = static_cast<uint64_t>(threads);
+        }
+
+        if (cuDeviceGetAttribute(&registers, CU_DEVICE_ATTRIBUTE_MAX_REGISTERS_PER_MULTIPROCESSOR, device) == CUDA_SUCCESS
+            && registers > 0)
+        {
+            m_Hardware.registersPerMultiprocessor = static_cast<uint64_t>(registers);
+        }
+    }
+
     ApplyOverrides(m_Hardware, options);
     m_Footprints = ChooseFootprints(m_Hardware, options);
 }
@@ -127,6 +150,7 @@ void GpuSession::OpenMonitor()
         std::cout << "Board: ECC " << text(board["ecc_enabled"], "on", "off") << ", power smoothing "
             << text(board["power_smoothing_enabled"], "on", "off") << ", memory power "
             << (board["memory_power_w"].is_number() ? Fixed(board["memory_power_w"].get<double>(), 1) + " W" : "not reported")
+            << ", power profile " << ProfileText(board["power_profiles_enforced"])
             << ", compressible memory " << text(context["generic_compression_supported"], "supported", "not supported")
             << ", L2 fetch granularity " << (context["l2_fetch_granularity_bytes"].is_number()
                 ? std::to_string(context["l2_fetch_granularity_bytes"].get<size_t>()) + " B" : "not reported") << "\n";
@@ -254,8 +278,15 @@ void GpuSession::CheckClocks() const
 void GpuSession::Run(const ktt::KernelId kernel, const std::string& label, const std::string& probe,
     const std::string& operation, const std::string& level)
 {
-    const ktt::PreciseMeasurementParameters precise(m_Options.minTimeMs, m_Options.maxTimeMs, m_Options.maxPowerDiff,
-        ktt::DurationCalculationMethod::Average);
+    // Under --settle monitor the probe's launcher repeats its launches itself (CreateProbeKernel); KTT runs it once.
+    std::optional<ktt::PreciseMeasurementParameters> precise;
+
+    // --ncu-pass: one launch per configuration (Nsight Compute profiles every launch).
+    if (!SettlesByMonitor(m_Options, m_Monitor.get()) && !m_Options.ncuPass)
+    {
+        precise.emplace(m_Options.minTimeMs, m_Options.maxTimeMs, m_Options.maxPowerDiff,
+            ktt::DurationCalculationMethod::Average);
+    }
 
     for (const auto& result : RunProbe(m_Tuner, kernel, label, m_Options.outputPrefix, precise))
     {
@@ -280,6 +311,7 @@ void GpuSession::WriteTrace() const
     if (m_Monitor != nullptr)
     {
         m_Monitor->WriteTraces(m_Options.outputPrefix + "_trace.csv");
+        m_Monitor->WriteBufferSamples(m_Options.outputPrefix + "_buffer.csv");
     }
 }
 
@@ -320,7 +352,9 @@ std::vector<Row>& GpuSession::GetRows()
 
 SleepBaselines::SleepBaselines(GpuSession& session, const ktt::KernelDefinitionId sleep, const ktt::ArgumentId counts,
     const size_t count) :
-    m_Session(session)
+    m_Session(session),
+    m_Sleep(sleep),
+    m_Counts(counts)
 {
     for (size_t i = 0; i < count; ++i)
     {
@@ -331,6 +365,12 @@ SleepBaselines::SleepBaselines(GpuSession& session, const ktt::KernelDefinitionI
 void SleepBaselines::RunNext()
 {
     const std::string number = std::to_string(m_Next);
+
+    if (m_Next >= m_Kernels.size())
+    {
+        m_Kernels.push_back(m_Session.CreateKernel("sleep" + number, m_Sleep, Configure{}, false, m_Counts));
+    }
+
     m_Session.Run(m_Kernels.at(m_Next), "sleep_" + number, "sleep-" + number, "sleep", "baseline");
     ++m_Next;
 }

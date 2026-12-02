@@ -21,6 +21,9 @@
 namespace
 {
 
+// Configurations of one kernel between two sleep baselines in a --validate sweep.
+constexpr size_t ValidationSleepEvery = 50;
+
 // The energy per launch of a measured configuration: the baseline over the kernel's time plus the power above it over
 // the wall time, plus what the GPU draws below the baseline between launches (gapBelowBaselineW) over that gap. Every
 // launch through KTT waits for its NVML hook (a context synchronisation and a sampling thread, about 0.6 ms on an RTX
@@ -192,6 +195,11 @@ static std::pair<std::vector<std::string>, std::map<std::string, std::vector<std
     std::string line;
     std::getline(input, line);
 
+    if (!line.empty() && line.back() == '\r') // a CSV with Windows line ends
+    {
+        line.pop_back();
+    }
+
     if (line.rfind("kernel,configuration,valid,", 0) != 0)
     {
         throw std::runtime_error(file + " is not the CSV of a --validate run");
@@ -202,6 +210,11 @@ static std::pair<std::vector<std::string>, std::map<std::string, std::vector<std
 
     while (std::getline(input, line))
     {
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+
         std::istringstream cells(line);
         std::string kernel;
         std::string configuration;
@@ -305,12 +318,29 @@ int RunRecount(const Options& options)
 }
 
 // The passes are EnergyTuner's (the time and the CUPTI counters of random configurations, then NVML's power of each over
-// back-to-back launches), with a sleep baseline before the first kernel's power measurements and after every kernel's.
+// back-to-back launches), with a sleep baseline before the first kernel's power measurements, after every kernel's, and
+// every ValidationSleepEvery configurations within a kernel.
 // The counters come first: profiling replays the kernel and raises power, so it must not run between the power
 // measurements of a kernel and their baseline.
 int RunValidation(const Options& options)
 {
     GpuSession session(options);
+    session.OpenMonitor();
+    NvmlMonitor* const monitor = session.GetMonitor();
+
+    if (monitor == nullptr)
+    {
+        throw std::runtime_error("--validate needs the NVML monitor");
+    }
+
+    if (options.powerReading == "buffer" && !monitor->HasSampleBuffer())
+    {
+        std::cout << "WARNING: this GPU keeps no NVML power sample buffer; the measurements use nvmlDeviceGetPowerUsage\n";
+    }
+
+    const bool buffer = UseSampleBuffer(options, false, monitor->HasSampleBuffer());
+    const uint64_t measureMs = MeasureMs(options, false, buffer);
+    const double measureS = static_cast<double>(measureMs) * 1e-3;
     std::cout << "Validation: " << (options.validateFromCsv.empty() ? std::to_string(options.validateConfigs) + " random"
         : "the earlier run's") << " configurations each of";
 
@@ -319,15 +349,9 @@ int RunValidation(const Options& options)
         std::cout << " " << name;
     }
 
-    std::cout << ": time and CUPTI counters, then " << options.validateMs << " ms of power measurement per configuration, "
-        << "with a sleep baseline before and after every kernel\n";
-    session.OpenMonitor();
-    NvmlMonitor* const monitor = session.GetMonitor();
-
-    if (monitor == nullptr)
-    {
-        throw std::runtime_error("--validate needs the NVML monitor");
-    }
+    std::cout << ": time and CUPTI counters, then " << measureMs << " ms of power measurement per configuration ("
+        << (buffer ? "NVML's sample buffer" : "nvmlDeviceGetPowerUsage") << "), with a sleep baseline before and after "
+        << "every kernel (and every " << ValidationSleepEvery << " configurations within one)\n";
 
     ktt::Tuner& tuner = session.GetTuner();
     const BaselineKernels baseline = AddBaselineKernels(tuner, options, session.GetBlocks(),
@@ -343,7 +367,7 @@ int RunValidation(const Options& options)
     meter.stop = [&]()
     {
         trace = monitor->Stop();
-        return MeterReading{trace.sampledPowerW, trace.meanTemperatureC};
+        return MeterReading{MeasuredPowerW(trace, buffer), trace.meanTemperatureC, trace.meanClockMHz};
     };
     EnergyTuner energy(tuner, meter);
 
@@ -420,7 +444,7 @@ int RunValidation(const Options& options)
     {
         std::cout << "\n=== Power between launches (empty kernel) ===" << std::endl;
         label = LaunchGapKernel;
-        energy.MeasurePower(*gapRow, static_cast<double>(options.validateMs) * 1e-3);
+        energy.MeasurePower(*gapRow, measureS);
         gapPowerW = gapRow->measuredPowerW;
         gapTemperatureC = gapRow->measuredTemperatureC;
     }
@@ -434,14 +458,26 @@ int RunValidation(const Options& options)
     for (const auto& name : options.validate)
     {
         std::cout << "\n=== Validation kernel " << name << ": power ===" << std::endl;
+        const size_t total = static_cast<size_t>(std::count_if(rows.cbegin(), rows.cend(),
+            [&name](const auto& row) { return row.kernel == name && row.kernelS > 0.0; }));
+        size_t measured = 0;
 
         for (size_t i = 0; i < rows.size(); ++i)
         {
             if (rows[i].kernel == name && rows[i].kernelS > 0.0)
             {
                 label = name + " " + rows[i].configuration;
-                energy.MeasurePower(rows[i], static_cast<double>(options.validateMs) * 1e-3);
+                energy.MeasurePower(rows[i], measureS);
                 traces[i] = trace;
+                ++measured;
+
+                // A long sweep of one kernel gets a sleep baseline every ValidationSleepEvery configurations, so that
+                // the baseline follows the temperature and fans over it (2026-11-27: a 250-configuration sweep had two
+                // sleeps, too few for a slope, while its fans went from 61 to 75 %).
+                if (measured % ValidationSleepEvery == 0 && measured < total)
+                {
+                    sleeps.RunNext();
+                }
             }
         }
 

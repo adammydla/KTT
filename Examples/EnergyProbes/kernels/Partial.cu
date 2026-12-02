@@ -52,8 +52,10 @@ extern "C" __global__ void probePartial(Element* __restrict__ data, u32* __restr
     u64 iterations = 0;
     const u64 start = globalTimer();
     u64 now = start;
-    u64 burstStart = start;
-    u32 burstIterations = BURST_ACCESSES / UNROLL;
+    // The duty in windows of the global timer shared by all warps (IdleForDutyWindow, as the compute probes), since
+    // 2026-11-27: with IdleForDuty every warp slept at its own time, and under the DRAM store queue's contention the awake
+    // ones ran faster, so duty 25 reached about half the full rate (st-sub-adjacent: 0.53-0.56 of it on both GPUs).
+    const u32 activeNs = static_cast<u32>((static_cast<u64>(DUTY_PERIOD_NS) << 16) / (65536u + idleRatio));
 
     do
     {
@@ -84,7 +86,7 @@ extern "C" __global__ void probePartial(Element* __restrict__ data, u32* __restr
 
         iterations += sectorsPerIteration * PARTIAL_WORDS;
         now = globalTimer();
-        IdleForDuty(idleRatio, burstIterations, burstStart, now);
+        IdleForDutyWindow(activeNs, now);
     }
     while (now - start < durationNs);
 

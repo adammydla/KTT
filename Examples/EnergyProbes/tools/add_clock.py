@@ -2,7 +2,7 @@
 """Add another SM clock to a model file, from a short probe run at that clock (no counter run, no refit).
 
     ./EnergyProbesCuda $G --only global,compute,shared --output Clk1350     # GPU locked at 1350 MHz, about 17 min
-    python3 tools/add_clock.py --model models/rtx3090_1200mhz.model.json --power Clk1350 --output rtx3090.model.json
+    python3 tools/add_clock.py --model models/rtx3090.model.json --power Clk1350 --output rtx3090.model.json
     (optional: --calibration Clk1350Val, a --validate run at that clock, to score the clock)
 
 Why this works (RTX 3090, 900-1800 MHz, handoff/clock_sweep_2026-11-19):
@@ -106,6 +106,11 @@ def main():
     parser.add_argument("--probes", choices=("all", "short"), default="all", help="every probe the run and the model "
                         "share (default; the global, compute and shared groups give 35) or only the 13 simple ones")
     parser.add_argument("--calibration", help="--validate run(s) at the new clock, comma-separated: scores the clock")
+    parser.add_argument("--reference", help="probe run(s) at the calibration clock from the same campaign as --power, "
+                        "comma-separated: the scales are fitted against their energies instead of the model file's. Use it "
+                        "when the model was calibrated on other runs than the clock runs (a re-measured model, changed "
+                        "probe code): on the RTX 3090 the 1200 MHz run of the clock sweep gave SM x0.972 against model "
+                        "68718ea4, so every added clock's SM scale came out about 3 %% low without it")
     parser.add_argument("--output", required=True, help="the model file to write (may be --model)")
     arguments = parser.parse_args()
 
@@ -137,19 +142,43 @@ def main():
                                         m.number(p.get("pj_per_access")))
     if arguments.probes == "short":
         model_probes = {label: counts for label, counts in model_probes.items() if label in SHORT_PROBES}
+    reference = arguments.reference.split(",") if arguments.reference else []
+    if reference:
+        # The probes' energies at the calibration clock from a run of the clock runs' campaign: run-to-run differences
+        # and changes of the probe code since then cancel between the two clocks. The counts stay the model's.
+        with contextlib.redirect_stdout(io.StringIO()) as reference_notes:
+            reference_energies, reference_table, _ = m.probe_energies(reference)
+        reference_clock = m.number(reference_table.get("sm_clock_mhz"))
+        if not abs(reference_clock / calibration_clock - 1) <= energy_predictor.CLOCK_TOLERANCE:
+            raise SystemExit(f"{reference[0]}: the reference run is at {reference_clock:.0f} MHz, not at the model's "
+                             f"calibration clock ({calibration_clock:.0f} MHz)")
+        reference_energies = {m.label_of(key): energy for key, energy in reference_energies.items()}
+        model_probes = {label: (counts, reference_energies[label]) for label, (counts, _) in model_probes.items()
+                        if label in reference_energies}
     scales, labels, errors = fit_scales(model_probes, energies, base.pj)
     baseline = {k: float(table["baseline"][k]) for k in ("mean_w", "mean_temperature_c", "slope_w_per_c")}
+    # A short run's few sleeps often span less than 2 C, and Analysis.cpp then gives no slope (0): the calibration's slope
+    # is taken instead (as energy_model.load_validation does for validation runs), not no temperature correction.
+    inherited_slope = not baseline["slope_w_per_c"] > 0
+    if inherited_slope:
+        baseline["slope_w_per_c"] = float(base.baseline["slope_w_per_c"])
 
     print(f"{base.device.get('name')}: {calibration_clock:.0f} MHz model, run {', '.join(os.path.basename(p) for p in power)} "
           f"at {clock:.0f} MHz")
     for line in notes.getvalue().splitlines():
         print("  " + line)
+    if reference:
+        print(f"  scales against the reference run {', '.join(os.path.basename(p) for p in reference)} at "
+              f"{reference_clock:.0f} MHz, not the model file's probe energies")
+        for line in reference_notes.getvalue().splitlines():
+            print("  " + line)
     print(f"  {len(labels)} probes ({arguments.probes}): " + ", ".join(f"{d} x{scales[d]:.3f}" for d in CLOCK_DOMAINS)
           + f"; median |error| {100 * np.median(np.abs(errors)):.1f} %, largest {100 * np.max(np.abs(errors)):.1f} %")
     for label, error in sorted(zip(labels, errors), key=lambda item: -abs(item[1]))[:5]:
         print(f"    {label:28s} {100 * error:+6.1f} %")
     print(f"  baseline {baseline['mean_w']:.1f} W at {baseline['mean_temperature_c']:.1f} C, slope "
-          f"{baseline['slope_w_per_c']:.2f} W/C (calibration clock: {base.baseline['mean_w']:.1f} W at "
+          f"{baseline['slope_w_per_c']:.2f} W/C" + (" (the run's sleeps gave no slope: the calibration's)" if inherited_slope
+                                                    else "") + f" (calibration clock: {base.baseline['mean_w']:.1f} W at "
           f"{base.baseline['mean_temperature_c']:.1f} C)")
     if arguments.probes == "short" and len(labels) < len(SHORT_PROBES):
         print(f"  NOTE: {len(SHORT_PROBES) - len(labels)} of the {len(SHORT_PROBES)} probes have no energy in the run: "
@@ -168,6 +197,9 @@ def main():
         "created": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "sources": [build_model.source(p, ".csv") for p in power] + [build_model.source(p, "_energy_table.json") for p in power],
     }
+    if reference:
+        entry["reference"] = [build_model.source(p, ".csv") for p in reference] \
+            + [build_model.source(p, "_energy_table.json") for p in reference]
     clocks[key] = entry
     data["clocks"] = dict(sorted(clocks.items(), key=lambda item: float(item[1]["sm_clock_mhz"])))
     energy_predictor.Model(data)  # the file must load

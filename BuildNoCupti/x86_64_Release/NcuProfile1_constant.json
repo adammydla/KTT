@@ -1,0 +1,155 @@
+{
+  "Metadata": {
+    "ComputeApi": "CUDA",
+    "Device": "NVIDIA GeForce RTX 3090",
+    "GlobalSizeType": "CUDA",
+    "KttVersion": "2.3.1",
+    "Platform": "NVIDIA CUDA",
+    "TimeUnit": "Microseconds",
+    "Timestamp": "2026-11-30 08:03:7 UTC"
+  },
+  "Results": [
+    {
+      "CompilationOverhead": 42170.023,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 65536,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 27
+          },
+          "CompilationOverhead": 42170.023,
+          "Duration": 2434595.84,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeConstant",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 42170.023
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "CONST_BYTES",
+          "Value": 1024,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 2513.247,
+      "ExtraDuration": 208.826,
+      "KernelName": "constant",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 58.962,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:03:5 UTC",
+      "TotalDuration": 2434804.666,
+      "TotalOverhead": 44744.988,
+      "ValidationOverhead": 2.756
+    },
+    {
+      "CompilationOverhead": 14700.857,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 65536,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 27
+          },
+          "CompilationOverhead": 14700.857,
+          "Duration": 2432821.248,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeConstant",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 14700.857
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "CONST_BYTES",
+          "Value": 32768,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 3746.3,
+      "ExtraDuration": 194.773,
+      "KernelName": "constant",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 9.739,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:03:7 UTC",
+      "TotalDuration": 2433016.021,
+      "TotalOverhead": 18459.08,
+      "ValidationOverhead": 2.184
+    }
+  ]
+}

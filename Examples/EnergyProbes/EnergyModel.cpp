@@ -15,6 +15,12 @@ namespace
 constexpr int ModelVersion = 1;
 constexpr double ClockTolerance = 0.05; // relative; beyond it a prediction is only good for ranking
 constexpr double UnpricedShare = 0.01;  // of the warp instructions; from here an unpriced event gets a warning
+// System-memory traffic (managed memory on the host, zero-copy, C2C) gets a warning (no event prices it) from this share
+// of the L2 sectors, above the amount every launch has, and above the rate of the background that KTT's counter pass
+// shows in every kernel (sectors per second): as SYSMEM_SHARE, SYSMEM_SECTORS and SYSMEM_RATE in tools/energy_predictor.py.
+constexpr double SystemMemoryShare = 0.02;
+constexpr double SystemMemorySectors = 1e5;
+constexpr double SystemMemoryRate = 5e7;
 // How closely a GPU at its power limit holds it (energy_predictor.py LIMIT_RELATIVE_SD: ValFree1, sd 2.1 %).
 constexpr double LimitRelativeSd = 0.021;
 const double NotANumber = std::numeric_limits<double>::quiet_NaN();
@@ -30,7 +36,10 @@ const std::vector<std::string> DefaultOptional = {"sm__thread_inst_executed_pipe
     "sm__thread_inst_executed_pipe_fma_type_fp16_pred_on.sum", "smsp__inst_executed_pipe_fp16.sum",
     "smsp__inst_executed_pipe_fma_type_fp16.sum", "smsp__inst_executed_pipe_tensor_op_hmma_type_hfma2.sum",
     "smsp__inst_executed_pipe_tensor_op_dmma.sum", "smsp__inst_executed_pipe_tensor_subpipe_dmma.sum",
-    "smsp__inst_executed_pipe_tensor_op_imma.sum"};
+    "smsp__inst_executed_pipe_tensor_op_imma.sum",
+    // The thread instructions (inst inactive lanes) and the kernel's own GPU time per launch (EnergyTuner's kernel time):
+    // optional, and merged into the list of model files from before 2026-11-27 (energy_predictor.py OPTIONAL_COUNTERS).
+    "smsp__thread_inst_executed.sum", "gpu__time_duration.sum"};
 
 // A counter value for a message, without trailing zeros.
 std::string ValueText(const double value)
@@ -123,6 +132,7 @@ void EnergyModel::Load(const nlohmann::json& root)
 
     const auto& device = root.at("device");
     m_Device = device.value("name", std::string());
+    m_PowerProfiles = device.contains("power_profiles") ? device.at("power_profiles") : nlohmann::json();
     m_ClockMHz = NumberOr(device, "sm_clock_mhz", NotANumber);
     m_FilePowerLimitW = NumberOr(device, "power_limit_w", NotANumber);
 
@@ -202,7 +212,15 @@ void EnergyModel::Load(const nlohmann::json& root)
     m_BetweenKernelsSd = NumberOr(uncertainty, "dynamic_bias_sd_between_kernels", NotANumber);
     m_ContextIdleW = NumberOr(baseline, "context_idle_w", NotANumber);
     m_Optional = counters.contains("optional") && counters.at("optional").is_array()
-        ? counters.at("optional").get<std::vector<std::string>>() : DefaultOptional;
+        ? counters.at("optional").get<std::vector<std::string>>() : std::vector<std::string>{};
+
+    for (const auto& name : DefaultOptional)
+    {
+        if (std::find(m_Optional.cbegin(), m_Optional.cend(), name) == m_Optional.cend())
+        {
+            m_Optional.push_back(name);
+        }
+    }
 
     // Added clocks (tools/add_clock.py; energy_predictor.py Model reads them the same way).
     if (root.contains("clocks") && root.at("clocks").is_object())
@@ -470,7 +488,7 @@ std::vector<std::pair<std::string, double>> EnergyModel::Events(const CounterVal
     const auto lanes = [this, &c](const std::string& name, const double warpCount)
     {
         const double value = Value(c, name);
-        return std::isnan(value) ? warpCount : value / 32.0;
+        return std::isnan(value) ? warpCount : std::max(value, 0.0) / 32.0; // a negative count is 0 (as Count())
     };
 
     const double aluLanes = lanes("sm__thread_inst_executed_pipe_alu_pred_on.sum", alu);
@@ -500,6 +518,12 @@ std::vector<std::pair<std::string, double>> EnergyModel::Events(const CounterVal
     const double inactive = std::isnan(threadInst) ? 0.0 : std::max(total - std::max(threadInst, 0.0) / 32.0, 0.0);
     const double dramRead = Count(c, "dram__sectors_read.sum");
     const double dramWrite = Count(c, "dram__sectors_write.sum");
+    // Read requests that find their line's tag in L2 but not their sector: the read requests that bring a DRAM sector
+    // less the lookup misses, which are tag misses (tools/energy_events.py).
+    const double l2ReadSectors = Count(c, "lts__t_sectors_srcunit_tex_op_read.sum");
+    const double sectorMisses = l2ReadSectors > 0.0 ? std::max(Count(c, "lts__t_requests_srcunit_tex_op_read.sum")
+        * std::min(dramRead / l2ReadSectors, 1.0) - Count(c, "lts__t_requests_srcunit_tex_op_read_lookup_miss.sum"), 0.0)
+        : 0.0;
     double busyNs = 0.0;
     const double ns = kernelS * 1e9;
 
@@ -527,12 +551,14 @@ std::vector<std::pair<std::string, double>> EnergyModel::Events(const CounterVal
             + Count(c, "l1tex__t_sectors_pipe_lsu_mem_global_op_st.sum")
             + Count(c, "l1tex__t_sectors_pipe_lsu_mem_local_op_ld.sum")
             + Count(c, "l1tex__t_sectors_pipe_lsu_mem_local_op_st.sum")},
+        {"L1 read wavefront", Count(c, "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_read.sum")},
         {"L1 tex sector", Count(c, "l1tex__t_sectors_pipe_tex_mem_texture.sum")},
         {"L2 read sector", Count(c, "lts__t_sectors_srcunit_tex_op_read.sum")},
         {"L2 write sector", Count(c, "lts__t_sectors_srcunit_tex_op_write.sum")},
         {"L2 read request", Count(c, "lts__t_requests_srcunit_tex_op_read.sum")},
         {"L2 write request", Count(c, "lts__t_requests_srcunit_tex_op_write.sum")},
         {"L2 read miss request", Count(c, "lts__t_requests_srcunit_tex_op_read_lookup_miss.sum") + atomicMisses},
+        {"L2 sector miss request", sectorMisses},
         {"L2 partial write miss request", std::max(Count(c, "lts__t_requests_srcunit_tex_op_write_lookup_miss.sum")
             + atomicMisses - dramWrite / 4.0, 0.0)},
         {"DRAM read sector", dramRead},
@@ -670,6 +696,16 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
         }
     }
 
+    const double systemMemory = Count(counters, "lts__t_sectors_aperture_sysmem.sum");
+    const double l2Sectors = Count(counters, "lts__t_sectors_op_read.sum") + Count(counters, "lts__t_sectors_op_write.sum");
+
+    if (l2Sectors > 0.0 && systemMemory > SystemMemoryShare * l2Sectors && systemMemory > SystemMemorySectors
+        && !(systemMemory <= SystemMemoryRate * kernelS))
+    {
+        prediction.warnings.push_back(Percent(systemMemory / l2Sectors) + " % of the L2 sectors are system memory (managed "
+            "memory on the host, zero-copy, C2C): no event prices that traffic");
+    }
+
     if (!std::isnan(smClockMHz) && !std::isnan(pricedClockMHz) && std::abs(smClockMHz / pricedClockMHz - 1.0) > ClockTolerance)
     {
         std::string added;
@@ -684,6 +720,8 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
             + ": the prediction is only good for ranking (tools/add_clock.py prices another clock)");
     }
 
+    prediction.pricedClockMHz = pricedClockMHz;
+    prediction.temperatureKnown = !std::isnan(temperatureC);
     const double awakeJ = BaselineW(temperatureC, smClockMHz) * kernelS;
     double baselineSd = m_BaselineSdW * kernelS;
 
@@ -738,10 +776,16 @@ double EnergyModel::IndependentSd(const EnergyPrediction& prediction, const Ener
 double EnergyModel::PairSd(const EnergyPrediction& a, const EnergyPrediction& b, const double scaleA, const double scaleB) const
 {
     // The independent parts add in quadrature; a baseline error is common to both and acts on the difference of their
-    // times, weighted by how the baseline enters each energy.
-    const double baselineSd = std::hypot(m_BaselineSdW, m_UnknownTemperatureSdW);
-    return std::sqrt(std::pow(IndependentSd(a, b) * scaleA, 2) + std::pow(IndependentSd(b, a) * scaleB, 2)
-        + std::pow(baselineSd * (a.baselineWeight * a.kernelS * scaleA - b.baselineWeight * b.kernelS * scaleB), 2));
+    // times, weighted by how the baseline enters each energy. The unknown-temperature part enters only if a temperature
+    // is unknown; launches priced at different clocks have baselines measured apart, whose errors add in quadrature.
+    const bool unknown = !(a.temperatureKnown && b.temperatureKnown);
+    const double baselineSd = std::hypot(m_BaselineSdW, unknown ? m_UnknownTemperatureSdW : 0.0);
+    const double ta = a.baselineWeight * a.kernelS * scaleA;
+    const double tb = b.baselineWeight * b.kernelS * scaleB;
+    const bool apart = !std::isnan(a.pricedClockMHz) && !std::isnan(b.pricedClockMHz) && a.pricedClockMHz != b.pricedClockMHz;
+    const double baselineTerm = apart ? std::pow(baselineSd * ta, 2) + std::pow(baselineSd * tb, 2)
+        : std::pow(baselineSd * (ta - tb), 2);
+    return std::sqrt(std::pow(IndependentSd(a, b) * scaleA, 2) + std::pow(IndependentSd(b, a) * scaleB, 2) + baselineTerm);
 }
 
 double ObjectiveValue(const EnergyPrediction& prediction, const EnergyObjective objective)
@@ -757,6 +801,21 @@ double ObjectiveValue(const EnergyPrediction& prediction, const EnergyObjective 
     default:
         return prediction.kernelS;
     }
+}
+
+// The factor an objective puts on a configuration's energy (energy_predictor.py objective_scale): 1, the time, the time
+// squared, 0 for time (measured). Not objective / energy, which is 0 / 0 for a zero energy.
+double ObjectiveScale(const EnergyPrediction& prediction, const EnergyObjective objective)
+{
+    switch (objective)
+    {
+    case EnergyObjective::Energy: return 1.0;
+    case EnergyObjective::Edp: return prediction.kernelS;
+    case EnergyObjective::Ed2p: return prediction.kernelS * prediction.kernelS;
+    case EnergyObjective::Time: return 0.0;
+    }
+
+    return 1.0;
 }
 
 EnergyRecommendation EnergyModel::Recommend(const std::vector<EnergyPrediction>& predictions, const EnergyObjective objective,
@@ -815,7 +874,7 @@ EnergyRecommendation EnergyModel::Recommend(const std::vector<EnergyPrediction>&
     }
 
     const auto& best = predictions[result.index];
-    const double scaleBest = result.values[result.index] / best.energyJ;
+    const double scaleBest = ObjectiveScale(best, objective);
 
     for (size_t i = 0; i < predictions.size(); ++i)
     {
@@ -825,7 +884,7 @@ EnergyRecommendation EnergyModel::Recommend(const std::vector<EnergyPrediction>&
         }
 
         const auto& p = predictions[i];
-        const double sd = PairSd(p, best, result.values[i] / p.energyJ, scaleBest);
+        const double sd = PairSd(p, best, ObjectiveScale(p, objective), scaleBest);
 
         if (result.values[i] - result.values[result.index] <= z * sd)
         {
@@ -881,8 +940,14 @@ std::vector<size_t> ParetoSteps(const EnergyModel& model, const std::vector<Ener
 
 double ContenderMargin(const EnergyModel& model, const double z)
 {
-    // The baseline power in the model's accounting: the energy of one second without events.
-    const double baselineW = model.Predict({}, 1.0, NotANumber, NotANumber, false).energyJ;
+    // The baseline power in the model's accounting: the energy of one second without events; the lowest over the priced
+    // clocks (calibration and added), where the baseline's relative error is largest, so pruning is conservative at all.
+    double baselineW = model.Predict({}, 1.0, NotANumber, NotANumber, false).energyJ;
+
+    for (const double clock : model.AddedClocksMHz())
+    {
+        baselineW = std::min(baselineW, model.Predict({}, 1.0, NotANumber, clock, false).energyJ);
+    }
 
     if (!(baselineW > 0.0))
     {

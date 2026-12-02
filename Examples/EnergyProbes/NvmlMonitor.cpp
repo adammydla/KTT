@@ -4,6 +4,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <stdexcept>
 
@@ -11,8 +12,16 @@
 
 #include "NvmlMonitor.h"
 
+#if defined(nvmlWorkloadPowerProfileCurrentProfiles_v1)
+#pragma weak nvmlDeviceWorkloadPowerProfileGetCurrentProfiles
+#endif
+
 namespace
 {
+
+// How often the sampling thread drains NVML's power sample buffer (s).
+constexpr double BufferDrainS = 0.25;
+constexpr double Inf = std::numeric_limits<double>::infinity();
 
 const std::vector<ClockReason> ClockReasons =
 {
@@ -95,6 +104,45 @@ std::vector<double> LimitedNs(nvmlDevice_t device)
     return ReadFields(device, ids);
 }
 
+// The workload power profiles (Blackwell data-centre GPUs: Max-P, Max-Q, Compute, Memory-bound, ...; NVIDIA, arXiv
+// 2510.03872) change TGP, memory clock, the XBAR:GPC clock ratio and Fmax: a model is valid for the profile it was
+// calibrated under (NEWER_ARCHITECTURES_UPDATE §3.5). Names by nvmlPowerProfileType_t (CUDA 12.9 nvml.h).
+const std::vector<std::string> PowerProfileNames = {"max-p", "max-q", "compute", "memory-bound", "network", "balanced",
+    "llm-inference", "llm-training", "rbm", "dcpcie", "hmma-sparse", "hmma-dense", "sync-balanced", "hpc", "mig"};
+
+// The enforced and requested profiles as names, or null where the driver or GPU does not report them. The call is a weak
+// symbol (null where the driver's NVML lacks it, older than R570), so that the program still loads with such drivers.
+std::pair<nlohmann::json, nlohmann::json> PowerProfiles(nvmlDevice_t device)
+{
+#if defined(nvmlWorkloadPowerProfileCurrentProfiles_v1)
+    const auto function = &nvmlDeviceWorkloadPowerProfileGetCurrentProfiles;
+    nvmlWorkloadPowerProfileCurrentProfiles_t profiles{};
+    profiles.version = nvmlWorkloadPowerProfileCurrentProfiles_v1;
+
+    if (function != nullptr && function(device, &profiles) == NVML_SUCCESS)
+    {
+        const auto names = [](const nvmlMask255_t& mask)
+        {
+            nlohmann::json list = nlohmann::json::array();
+
+            for (size_t bit = 0; bit < 32 * NVML_255_MASK_NUM_ELEMS; ++bit)
+            {
+                if ((mask.mask[bit / 32] >> (bit % 32)) & 1u)
+                {
+                    list.push_back(bit < PowerProfileNames.size() ? PowerProfileNames[bit] : "profile-" + std::to_string(bit));
+                }
+            }
+
+            return list;
+        };
+        return {names(profiles.enforcedProfilesMask), names(profiles.requestedProfilesMask)};
+    }
+#else
+    (void)device;
+#endif
+    return {nlohmann::json(), nlohmann::json()};
+}
+
 } // namespace
 
 nlohmann::json DescribeBoard(nvmlDevice_t device)
@@ -116,7 +164,39 @@ nlohmann::json DescribeBoard(nvmlDevice_t device)
     board["memory_temperature_c"] = number(values[1]);
     board["memory_power_w"] = std::isnan(values[2]) ? nlohmann::json() : nlohmann::json(values[2] / 1000.0);
     board["nvlink_low_power"] = flag(values[3]);
+    const auto [enforced, requested] = PowerProfiles(device);
+    board["power_profiles_enforced"] = enforced;
+    board["power_profiles_requested"] = requested;
     return board;
+}
+
+std::string ProfileText(const nlohmann::json& profiles)
+{
+    if (!profiles.is_array())
+    {
+        return "not reported";
+    }
+
+    std::string text;
+
+    for (const auto& name : profiles)
+    {
+        text += (text.empty() ? "" : "+") + name.get<std::string>();
+    }
+
+    return text.empty() ? "none" : text;
+}
+
+std::string ProfileMismatch(const nlohmann::json& model, const nlohmann::json& running)
+{
+    if (!model.is_array() || !running.is_array() || model == running)
+    {
+        return "";
+    }
+
+    return "the model was calibrated under the power profile " + ProfileText(model) + ", the GPU runs " + ProfileText(running)
+        + ": a profile changes the power limit, the memory clock and the L2 clock, so the energies per event are not this "
+        "profile's (calibrate under it, or request the model's profile)";
 }
 
 nlohmann::json DescribeCudaContext()
@@ -155,6 +235,11 @@ std::string DescribeReasons(const unsigned long long reasons, const bool limiter
     return result;
 }
 
+double MeasuredPowerW(const TraceSummary& trace, const bool buffer)
+{
+    return buffer && trace.bufferSamples >= MinBufferSamples ? trace.bufferPowerW : trace.sampledPowerW;
+}
+
 NvmlMonitor::NvmlMonitor(const ktt::DeviceIndex cudaOrdinal)
 {
     nvmlReturn_t status = nvmlInit_v2();
@@ -166,64 +251,81 @@ NvmlMonitor::NvmlMonitor(const ktt::DeviceIndex cudaOrdinal)
 
     m_Initialized = true;
 
-    // KTT has initialized CUDA already. NVML numbers GPUs in PCI order while CUDA (by default) does not, so the
-    // matching NVML device is found through the PCI bus id of the CUDA device.
-    CUdevice device;
-    char busId[64] = {};
-
-    if (cuDeviceGet(&device, static_cast<int>(cudaOrdinal)) != CUDA_SUCCESS
-        || cuDeviceGetPCIBusId(busId, static_cast<int>(sizeof(busId)), device) != CUDA_SUCCESS)
+    // Everything after nvmlInit: an exception here would leave NVML initialised (the destructor of a half-built object
+    // does not run), so it is shut down before the exception goes on.
+    try
     {
-        throw std::runtime_error("could not query the PCI bus id of CUDA device " + std::to_string(cudaOrdinal));
-    }
+        // KTT has initialized CUDA already. NVML numbers GPUs in PCI order while CUDA (by default) does not, so the
+        // matching NVML device is found through the PCI bus id of the CUDA device.
+        CUdevice device;
+        char busId[64] = {};
 
-    status = nvmlDeviceGetHandleByPciBusId_v2(busId, &m_Device);
-
-    if (status != NVML_SUCCESS)
-    {
-        throw std::runtime_error(std::string("NVML does not know GPU ") + busId + ": " + nvmlErrorString(status));
-    }
-
-    m_BusId = busId;
-
-    unsigned int index = 0;
-    unsigned int count = 0;
-
-    if (nvmlDeviceGetIndex(m_Device, &index) == NVML_SUCCESS)
-    {
-        m_NvmlIndex = index;
-    }
-
-    if (nvmlDeviceGetCount_v2(&count) == NVML_SUCCESS)
-    {
-        m_GpuCount = count;
-    }
-
-    // KTT's power measurement opens NVML device number <CUDA ordinal>. Check that it is the same GPU.
-    nvmlDevice_t indexDevice;
-
-    if (nvmlDeviceGetHandleByIndex_v2(static_cast<unsigned int>(cudaOrdinal), &indexDevice) == NVML_SUCCESS)
-    {
-        nvmlPciInfo_t ours{};
-        nvmlPciInfo_t ktts{};
-
-        if (nvmlDeviceGetPciInfo_v3(m_Device, &ours) == NVML_SUCCESS
-            && nvmlDeviceGetPciInfo_v3(indexDevice, &ktts) == NVML_SUCCESS)
+        if (cuDeviceGet(&device, static_cast<int>(cudaOrdinal)) != CUDA_SUCCESS
+            || cuDeviceGetPCIBusId(busId, static_cast<int>(sizeof(busId)), device) != CUDA_SUCCESS)
         {
-            m_KttReadsSameGpu = std::string(ours.busId) == std::string(ktts.busId);
+            throw std::runtime_error("could not query the PCI bus id of CUDA device " + std::to_string(cudaOrdinal));
         }
+
+        status = nvmlDeviceGetHandleByPciBusId_v2(busId, &m_Device);
+
+        if (status != NVML_SUCCESS)
+        {
+            throw std::runtime_error(std::string("NVML does not know GPU ") + busId + ": " + nvmlErrorString(status));
+        }
+
+        m_BusId = busId;
+
+        unsigned int index = 0;
+        unsigned int count = 0;
+
+        if (nvmlDeviceGetIndex(m_Device, &index) == NVML_SUCCESS)
+        {
+            m_NvmlIndex = index;
+        }
+
+        if (nvmlDeviceGetCount_v2(&count) == NVML_SUCCESS)
+        {
+            m_GpuCount = count;
+        }
+
+        // KTT's power measurement opens NVML device number <CUDA ordinal>. Check that it is the same GPU.
+        nvmlDevice_t indexDevice;
+
+        if (nvmlDeviceGetHandleByIndex_v2(static_cast<unsigned int>(cudaOrdinal), &indexDevice) == NVML_SUCCESS)
+        {
+            nvmlPciInfo_t ours{};
+            nvmlPciInfo_t ktts{};
+
+            if (nvmlDeviceGetPciInfo_v3(m_Device, &ours) == NVML_SUCCESS
+                && nvmlDeviceGetPciInfo_v3(indexDevice, &ktts) == NVML_SUCCESS)
+            {
+                m_KttReadsSameGpu = std::string(ours.busId) == std::string(ktts.busId);
+            }
+        }
+
+        unsigned int limit = 0;
+
+        if (nvmlDeviceGetEnforcedPowerLimit(m_Device, &limit) == NVML_SUCCESS)
+        {
+            m_PowerLimitW = static_cast<double>(limit) / 1000.0;
+        }
+
+        unsigned long long energy = 0;
+        m_HasEnergyCounter = nvmlDeviceGetTotalEnergyConsumption(m_Device, &energy) == NVML_SUCCESS;
+        m_LimitedNsAtCreation = LimitedNs(m_Device);
+
+        // NOT_FOUND: a buffer that holds no sample yet.
+        nvmlValueType_t type{};
+        unsigned int available = 0;
+        const nvmlReturn_t buffer = nvmlDeviceGetSamples(m_Device, NVML_TOTAL_POWER_SAMPLES, 0, &type, &available, nullptr);
+        m_HasSampleBuffer = buffer == NVML_SUCCESS || buffer == NVML_ERROR_NOT_FOUND;
     }
-
-    unsigned int limit = 0;
-
-    if (nvmlDeviceGetEnforcedPowerLimit(m_Device, &limit) == NVML_SUCCESS)
+    catch (...)
     {
-        m_PowerLimitW = static_cast<double>(limit) / 1000.0;
+        nvmlShutdown();
+        m_Initialized = false;
+        throw;
     }
-
-    unsigned long long energy = 0;
-    m_HasEnergyCounter = nvmlDeviceGetTotalEnergyConsumption(m_Device, &energy) == NVML_SUCCESS;
-    m_LimitedNsAtCreation = LimitedNs(m_Device);
 }
 
 std::vector<double> NvmlMonitor::SupportedMemoryClocks() const
@@ -355,25 +457,66 @@ void NvmlMonitor::Start(const std::string& label, const uint64_t intervalMs)
     StopSampling();
     m_Label = label;
     m_Samples.clear();
+    m_Buffer.clear();
     m_LimitedNsAtStart = LimitedNs(m_Device);
+    m_Begin = std::chrono::steady_clock::now();
+    m_BeginEpochUs = static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count());
+    // Only the buffer samples taken after the start.
+    m_BufferLastSeenUs = static_cast<unsigned long long>(m_BeginEpochUs);
     m_Stop = false;
 
     m_Thread = std::thread([this, intervalMs]()
     {
-        const auto begin = std::chrono::steady_clock::now();
+        double nextDrainS = BufferDrainS;
 
         while (!m_Stop.load())
         {
-            m_Samples.push_back(TakeSample(std::chrono::duration<double>(std::chrono::steady_clock::now() - begin)
-                .count()));
+            const double timeS = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_Begin).count();
+            const TraceSample sample = TakeSample(timeS);
+            {
+                const std::lock_guard<std::mutex> lock(m_SamplesMutex);
+                m_Samples.push_back(sample);
+            }
+
+            if (timeS >= nextDrainS)
+            {
+                DrainBuffer();
+                nextDrainS = timeS + BufferDrainS;
+            }
+
             std::this_thread::sleep_for(std::chrono::milliseconds(intervalMs));
         }
     });
 }
 
+bool NvmlMonitor::HasSettled(const double warmupS, const double tailS, const double maxRelative) const
+{
+    std::vector<double> times;
+    std::vector<double> powers;
+    std::vector<double> energies;
+    {
+        const std::lock_guard<std::mutex> lock(m_SamplesMutex);
+
+        for (const auto& sample : m_Samples)
+        {
+            times.push_back(sample.timeS);
+            powers.push_back(sample.powerW);
+            energies.push_back(sample.energyJ);
+        }
+    }
+
+    // The drift from the power reading's 1-s bins, not the energy counter: on the RTX 3090 the counter's average power over
+    // 2-s halves swung by 2-8 % while the bin means agreed within 0.1 % (A/B run P5_Global_monitor, 2026-11-27), so with
+    // it most configurations ran into --max-time-ms.
+    return PowerSettled(times, powers, energies, warmupS, tailS, maxRelative, false);
+}
+
 TraceSummary NvmlMonitor::Stop(const double tailSeconds)
 {
+    const double stopS = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_Begin).count();
     StopSampling();
+    DrainBuffer();
 
     for (const auto& sample : m_Samples)
     {
@@ -381,6 +524,39 @@ TraceSummary NvmlMonitor::Stop(const double tailSeconds)
     }
 
     TraceSummary summary = Summarize(m_Samples, tailSeconds);
+    std::sort(m_Buffer.begin(), m_Buffer.end(), [](const BufferSample& a, const BufferSample& b) { return a.timeS < b.timeS; });
+    m_Buffer.erase(std::remove_if(m_Buffer.begin(), m_Buffer.end(), [](const BufferSample& b) { return std::isnan(b.powerW); }),
+        m_Buffer.end());
+
+    // The buffer's mean over the second half, as for the sampled power, weighted by the time each sample stands for (half
+    // the way to its neighbours): under load the driver takes a sample every 20 ms, at idle about one a second with bursts
+    // of 20-ms samples (RTX 3090), where a plain mean would follow the bursts. The driver publishes a sample some tens of
+    // milliseconds after taking it, so the last ones before the stop may be missing; the last sample then stands for the
+    // rest of the window.
+    double weighted = 0.0;
+    double weights = 0.0;
+
+    for (size_t i = 0; i < m_Buffer.size(); ++i)
+    {
+        const BufferSample& sample = m_Buffer[i];
+        m_AllBuffer.emplace_back(m_Label, sample);
+        const double from = i == 0 ? -Inf : (m_Buffer[i - 1].timeS + sample.timeS) / 2.0;
+        const double to = i + 1 == m_Buffer.size() ? Inf : (sample.timeS + m_Buffer[i + 1].timeS) / 2.0;
+        const double weight = std::min(to, stopS) - std::max(from, stopS / 2.0);
+
+        if (weight > 0.0)
+        {
+            weighted += weight * sample.powerW;
+            weights += weight;
+        }
+
+        if (sample.timeS >= stopS / 2.0 && sample.timeS <= stopS)
+        {
+            ++summary.bufferSamples;
+        }
+    }
+
+    summary.bufferPowerW = weights > 0.0 ? weighted / weights : NaN;
     const std::vector<double> now = LimitedNs(m_Device);
 
     for (size_t i = 0; i < now.size() && i < m_LimitedNsAtStart.size(); ++i)
@@ -419,6 +595,77 @@ void NvmlMonitor::WriteTraces(const std::string& file) const
     }
 }
 
+void NvmlMonitor::WriteBufferSamples(const std::string& file) const
+{
+    if (m_AllBuffer.empty())
+    {
+        return;
+    }
+
+    std::ofstream output(file);
+    output << "configuration,time_s,power_w\n";
+
+    for (const auto& [label, sample] : m_AllBuffer)
+    {
+        output << label << "," << CsvValue(sample.timeS) << "," << CsvValue(sample.powerW) << "\n";
+    }
+}
+
+void NvmlMonitor::DrainBuffer()
+{
+    if (!m_HasSampleBuffer)
+    {
+        return;
+    }
+
+    // NOT_FOUND: no sample newer than the last one seen. The driver keeps about 120 samples (2.4 s at 20 ms on an RTX 3090),
+    // so a drain every BufferDrainS loses none.
+    nvmlValueType_t type{};
+    unsigned int count = 0;
+
+    if (nvmlDeviceGetSamples(m_Device, NVML_TOTAL_POWER_SAMPLES, m_BufferLastSeenUs, &type, &count, nullptr) != NVML_SUCCESS
+        || count == 0)
+    {
+        return;
+    }
+
+    std::vector<nvmlSample_t> samples(count);
+
+    if (nvmlDeviceGetSamples(m_Device, NVML_TOTAL_POWER_SAMPLES, m_BufferLastSeenUs, &type, &count, samples.data())
+        != NVML_SUCCESS)
+    {
+        return;
+    }
+
+    for (unsigned int i = 0; i < count && i < samples.size(); ++i)
+    {
+        if (samples[i].timeStamp <= m_BufferLastSeenUs)
+        {
+            continue;
+        }
+
+        double milliwatts = NaN;
+
+        switch (type)
+        {
+        case NVML_VALUE_TYPE_DOUBLE: milliwatts = samples[i].sampleValue.dVal; break;
+        case NVML_VALUE_TYPE_UNSIGNED_INT: milliwatts = static_cast<double>(samples[i].sampleValue.uiVal); break;
+        case NVML_VALUE_TYPE_UNSIGNED_LONG: milliwatts = static_cast<double>(samples[i].sampleValue.ulVal); break;
+        case NVML_VALUE_TYPE_UNSIGNED_LONG_LONG: milliwatts = static_cast<double>(samples[i].sampleValue.ullVal); break;
+        case NVML_VALUE_TYPE_SIGNED_LONG_LONG: milliwatts = static_cast<double>(samples[i].sampleValue.sllVal); break;
+        case NVML_VALUE_TYPE_SIGNED_INT: milliwatts = static_cast<double>(samples[i].sampleValue.siVal); break;
+        default: break;
+        }
+
+        m_Buffer.push_back(BufferSample{(static_cast<double>(samples[i].timeStamp) - m_BeginEpochUs) * 1e-6, milliwatts / 1000.0});
+    }
+
+    for (unsigned int i = 0; i < count && i < samples.size(); ++i)
+    {
+        m_BufferLastSeenUs = std::max(m_BufferLastSeenUs, samples[i].timeStamp);
+    }
+}
+
 void NvmlMonitor::StopSampling()
 {
     m_Stop = true;
@@ -449,14 +696,18 @@ TraceSample NvmlMonitor::TakeSample(const double timeS) const
 
     if (nvmlDeviceGetFieldValues(m_Device, 2, fields) == NVML_SUCCESS)
     {
-        if (fields[0].nvmlReturn == NVML_SUCCESS)
+        // FieldNumber reads the value by its reported type (a driver may report another than unsigned int).
+        const double instant = FieldNumber(fields[0]);
+        const double average = FieldNumber(fields[1]);
+
+        if (!std::isnan(instant))
         {
-            sample.instantPowerW = static_cast<double>(fields[0].value.uiVal) / 1000.0;
+            sample.instantPowerW = instant / 1000.0;
         }
 
-        if (fields[1].nvmlReturn == NVML_SUCCESS)
+        if (!std::isnan(average))
         {
-            sample.averagePowerW = static_cast<double>(fields[1].value.uiVal) / 1000.0;
+            sample.averagePowerW = average / 1000.0;
         }
     }
 

@@ -2,7 +2,7 @@
 """Turn calibration runs into one model file for energy_predictor.py (and EnergyModel.h).
 
     python3 tools/build_model.py --power Probes --counters Profile --calibration Validation \
-        --output rtx3090_1200mhz.model.json
+        --output rtx3090.model.json
 
 The file holds everything a prediction needs and where it came from:
   - the GPU, its compute capability and the SM clock of the calibration (a model is valid for that clock);
@@ -43,6 +43,10 @@ UNKNOWN_TEMPERATURE_C = 5.0
 # Calibration rows whose SM clock is further than this from the model's are left out (throttled launches: a few gemm
 # configurations ran at 1105-1170 MHz under the power cap).
 CLOCK_TOLERANCE = m.CLOCK_TOLERANCE
+# Configurations whose measured dynamic energy is below this share of their total energy are left out of the relative
+# sd and the bias (the relative error of a near-zero dynamic energy is noise: sortreduce runs at 0-36 %, and its 66 %
+# sd alone raised the pooled sd from 5 to 9 % on 2026-12-01); they stay in the regrets and pairs.
+MIN_DYNAMIC_SHARE = 0.05
 
 
 def sha256(path):
@@ -98,7 +102,7 @@ def probe_records(power_prefixes, probes, energies):
                 "probe": row["probe"], "level": row["level"], "operation": row["operation"],
                 "width_bytes": int(row["width_bytes"]), "footprint_bytes": int(row["footprint_bytes"]),
                 "full_rate_pj_per_access": m.number(row["pj_per_access"]),
-                "ns_per_access": m.number(row["active_s"]) / m.number(row["accesses_per_launch"]) * 1e9,
+                "ns_per_access": m.launch_s(row) / m.number(row["accesses_per_launch"]) * 1e9,
                 "dynamic_w": m.number(row["power_w"]) - m.number(row["baseline_w"]),
             })
         records.append(rounded(record))
@@ -127,12 +131,14 @@ def tools_commit():
         return None
 
 
-def calibrate(model, prefixes, table, z=2.0):
+def calibrate(model, prefixes, table, z=2.0, per_kernel=None):
     """The model's errors on validation runs, through the predictor itself. Returns the uncertainty entries and the lines
-    of a report."""
+    of a report. `per_kernel`: {kernel: model} that predicts that kernel instead of `model` (with a joint fit, the fit
+    without the kernel, so that the uncertainty is that of a kernel the model has not seen)."""
     groups = []  # (run, kernel, relative dynamic errors, predictions, measured total energies)
     clock = m.number(table.get("sm_clock_mhz"))
     off_clock = []
+    low_share = 0
     for prefix in prefixes:
         with contextlib.redirect_stdout(io.StringIO()):
             rows = m.load_validation(prefix, table)
@@ -144,9 +150,12 @@ def calibrate(model, prefixes, table, z=2.0):
             off_clock += [(os.path.basename(prefix), kernel, m.number(r["sm_clock_mhz"])) for r in off]
             if not group:  # every configuration of the kernel off the clock (at the power cap)
                 continue
-            predictions = [model.predict(r, m.number(r["kernel_s"]), strict=False) for r in group]
+            predictor = (per_kernel or {}).get(kernel, model)
+            predictions = [predictor.predict(r, m.number(r["kernel_s"]), strict=False) for r in group]
             # The measured energies use the validation run's own baseline, so the comparison is on the dynamic part.
-            errors = np.array([p.dynamic_j / m.number(r["dynamic_energy_j"]) - 1 for p, r in zip(predictions, group)])
+            errors = np.array([p.dynamic_j / m.number(r["dynamic_energy_j"]) - 1 for p, r in zip(predictions, group)
+                               if m.number(r["dynamic_energy_j"]) >= MIN_DYNAMIC_SHARE * m.number(r["energy_j"])])
+            low_share += len(group) - len(errors)
             baseline = np.array([m.number(r["baseline_w"]) * m.number(r["kernel_s"]) for r in group])
             groups.append((os.path.basename(prefix), kernel, errors, predictions,
                            np.array([m.number(r["energy_j"]) for r in group]), baseline))
@@ -160,9 +169,9 @@ def calibrate(model, prefixes, table, z=2.0):
     kernels = sorted(set(g[1] for g in groups))
     relative = pooled(groups)
     per_kernel = {k: pooled([g for g in groups if g[1] == k]) for k in kernels}
-    bias = float(np.mean([g[2].mean() for g in groups]))
+    bias = float(np.mean([g[2].mean() for g in groups if len(g[2])]))
     # The bias changes from kernel to kernel: its spread is the uncertainty of an absolute prediction.
-    kernel_bias = {k: float(np.mean([g[2].mean() for g in groups if g[1] == k])) for k in kernels}
+    kernel_bias = {k: float(np.mean([g[2].mean() for g in groups if g[1] == k and len(g[2])])) for k in kernels}
     between = float(np.std(list(kernel_bias.values()), ddof=1)) if len(kernels) > 1 else None
 
     # How the two-sd rule would have decided: pairs of configurations of one kernel, totals with the measured baseline.
@@ -189,7 +198,7 @@ def calibrate(model, prefixes, table, z=2.0):
         candidates = [best] + contenders
         worst = max(worst, measured[candidates].min() / measured.min() - 1)
 
-    lines = [f"Calibration on {len(groups)} kernel runs ({sum(len(g[2]) for g in groups)} configurations, kernels: "
+    lines = [f"Calibration on {len(groups)} kernel runs ({sum(len(g[4]) for g in groups)} configurations, kernels: "
              f"{', '.join(kernels)}):",
              f"  relative sd of the dynamic energy within a kernel: {100 * relative:.1f} %  (per kernel: "
              + ", ".join(f"{k} {100 * v:.1f}" for k, v in per_kernel.items()) + ")"]
@@ -208,6 +217,9 @@ def calibrate(model, prefixes, table, z=2.0):
     if between is not None:
         lines.append(f"  bias between kernels: sd {100 * between:.1f} % (pairs of configurations of different kernels are "
                      f"compared with {100 * math.hypot(relative, between):.1f} % per prediction)")
+    if low_share:
+        lines.append(f"  {low_share} configurations with a dynamic energy below {100 * MIN_DYNAMIC_SHARE:.0f} % of their "
+                     "total are left out of the sd and the bias (kept in the pairs and regrets)")
     if off_clock:
         lines.append(f"  left out: {len(off_clock)} configurations more than {100 * CLOCK_TOLERANCE:.0f} % off the model's "
                      "clock (" + ", ".join(f"{run} {kernel} {c:.0f} MHz" for run, kernel, c in off_clock[:6])
@@ -218,7 +230,7 @@ def calibrate(model, prefixes, table, z=2.0):
         "dynamic_bias_sd_between_kernels": between,
         "calibration": {
             "runs": [os.path.basename(p) for p in prefixes], "kernels": kernels,
-            "configurations": int(sum(len(g[2]) for g in groups)),
+            "configurations": int(sum(len(g[4]) for g in groups)),
             "relative_sd_per_kernel": per_kernel,
             "bias_per_kernel": kernel_bias,
             "pairs_decided_share": decided / max(decided + undecided, 1),
@@ -247,30 +259,51 @@ def dump(value, indent=0, width=150):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--power", required=True, help="probe runs, comma-separated (as for energy_model.py)")
-    parser.add_argument("--counters", required=True, help="--profile runs of the probes, comma-separated")
+    parser.add_argument("--counters", required=True, help="--profile runs of the probes, comma-separated (a probe's "
+                        "counts come from the first that has it)")
+    parser.add_argument("--add-power", help="power runs that only add probes, comma-separated: a probe enters from them "
+                        "only if the --power runs lack it, and their baselines are not used (a short run of optional "
+                        "groups, which repeats some probes, should change neither those nor the baseline slope)")
     parser.add_argument("--calibration", help="--validate runs for the uncertainty, comma-separated")
-    parser.add_argument("--output", required=True, help="the model file to write (e.g. rtx3090_1200mhz.model.json)")
+    parser.add_argument("--fit-kernels", help="--validate runs whose measured configurations join the fit (a joint fit "
+                        "of probes and kernels, energy_model.fit), comma-separated; the uncertainty of their kernels then "
+                        "comes from fits without each kernel")
+    parser.add_argument("--kernel-weight", type=float, default=m.KERNEL_WEIGHT, help="the kernels' weight against the "
+                        "probes in the joint fit (default %(default)g)")
+    parser.add_argument("--output", required=True, help="the model file to write (e.g. rtx3090.model.json)")
+    parser.add_argument("--application", help="the application model (tools/app_energy.py probes), or a model file "
+                        "that carries one: stored as the section `application`, so that one file holds everything "
+                        "app_energy.py score needs (the opcode table goes in with opcode_energy.py --into)")
     parser.add_argument("--busy-scale", type=float, help="the DRAM busy event's scale in GB/s (default: the RTX 3090's "
                         f"{m.energy_events.BUSY_SCALE_GBS:g} if this GPU's probes allow it, else their best scale; "
                         "tools/fit_busy.py shows the scan)")
     arguments = parser.parse_args()
     power, counters = arguments.power.split(","), arguments.counters.split(",")
     calibration = arguments.calibration.split(",") if arguments.calibration else []
+    added = arguments.add_power.split(",") if arguments.add_power else []
 
     # The busy event's shape, and where its scale comes from (stored in the model file).
-    scan = m.busy_scale_scan(power, counters)
+    scan = m.busy_scale_scan(power, counters, added)
     if arguments.busy_scale is None:
-        arguments.busy_scale, busy_source, _ = m.busy_scale_choice(power, counters)
+        arguments.busy_scale, busy_source, _ = m.busy_scale_choice(power, counters, added=added)
     else:
         busy_source = "given (--busy-scale)"
     if not (math.isfinite(arguments.busy_scale) and arguments.busy_scale > 0):
         raise SystemExit("--busy-scale must be a positive number of GB/s")
 
     with contextlib.redirect_stdout(io.StringIO()) as notes:
-        probes, table = m.probe_table(power, counters, arguments.busy_scale)
+        probes, table = m.probe_table(power, counters, arguments.busy_scale, added=added)
     if not probes:
         raise SystemExit("no probe has both an energy and counters; check the prefixes")
-    energies, fitted, unused = m.fit(probes)
+    fit_runs = arguments.fit_kernels.split(",") if arguments.fit_kernels else []
+    kernels = {}
+    if fit_runs:
+        with contextlib.redirect_stdout(io.StringIO()):
+            fit_rows = {run: m.at_model_clock(m.load_validation(run, table), table.get("sm_clock_mhz"))[0]
+                        for run in fit_runs}
+        m.check_same_counters({"the probes": [r for prefix in counters for r in m.probe_rows(prefix)], **fit_rows})
+        kernels = m.kernel_matrix(fit_rows, arguments.busy_scale)
+    energies, fitted, unused = m.fit(probes, kernels, arguments.kernel_weight)
     present = m.counters_present([r for prefix in counters for r in m.probe_rows(prefix)])
     groups = sorted(g for g, column in m.counter_table.GROUPS.items() if column in present)
     provenance = table.get("provenance") or {}
@@ -290,6 +323,9 @@ def main():
             "driver_version": provenance.get("driver_version"), "cuda_driver_version": provenance.get("cuda_driver_version"),
             "uuid": provenance.get("uuid"), "serial": provenance.get("serial"),
             "power_limit_w": provenance.get("power_limit_w"),
+            # The workload power profiles the board enforced (Blackwell data-centre GPUs; null where not reported):
+            # a model is valid for the profile it was calibrated under (NEWER_ARCHITECTURES_UPDATE §3.5).
+            "power_profiles": (table.get("board") or {}).get("power_profiles_enforced"),
         },
         "tools": {"commit": tools_commit(), "events_sha256": sha256(os.path.join(os.path.dirname(os.path.abspath(
             __file__)), "energy_events.py"))},
@@ -314,11 +350,18 @@ def main():
                      "lsu_global": list(m.energy_events.GLOBAL_INSTRUCTIONS),
                      "optional": list(energy_predictor.OPTIONAL_COUNTERS)},
         "fit": {"probes": len(probes), "median_abs_error": float(np.median(np.abs(errors))),
-                "within_10_pct": int((np.abs(errors) <= 0.10).sum())},
-        "probes": probe_records(power, probes, energies),
+                "within_10_pct": int((np.abs(errors) <= 0.10).sum()),
+                # The joint fit: the kernels whose measured configurations refined the prices (none: probes only).
+                "kernels": {"runs": [os.path.basename(r) for r in fit_runs], "weight": arguments.kernel_weight,
+                            "names": sorted(kernels), "configurations": int(sum(len(v[1]) for v in kernels.values()))}
+                if kernels else None},
+        "probes": probe_records(power + added, probes, energies),
         "sources": {"power": [source(p, ".csv") for p in power] + [source(p, "_energy_table.json") for p in power],
+                    # Runs that only added probes (--add-power).
+                    "added_power": [source(p, ".csv") for p in added] + [source(p, "_energy_table.json") for p in added],
                     "counters": [source(p, ".csv") for p in counters],
-                    "calibration": [source(p, "_validation.csv") for p in calibration]},
+                    "calibration": [source(p, "_validation.csv") for p in calibration],
+                    "fit_kernels": [source(p, "_validation.csv") for p in fit_runs]},
     }
     # IMMA without a probe of its own (a GPU before sm_80, such as Turing with its m8n8k16 IMMA, or a counter run without
     # the IMMA count): priced as an HMMA warp instruction, as before IMMA had an event of its own, rather than as free.
@@ -340,13 +383,39 @@ def main():
     print(f"  {m.describe_busy_scan(scan)}; the model uses {arguments.busy_scale:g} GB/s: {busy_source}")
     if unused:
         print("  no probe prices: " + ", ".join(sorted(unused)))
+    if kernels:
+        print(f"  joint fit with {data['fit']['kernels']['configurations']} configurations of {len(kernels)} kernels "
+              f"(weight {arguments.kernel_weight:g}); probe median error {100 * data['fit']['median_abs_error']:.1f} %")
     if calibration:
-        uncertainty, lines = calibrate(energy_predictor.Model(data), calibration, table)
+        # A kernel of the joint fit is scored by the fit without it.
+        per_kernel = {}
+        for kernel, prices in (m.leave_kernels_out(probes, kernels, arguments.kernel_weight) if kernels else {}).items():
+            copy = json.loads(json.dumps(data))
+            for name, entry in copy["events"].items():
+                if entry["status"] in ("fitted", "zero"):
+                    entry["pj"] = float(prices[name])
+            if copy["events"]["inst tensor imma"]["status"] == "as inst tensor":
+                copy["events"]["inst tensor imma"]["pj"] = copy["events"]["inst tensor"]["pj"]
+            per_kernel[kernel] = energy_predictor.Model(copy)
+        uncertainty, lines = calibrate(energy_predictor.Model(data), calibration, table, per_kernel=per_kernel)
+        if per_kernel:
+            lines.insert(0, "Uncertainty from kernels predicted by a fit without them (leave one kernel out):")
         data["uncertainty"].update(uncertainty, assumed=False)
         print("\n".join(lines))
     else:
         print(f"No --calibration: the relative sd is assumed ({100 * ASSUMED_RELATIVE_SD:.0f} %, from an RTX 3090).")
 
+    if arguments.application:
+        with open(arguments.application) as file:
+            application = json.load(file)
+        application = application if application.get("format") == "energyprobes-app-model" \
+            else application.get("application")
+        if not application:
+            raise SystemExit(f"--application: {arguments.application} holds no application model")
+        if application.get("device") != data["device"]["name"]:
+            raise SystemExit(f"--application: made on {application.get('device')}, the model on {data['device']['name']}")
+        data["application"] = application
+        print(f"Application model of {application.get('created')} stored (section application)")
     with open(arguments.output, "w") as file:
         file.write(dump(data) + "\n")
     print(f"Wrote {arguments.output}")

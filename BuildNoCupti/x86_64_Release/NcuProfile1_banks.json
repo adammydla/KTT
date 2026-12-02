@@ -1,0 +1,701 @@
+{
+  "Metadata": {
+    "ComputeApi": "CUDA",
+    "Device": "NVIDIA GeForce RTX 3090",
+    "GlobalSizeType": "CUDA",
+    "KttVersion": "2.3.1",
+    "Platform": "NVIDIA CUDA",
+    "TimeUnit": "Microseconds",
+    "Timestamp": "2026-11-30 08:03:2 UTC"
+  },
+  "Results": [
+    {
+      "CompilationOverhead": 19392.772,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 8200,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 25
+          },
+          "CompilationOverhead": 19392.772,
+          "Duration": 2431853.568,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeSharedBanks",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 19392.772
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "SMEM_BYTES",
+          "Value": 8192,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BANK_WAYS",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 3804.853,
+      "ExtraDuration": 118.746,
+      "KernelName": "banks",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 112.995,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:02:45 UTC",
+      "TotalDuration": 2431972.314,
+      "TotalOverhead": 23313.175,
+      "ValidationOverhead": 2.555
+    },
+    {
+      "CompilationOverhead": 57711.745,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 8200,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 57711.745,
+          "Duration": 2434121.728,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeSharedBanks",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 57711.745
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "SMEM_BYTES",
+          "Value": 8192,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_OP",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BANK_WAYS",
+          "Value": 8,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 4016.004,
+      "ExtraDuration": 115.54,
+      "KernelName": "banks",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 107.525,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:02:48 UTC",
+      "TotalDuration": 2434237.268,
+      "TotalOverhead": 61837.708,
+      "ValidationOverhead": 2.434
+    },
+    {
+      "CompilationOverhead": 15895.146,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 8200,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 31
+          },
+          "CompilationOverhead": 15895.146,
+          "Duration": 2436058.112,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeSharedBanks",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15895.146
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "SMEM_BYTES",
+          "Value": 8192,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_OP",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BANK_WAYS",
+          "Value": 8,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 4173.846,
+      "ExtraDuration": 109.248,
+      "KernelName": "banks",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 87.167,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:02:50 UTC",
+      "TotalDuration": 2436167.36,
+      "TotalOverhead": 20158.854,
+      "ValidationOverhead": 2.695
+    },
+    {
+      "CompilationOverhead": 18002.618,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 8200,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 25
+          },
+          "CompilationOverhead": 18002.618,
+          "Duration": 2434168.832,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeSharedBanks",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 18002.618
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "SMEM_BYTES",
+          "Value": 8192,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BANK_WAYS",
+          "Value": 8,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 4251.643,
+      "ExtraDuration": 109.894,
+      "KernelName": "banks",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 66.146,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:02:53 UTC",
+      "TotalDuration": 2434278.726,
+      "TotalOverhead": 22323.082,
+      "ValidationOverhead": 2.675
+    },
+    {
+      "CompilationOverhead": 60821.08,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 8200,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 33
+          },
+          "CompilationOverhead": 60821.08,
+          "Duration": 2434182.144,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeSharedBanks",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 60821.08
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "SMEM_BYTES",
+          "Value": 8192,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BANK_WAYS",
+          "Value": 8,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 4270.28,
+      "ExtraDuration": 142.268,
+      "KernelName": "banks",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 76.426,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:02:55 UTC",
+      "TotalDuration": 2434324.412,
+      "TotalOverhead": 65170.421,
+      "ValidationOverhead": 2.635
+    },
+    {
+      "CompilationOverhead": 16882.611,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 8200,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 16882.611,
+          "Duration": 2436638.72,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeSharedBanks",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 16882.611
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "SMEM_BYTES",
+          "Value": 8192,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_OP",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BANK_WAYS",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 4219.232,
+      "ExtraDuration": 113.987,
+      "KernelName": "banks",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 83.169,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:02:57 UTC",
+      "TotalDuration": 2436752.707,
+      "TotalOverhead": 21187.446,
+      "ValidationOverhead": 2.434
+    },
+    {
+      "CompilationOverhead": 18378.987,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 8200,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 31
+          },
+          "CompilationOverhead": 18378.987,
+          "Duration": 2432592.896,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeSharedBanks",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 18378.987
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "SMEM_BYTES",
+          "Value": 8192,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_OP",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BANK_WAYS",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 4328.011,
+      "ExtraDuration": 115.83,
+      "KernelName": "banks",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 95.903,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:03:0 UTC",
+      "TotalDuration": 2432708.726,
+      "TotalOverhead": 22805.446,
+      "ValidationOverhead": 2.545
+    },
+    {
+      "CompilationOverhead": 17393.676,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 8200,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 33
+          },
+          "CompilationOverhead": 17393.676,
+          "Duration": 2433380.352,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeSharedBanks",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 17393.676
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "SMEM_BYTES",
+          "Value": 8192,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "SHARED_WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BANK_WAYS",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 4267.425,
+      "ExtraDuration": 116.379,
+      "KernelName": "banks",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 10.6,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:03:2 UTC",
+      "TotalDuration": 2433496.731,
+      "TotalOverhead": 21673.975,
+      "ValidationOverhead": 2.274
+    }
+  ]
+}

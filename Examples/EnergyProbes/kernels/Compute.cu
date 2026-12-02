@@ -207,16 +207,18 @@ extern "C" __global__ void probeCompute(u32* __restrict__ sink, u64* __restrict_
     u32 b[2][HMMA_B];
     float d[COMPUTE_CHAINS][HMMA_D];
 
+    // f16 operands with a random sign and all 10 mantissa bits random: zero-mean values in [-2, -1] and [1, 2], so the
+    // accumulators stay a bounded random walk over the launch (until 2026-11-27: 9 bits, positive only, in [1, 1.5)).
     for (int s = 0; s < 2; ++s)
     {
         for (int j = 0; j < HMMA_A; ++j)
         {
-            a[s][j] = (0x3c003c00u | (mix(seed + 8 * s + j) & 0x01ff01ffu)) & payloadMask;
+            a[s][j] = (0x3c003c00u | (mix(seed + 8 * s + j) & 0x83ff83ffu)) & payloadMask;
         }
 
         for (int j = 0; j < HMMA_B; ++j)
         {
-            b[s][j] = (0x3c003c00u | (mix(seed + 8 * s + 4 + j) & 0x01ff01ffu)) & payloadMask;
+            b[s][j] = (0x3c003c00u | (mix(seed + 8 * s + 4 + j) & 0x83ff83ffu)) & payloadMask;
         }
     }
 
@@ -229,12 +231,13 @@ extern "C" __global__ void probeCompute(u32* __restrict__ sink, u64* __restrict_
     }
 #elif COMPUTE_OP == 13 || COMPUTE_OP == 15 || COMPUTE_OP == 16
     // A in 4 registers per thread for all three (IMMA and FP8: 16 x 32 bytes; sparse: the kept half of 16 x 32 f16), B in
-    // 2 (IMMA, FP8: 32 x 8 bytes) or 4 registers (sparse: 32 x 8 f16). s8 operands take any bits; f16 operands lie in
-    // [1, 2) as in HMMA; e4m3 bytes keep the exponent near 0 (no NaN encodings, values about 0.5 to 2).
+    // 2 (IMMA, FP8: 32 x 8 bytes) or 4 registers (sparse: 32 x 8 f16). s8 operands take any bits; f16 operands are
+    // zero-mean in [-2, -1] and [1, 2] as in HMMA (random sign and 10 mantissa bits, since 2026-11-27); e4m3 bytes keep
+    // the exponent near 0 (no NaN encodings, values about 0.5 to 2).
 #if COMPUTE_OP == 15
 #define TENSOR_B 4
     const u32 base = 0x3c003c00u;
-    const u32 random = 0x01ff01ffu;
+    const u32 random = 0x83ff83ffu;
 #elif COMPUTE_OP == 16
 #define TENSOR_B 2
     const u32 base = 0x30303030u;
@@ -278,10 +281,17 @@ extern "C" __global__ void probeCompute(u32* __restrict__ sink, u64* __restrict_
     double b[2];
     double d[COMPUTE_CHAINS][2];
 
+    // Full 64-bit doubles with a random sign and all 52 mantissa bits random: zero-mean values in [-2, -1] and [1, 2]
+    // (until 2026-11-27 a positive float widened to double, whose 29 low mantissa bits were 0). The payload mask applies
+    // to both halves, so a zero payload gives 0.0.
+    const unsigned long long payloadMask64 = (static_cast<unsigned long long>(payloadMask) << 32) | payloadMask;
+
     for (int s = 0; s < 2; ++s)
     {
-        a[s] = static_cast<double>(__uint_as_float((0x3f800000u | (mix(seed + 2 * s) >> 10)) & payloadMask));
-        b[s] = static_cast<double>(__uint_as_float((0x3f800000u | (mix(seed + 2 * s + 1) >> 10)) & payloadMask));
+        const unsigned long long ha = 0x3ff00000u | (mix(seed + 4 * s) & 0x800fffffu);
+        const unsigned long long hb = 0x3ff00000u | (mix(seed + 4 * s + 2) & 0x800fffffu);
+        a[s] = __longlong_as_double(static_cast<long long>(((ha << 32) | mix(seed + 4 * s + 1)) & payloadMask64));
+        b[s] = __longlong_as_double(static_cast<long long>(((hb << 32) | mix(seed + 4 * s + 3)) & payloadMask64));
     }
 
     for (int i = 0; i < COMPUTE_CHAINS; ++i)

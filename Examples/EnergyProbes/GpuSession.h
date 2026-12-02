@@ -76,10 +76,13 @@ public:
     SleepBaselines(GpuSession& session, const ktt::KernelDefinitionId sleep, const ktt::ArgumentId counts,
         const size_t count);
 
+    // Runs the next sleep baseline (creating its kernel if more are needed than the constructor made).
     void RunNext();
 
 private:
     GpuSession& m_Session;
+    ktt::KernelDefinitionId m_Sleep;
+    ktt::ArgumentId m_Counts;
     std::vector<ktt::KernelId> m_Kernels;
     size_t m_Next = 0;
 };

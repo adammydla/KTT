@@ -18,6 +18,18 @@
 //               16-byte shared loads from two rows of the block's shared array. They test whether the energies of mixed
 //               work add up as the model adds them: FFMA next to loads, and memory-instruction work while DRAM or L2 is
 //               the bottleneck (Bicg on the random sweep looked as if that work were free).
+//   GLOBAL_GROUP   (the optional group "l1broadcast", 2026-11-27; LOAD_OP 0, default 1 = every lane its own element)
+//               lanes that load the same element: GLOBAL_GROUP consecutive lanes read the element of the group's first
+//               lane, so a warp load reads 32 / GLOBAL_GROUP distinct elements but returns 32 x WIDTH bytes to registers.
+//               It separates L1 data wavefronts from L1 sectors (every other probe has 4 sectors per wavefront at
+//               16 B), which the fit cannot price apart (handoff/RANKING_MISSES_ANALYSIS_2026-11-27.md, Step 3).
+//   LANE_STRIDE  (the optional group "l1stride", 2026-11-28; LOAD_OP 0, default WIDTH = consecutive lanes, and then the
+//               code is the plain probe's) bytes between the elements of consecutive lanes, a multiple of WIDTH: 32 puts
+//               every lane in a sector of its own (32 sectors in 8 lines per warp load), 128 in a line of its own (32
+//               sectors in 32 lines, all lanes in one bank), 128 + WIDTH the same in different banks. At the L1
+//               footprint every other probe has 4 sectors per line, so the fit cannot tell a price per line (tag lookup,
+//               data wavefront) from one per sector; at L2 and DRAM a line is also an L2 request. The lanes move by one
+//               element every step, so they read other words of their sectors and lines, not the same addresses again.
 
 #ifndef MIX_FFMA
 #define MIX_FFMA 0
@@ -29,9 +41,22 @@
 #define MIX_SHARED 0
 #endif
 #define MIX_ANY (MIX_FFMA > 0 || MIX_L1 > 0 || MIX_SHARED > 0)
+#ifndef GLOBAL_GROUP
+#define GLOBAL_GROUP 1
+#endif
+#if GLOBAL_GROUP != 1 && (LOAD_OP != 0 || (GLOBAL_GROUP & (GLOBAL_GROUP - 1)) != 0 || GLOBAL_GROUP > 32)
+#error "GLOBAL_GROUP is a power of two up to 32 and goes with LOAD_OP 0"
+#endif
 #if MIX_ANY && LOAD_OP != 0
 #error "MIX_FFMA, MIX_L1 and MIX_SHARED go with LOAD_OP 0"
 #endif
+#ifndef LANE_STRIDE
+#define LANE_STRIDE WIDTH
+#endif
+#if LANE_STRIDE != WIDTH && (LOAD_OP != 0 || LANE_STRIDE % WIDTH != 0 || LANE_STRIDE < WIDTH || GLOBAL_GROUP != 1 || MIX_ANY)
+#error "LANE_STRIDE is a multiple of WIDTH and goes with LOAD_OP 0 alone"
+#endif
+#define LANE_ELEMENTS (LANE_STRIDE / WIDTH)
 #if MIX_FFMA % 4 != 0
 #error "MIX_FFMA must be a multiple of 4"
 #endif
@@ -104,7 +129,13 @@ extern "C" __global__ void probeGlobal(Element* __restrict__ data, u32* __restri
     const u32 rows = (mask + 1u) / BLOCK_SIZE;
     const u32 rowBits = 31u - static_cast<u32>(__clz(rows));
     const u32 startRow = rowBits == 0 ? 0u : (blockIdx.x * 2654435769u) >> (32u - rowBits);
+#if GLOBAL_GROUP > 1
+    u32 index = (startRow * BLOCK_SIZE + (threadIdx.x & ~(GLOBAL_GROUP - 1u))) & mask;
+#elif LANE_STRIDE != WIDTH
+    u32 index = (startRow * BLOCK_SIZE + threadIdx.x) * LANE_ELEMENTS & mask;
+#else
     u32 index = (startRow * BLOCK_SIZE + threadIdx.x) & mask;
+#endif
 
 #if WRITES_WORDS
     // Stored words (and the atomics' operands): the XOR recurrence s[n+4] = s[n] ^ s[n+1] (primitive over GF(2), period 15
@@ -235,7 +266,11 @@ extern "C" __global__ void probeGlobal(Element* __restrict__ data, u32* __restri
             s2 = s3;
             s3 = next;
 #endif
+#if LANE_STRIDE != WIDTH
+            index = (index + BLOCK_SIZE * LANE_ELEMENTS + 1u) & mask;
+#else
             index = (index + BLOCK_SIZE) & mask;
+#endif
         }
 
         iterations += UNROLL;

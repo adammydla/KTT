@@ -11,7 +11,7 @@ const std::vector<std::string>& ProbeGroupNames()
 {
     static const std::vector<std::string> names = {"global", "compute", "lanes", "shared", "latency", "rows", "banks",
         "constant", "locality", "sub-sector", "write-path", "misaligned", "writes", "tensor", "opcodes",
-        "broadcast", "reuse", "mix", "saturate"};
+        "broadcast", "reuse", "mix", "saturate", "bypass", "l1broadcast", "l1stride"};
     return names;
 }
 
@@ -220,6 +220,21 @@ std::vector<ProbeGroup> ProbeGroups(const Options& options, const Hardware& hard
             "optional (--only saturate): ld of 4, 16 B streaming from L2 or DRAM with 2 or 8 more L1 loads or 16-byte "
             "shared loads per access: does memory-instruction work cost its price while L2 or DRAM is the bottleneck; "
             "checks, not in the fit", true},
+        {"bypass", "bypass", ProbeKernel::Global,
+            {{"LOAD_OP", {LoadBypass}}, {"FOOTPRINT", {l2, dram}}, {"WIDTH", {4, 16}}, stripes}, {}, options.duties, true,
+            "optional (--only bypass): ld.global.cg of 4, 16 B from L2 and DRAM (L1 bypassed): L2 requests and DRAM "
+            "sectors without L1 (review of 2026-11-27, Task 4.3.3); they enter the fit if their runs are given to it", true},
+        {"l1broadcast", "l1broadcast", ProbeKernel::Global,
+            {{"LOAD_OP", {LoadDefault}}, {"FOOTPRINT", {l1}}, {"WIDTH", {4, 16}}, stripes, {"GLOBAL_GROUP", {2, 16, 32}}},
+            {}, options.duties, true,
+            "optional (--only l1broadcast): ld of 4, 16 B at L1 where 2, 16 or 32 lanes load the same element: L1 "
+            "wavefronts without as many sectors (RANKING_MISSES_ANALYSIS_2026-11-27 Step 3); checks, not in the fit", true},
+        {"l1stride", "l1stride", ProbeKernel::Global,
+            {{"LOAD_OP", {LoadDefault}}, {"FOOTPRINT", {l1}}, {"WIDTH", {4, 16}}, stripes, {"LANE_STRIDE", {32, 128, 132, 144}}},
+            [](Values v) { return v[4] == 32 || v[4] == 128 || v[4] == 128 + v[2]; }, options.duties, true,
+            "optional (--only l1stride): ld of 4, 16 B at L1 with the lanes 32, 128 or 128 + WIDTH bytes apart (32 sectors "
+            "per warp load in 8 or 32 lines): L1 lines apart from L1 sectors (2026-11-28); they enter the fit if their "
+            "runs are given to it", true},
         {"tensor", "compute", ProbeKernel::Compute, {{"COMPUTE_OP", tensor}}, {}, options.duties, false,
             "optional (--only tensor): DMMA f64, sparse HMMA f16 (sm_80+) and FP8 QMMA (sm_89, sm_120); checks of the "
             "tensor price, not in the fit", true},
@@ -272,6 +287,33 @@ size_t Configurations(const ProbeGroup& group)
 
     visit(0);
     return count * group.duties.size();
+}
+
+std::string SlowPaths(const uint32_t major, const uint32_t minor)
+{
+    // Spec-sheet ratios (NEWER_ARCHITECTURES_UPDATE_2026-11-27 §3.2, task 7). ptxas also pads every FP64 instruction with
+    // about 3.9 NOPs on sm_103, sm_110 and sm_12x (37 per DMMA; tools/check_sass.py --nops), counted as inst other.
+    const std::string nops = "; ptxas pads each FP64 instruction with about 3.9 NOPs (inst other, tools/check_sass.py)";
+
+    if (major == 7 && minor == 5)
+    {
+        return "FP64 at 1/32 of FP32";
+    }
+    if ((major == 8 && minor >= 6) || (major == 8 && minor == 9))
+    {
+        return "FP64 and DMMA at 1/64 of FP32";
+    }
+    if (major == 10 && minor == 3)
+    {
+        return "IMMA at about 1/30 of FP8 (warp-level mma.sync is the only INT8 tensor path on B300), FP64 and DMMA at "
+            "about 1/64 of FP32" + nops;
+    }
+    if (major == 11 || major == 12)
+    {
+        return "FP64 and DMMA at about 1/64 of FP32" + nops;
+    }
+
+    return "";
 }
 
 void DescribeSetup(const Hardware& hardware, const Options& options, const Footprints& footprints,
@@ -348,6 +390,19 @@ void DescribeSetup(const Hardware& hardware, const Options& options, const Footp
         warn("with " + std::to_string(blocks) + " blocks the locality, sub-sector and write-path probes walk only "
             + FormatBytes(perSm) + " per SM at the L2 footprint (less than 4x the L1): their L2 rows would measure L1, so "
             "they are left out of the plan (ProbePlan.h, GridWalkReachesL2).");
+    }
+
+    // Slow paths (NEWER_ARCHITECTURES_UPDATE task 7): units at a small fraction of the GPU's fast path. Their probes run as
+    // long as the others but finish fewer loop iterations; an iteration of the DFMA probe takes about 27 us on an RTX
+    // 3090 at 1200 MHz (FP64 at 1/64), so at duty 25 the active window of 131 us holds about 5 and the duty comes out at
+    // 29 %. The energy per access uses the counted accesses, so this only coarsens the low duties; check_run.py compares
+    // each compute probe's accesses at the low duties with duty 100 ("duty windows met").
+    const std::string slow = SlowPaths(hardware.computeCapabilityMajor, hardware.computeCapabilityMinor);
+
+    if (!slow.empty())
+    {
+        std::cout << "Slow paths on sm_" << hardware.computeCapabilityMajor << hardware.computeCapabilityMinor << ": " << slow
+            << "\n";
     }
 
     std::cout << "Plan" << (options.randomOrder ? " (the probes of a group in random order)" : "") << ": idle power for "

@@ -32,6 +32,7 @@ struct MeterReading
 {
     double powerW = std::numeric_limits<double>::quiet_NaN();       // mean power
     double temperatureC = std::numeric_limits<double>::quiet_NaN(); // mean GPU temperature (NaN if unknown)
+    double smClockMHz = std::numeric_limits<double>::quiet_NaN();   // mean SM clock meanwhile (NaN if unknown)
 };
 
 // A power meter for MeasurePower: start() begins a measurement, stop() ends it and returns what it read. baselineW
@@ -78,6 +79,7 @@ struct TunedConfiguration
     double measuredWallS = std::numeric_limits<double>::quiet_NaN();  // wall time per launch in those launches
     double busy = std::numeric_limits<double>::quiet_NaN();           // measuredS / measuredWallS (note below 0.95)
     double measuredTemperatureC = std::numeric_limits<double>::quiet_NaN(); // the GPU's temperature meanwhile
+    double measuredSmClockMHz = std::numeric_limits<double>::quiet_NaN();   // the SM clock meanwhile (NaN if unknown)
     double scaledPredictedJ = std::numeric_limits<double>::quiet_NaN();     // with the kernel's measured scale
     std::string measuredChoice;
     std::string measuredRole; // --tune: why it was measured besides being a candidate ("scale", "final")

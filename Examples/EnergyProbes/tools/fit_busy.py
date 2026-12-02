@@ -21,6 +21,7 @@ but hardly from below, so 95 GB/s is kept there.
 """
 
 import argparse
+import math
 import os
 import sys
 import warnings
@@ -31,12 +32,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import energy_model as m  # noqa: E402
 
 
+def clock_ok(difference_pct):
+    """A row at the baseline's clock (within CLOCK_TOLERANCE), or one without a recorded difference. (`nan or 0.0` is nan
+    in Python, so the earlier `abs(number or 0.0)` left out every row without the column.)"""
+    return math.isnan(difference_pct) or abs(difference_pct) <= 100 * m.CLOCK_TOLERANCE
+
+
 def chase_fit(power_prefixes):
     """The direct fit on the DRAM dependent-load rows (duty 100, at the baseline's clock): a line of text."""
     from scipy.optimize import curve_fit
     rows = [r for prefix in power_prefixes for r in m.read_rows(prefix + ".csv")
             if r["operation"].startswith("chase") and r["level"] == "DRAM" and r["duty_pct"] == "100"
-            and abs(m.number(r.get("clock_difference_pct")) or 0.0) <= 100 * m.CLOCK_TOLERANCE]
+            and clock_ok(m.number(r.get("clock_difference_pct")))]
     rate = np.array([m.number(r["bandwidth_gbs"]) for r in rows])
     dynamic = np.array([m.number(r["power_w"]) - m.number(r["baseline_w"]) for r in rows])
     keep = np.isfinite(rate) & np.isfinite(dynamic)

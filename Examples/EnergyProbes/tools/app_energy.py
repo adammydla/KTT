@@ -19,11 +19,11 @@ Steps (the GPU is CUDA_DEVICE_ORDER=PCI_BUS_ID device N, as EnergyProbes --devic
 
     apps/build_rodinia.sh RODINIA/cuda BUILD                     # applications and app_probes, once
     python3 apps/make_inputs.py BUILD/inputs                     # inputs of hotspot and hotspot3D, once
-    python3 tools/app_energy.py probes  --device 1 --build BUILD --out models/rtx3090_1200mhz.app.json
+    python3 tools/app_energy.py probes  --device 1 --build BUILD --out my_gpu.app.json
     python3 tools/app_energy.py measure --device 1 --build BUILD --apps apps/rodinia.json --out RUN
     python3 tools/app_energy.py profile --device 1 --build BUILD --apps apps/rodinia.json --out RUN
-    python3 tools/app_energy.py score   --model models/rtx3090_1200mhz.model.json \
-                                        --app-model models/rtx3090_1200mhz.app.json --run RUN
+    python3 tools/app_energy.py score   --model models/rtx3090.model.json \
+                                        --run RUN   (the application model and opcode table: sections of the model file)
 
 measure: runs every application a few times on the GPU, samples NVML's power (the reading the probes are calibrated on)
 and integrates it over the application's run. This process holds a CUDA context on the GPU, as a node that keeps one;
@@ -63,6 +63,7 @@ import energy_predictor  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FORMAT = "energyprobes-app-model"
+OPCODES_FORMAT = "energyprobes-opcodes"
 SAMPLE_S = 0.01
 # How long the integral runs on after the application exits, and how much of its end gives the idle level.
 # On an RTX 3090 the GPU stays awake for about 3 s after an application exits, then falls to its deep idle power (about
@@ -80,6 +81,28 @@ AVERAGING_DELAY_S = 0.5
 # through the same filter.
 NVML_WINDOW_S = 1.0
 NVML_UPDATE_S = 0.5
+# Those three are the RTX 3090's. Other GPUs filter differently (the RTX 2080 Ti reports instantaneous power): `probes`
+# measures them (nvml_filter(): the update period from the steps of the readings, the window from the fall of the reading
+# when a steady copy probe ends) and stores them in the app model's "nvml"; files without it get these values.
+DEFAULT_NVML = {"window_s": NVML_WINDOW_S, "update_s": NVML_UPDATE_S, "averaging_delay_s": AVERAGING_DELAY_S}
+
+
+def load_part(path, section, fmt):
+    """A table of its own file (format `fmt`), or the `section` of a model file that carries it (build_model.py
+    --application, opcode_energy.py --into): one model file holds the kernel model, the application model and the
+    opcode table (2026-12-01). None if the model file has no such section."""
+    with open(path) as file:
+        data = json.load(file)
+    if data.get("format") == fmt:
+        return data
+    return data.get(section)
+
+
+def nvml_settings(app_model=None):
+    """The NVML filter of an app model (window, update period, mean delay, s), or the RTX 3090's for files without one."""
+    settings = dict(DEFAULT_NVML)
+    settings.update((app_model or {}).get("nvml") or {})
+    return settings
 # The application probes: gaps after sleep kernels of GAP_KERNEL_US, and copies of COPY_MB.
 GAP_KERNEL_US = 2000
 GAPS_US = [0, 20, 100, 500, 2000, 10000, 50000, 200000, 1000000, 1500000, 2000000, 2500000, 3000000, 3500000,
@@ -198,6 +221,16 @@ class Sampler:
         with self._lock:
             return [s for s in self.samples if a <= s[0] <= b]
 
+    def snapshot(self):
+        """A copy of all samples so far, taken under the lock (the thread appends every SAMPLE_S)."""
+        with self._lock:
+            return list(self.samples)
+
+    def trim(self, before):
+        """Drops the samples older than `before` (monotonic s), so a long measurement does not grow without bound."""
+        with self._lock:
+            self.samples = [s for s in self.samples if s[0] >= before]
+
     def stop(self):
         self._stop.set()
         self._thread.join()
@@ -219,7 +252,7 @@ def mean_power(samples, a, b):
     return statistics.fmean(values) if values else math.nan
 
 
-def application_energy(samples, a, b, tail_s=TAIL_S):
+def application_energy(samples, a, b, tail_s=TAIL_S, delay_s=AVERAGING_DELAY_S):
     """Energy of an application that ran from a to b: the power's integral from a to b + tail_s, minus the idle levels
     before (over the averaging delay) and after (over the rest of the tail). See the module's text. Split at the exit
     shifted by the averaging delay: the process (process_j, its own run) and what the GPU draws above the idle level
@@ -227,8 +260,8 @@ def application_energy(samples, a, b, tail_s=TAIL_S):
     pre = mean_power(samples, a - PRE_S, a)
     post = mean_power(samples, b + tail_s - POST_S, b + tail_s)
     window = integrate(samples, a, b + tail_s)
-    energy = window - pre * AVERAGING_DELAY_S - post * (tail_s - AVERAGING_DELAY_S)
-    process = integrate(samples, a, b + AVERAGING_DELAY_S) - pre * AVERAGING_DELAY_S
+    energy = window - pre * delay_s - post * (tail_s - delay_s)
+    process = integrate(samples, a, b + delay_s) - pre * delay_s
     inside = [s for s in samples if a <= s[0] <= b]
     counter = [s[4] for s in samples if a - 0.05 <= s[0] <= b + tail_s and not math.isnan(s[4])]
     return {"wall_s": b - a, "energy_j": energy, "process_j": process, "after_exit_j": energy - process, "tail_s": tail_s,
@@ -236,10 +269,11 @@ def application_energy(samples, a, b, tail_s=TAIL_S):
             "mean_power_w": energy / (b - a) if b > a else math.nan,
             "temperature_c": statistics.fmean(s[2] for s in inside) if inside else math.nan,
             "min_clock_mhz": min((s[3] for s in inside), default=math.nan),
+            "mean_clock_mhz": statistics.fmean(s[3] for s in inside) if inside else math.nan,
             "max_clock_mhz": max((s[3] for s in inside), default=math.nan),
             # The NVML energy counter over the same window, idle subtracted the same way (for comparison only: on an RTX
             # 3090 it covers more rails than the power reading the model is calibrated on).
-            "counter_energy_j": (counter[-1] - counter[0]) - pre * AVERAGING_DELAY_S - post * (tail_s - AVERAGING_DELAY_S)
+            "counter_energy_j": (counter[-1] - counter[0]) - pre * delay_s - post * (tail_s - delay_s)
             if len(counter) >= 2 else math.nan,
             "samples": len(inside)}
 
@@ -255,10 +289,10 @@ def run_command(command, cwd, env, log):
 def wait_for_idle(sampler, a, b):
     """Waits after an application's exit at b until NVML shows the idle level before its start at a again (within
     IDLE_TOLERANCE_W over POST_S), at least TAIL_S and at most TAIL_MAX_S; returns the tail's length."""
-    pre = mean_power(sampler.samples, a - PRE_S, a)
+    pre = mean_power(sampler.between(a - PRE_S, a), a - PRE_S, a)
     while True:
         now = time.monotonic()
-        if now - b >= TAIL_MAX_S or (now - b >= TAIL_S and mean_power(sampler.samples, now - POST_S, now)
+        if now - b >= TAIL_MAX_S or (now - b >= TAIL_S and mean_power(sampler.between(now - POST_S, now), now - POST_S, now)
                                      <= pre + IDLE_TOLERANCE_W):
             return now - b
         time.sleep(0.25)
@@ -303,6 +337,9 @@ def measure(args):
     sampler = Sampler(context.pci_bus_id)
     env = app_environment(args.device, work)
     results = {}
+    delay = AVERAGING_DELAY_S
+    if getattr(args, "app_model", None):
+        delay = nvml_settings(load_part(args.app_model, "application", FORMAT))["averaging_delay_s"]
     path = os.path.join(args.out, "measure.json")
     if os.path.exists(path):
         with open(path) as file:
@@ -314,12 +351,13 @@ def measure(args):
             runs = []
             for repeat in range(args.repeats):
                 time.sleep(args.idle)
+                sampler.trim(time.monotonic() - PRE_S - 10.0)  # only the run's own samples (and its pre-idle) are needed
                 log = os.path.join(args.out, f"{app['name']}.{repeat}.log")
                 a, b, status = run_command(output_command(app["command"], work), work, env, log)
                 tail = wait_for_idle(sampler, a, b)
                 if status != 0:
                     raise SystemExit(f"{app['name']} exited with {status} (see {log})")
-                result = application_energy(sampler.samples, a, b, tail)
+                result = application_energy(sampler.snapshot(), a, b, tail, delay)
                 runs.append(result)
                 print(f"{app['name']} run {repeat + 1}: {result['wall_s']:.2f} s, {result['energy_j']:.1f} J "
                       f"(process {result['process_j']:.1f}, after exit {result['after_exit_j']:.1f} over {tail:.1f} s) "
@@ -351,6 +389,7 @@ def probes(args):
     sampler = Sampler(context.pci_bus_id)
     env = app_environment(args.device, scratch)
     rows = []
+    ends = []  # (end s, steady power W) of every steady probe, for nvml_filter()
     if args.reuse:
         with open(args.reuse) as file:
             rows = [r for r in json.load(file)["probes"] if r["probe"] in ("gap", "copy")]
@@ -358,7 +397,7 @@ def probes(args):
     def steady(command):
         # After args.idle seconds the GPU is in its deep idle (if args.idle outlasts the idle timer and NVML's averaging).
         time.sleep(args.idle)
-        idle = mean_power(sampler.samples, time.monotonic() - 2.0, time.monotonic())
+        idle = mean_power(sampler.snapshot(), time.monotonic() - 2.0, time.monotonic())
         log = os.path.join(scratch, "probe.log")
         a, b, status = run_command(command, scratch, env, log)
         if status != 0:
@@ -367,8 +406,9 @@ def probes(args):
             line = next(l for l in file if l.startswith("result "))
         values = dict(part.split("=", 1) for part in line.split()[1:])
         # The steady part: the second half of the run (NVML averages over about 1 s).
-        power = mean_power(sampler.samples, a + (b - a) / 2, b)
+        power = mean_power(sampler.snapshot(), a + (b - a) / 2, b)
         temperature = statistics.fmean(s[2] for s in sampler.between(a + (b - a) / 2, b))
+        ends.append((b, power))
         return dict(values, power_w=power, deep_idle_w=idle, temperature_c=temperature)
 
     def context_probe():
@@ -376,7 +416,7 @@ def probes(args):
         # CONTEXT_AFTER_S and exits. The awake time without work after the context's creation (the idle timer) and after
         # the exit, each as the energy above the deep idle divided by the awake idle power above it.
         time.sleep(CONTEXT_SETTLE_S)
-        deep = mean_power(sampler.samples, time.monotonic() - 3.0, time.monotonic())
+        deep = mean_power(sampler.snapshot(), time.monotonic() - 3.0, time.monotonic())
         log = os.path.join(scratch, "probe.log")
         a, b, status = run_command([program, "context", str(CONTEXT_WAIT_S), str(CONTEXT_AFTER_S)], scratch, env, log)
         if status != 0:
@@ -385,14 +425,15 @@ def probes(args):
         with open(log) as file:
             line = next(l for l in file if l.startswith("result "))
         values = {k: float(v) for k, v in (part.split("=", 1) for part in line.split()[2:])}
-        awake = mean_power(sampler.samples, a + values["finished_s"] + 1.5, b)
+        samples = sampler.snapshot()
+        awake = mean_power(samples, a + values["finished_s"] + 1.5, b)
         launched = a + values["launched_s"]
         # The wake-up: the process starts at a and its context wakes the GPU a little later (CUDA's start-up); NVML
         # shows it AVERAGING_DELAY_S late. The time at the deep idle that makes up the missing energy of the first 5 s.
-        early = integrate(sampler.samples, a + AVERAGING_DELAY_S, a + AVERAGING_DELAY_S + 5.0)
+        early = integrate(samples, a + AVERAGING_DELAY_S, a + AVERAGING_DELAY_S + 5.0)
         wake = 5.0 - (early - deep * 5.0) / (awake - deep)
-        timer = (integrate(sampler.samples, a, launched - 0.5) - deep * (launched - 0.5 - a)) / (awake - deep)
-        after = (integrate(sampler.samples, b, b + CONTEXT_TAIL_S) - deep * CONTEXT_TAIL_S) / (awake - deep)
+        timer = (integrate(samples, a, launched - 0.5) - deep * (launched - 0.5 - a)) / (awake - deep)
+        after = (integrate(samples, b, b + CONTEXT_TAIL_S) - deep * CONTEXT_TAIL_S) / (awake - deep)
         temperature = statistics.fmean(s[2] for s in sampler.between(a, b))
         return {"probe": "context", "deep_idle_w": deep, "awake_idle_w": awake, "idle_timer_s": timer, "wake_s": wake,
                 "exit_delay_s": after, "temperature_c": temperature, **values, "wall_s": b - a}
@@ -416,9 +457,16 @@ def probes(args):
             rows.append(row)
             print(f"copy {kind} {memory}: {row['power_w']:.2f} W, "
                   f"{int(row['bytes']) * int(row['copies']) / float(row['copy_s']) / 1e9:.1f} GB/s", flush=True)
+        # The NVML filter from the ends of the steady probes run here (the samples after each end are in by now).
+        time.sleep(3.0)
+        filter_ = nvml_filter(sampler.snapshot(), ends) if ends else None
     finally:
         sampler.stop()
     result = fit_app_model(rows, sampler.name)
+    if filter_:
+        result["nvml"] = filter_
+        print(f"NVML filter: window {filter_['window_s']:.2f} s, update every {filter_['update_s']:.3f} s "
+              f"(from {filter_['probes']} probe ends)")
     with open(args.out, "w") as file:
         json.dump(result, file, indent=1)
     print(json.dumps({k: v for k, v in result.items() if k != "probes"}, indent=1))
@@ -440,6 +488,36 @@ def gap_energy(gap_s, model, temperature_c, slope_w_per_c, awake_s=None):
     awake_part = min(gap_s, model["gap"]["idle_timer_s"] if awake_s is None else awake_s)
     energy = awake_idle * awake_part + (sleep - awake_idle) * fall * -math.expm1(-awake_part / fall)
     return energy + deep * max(gap_s - awake_part, 0.0)
+
+
+def nvml_filter(samples, ends, after_s=3.0):
+    """NVML's filter from sampled readings. The update period is the median time between changes of the reading. The
+    window comes from the fall of the reading after a steady probe ends: a mean over a window W, refreshed every U and
+    held, leaves an area of step x (W / 2 + U / 2) above the level after the end, so W = 2 x area / step - U (median over
+    the probe ends). The filter's mean delay is W / 2 (AVERAGING_DELAY_S on the RTX 3090: W = 1 s, U = 0.5 s).
+    `samples`: (t, power, ...) in time order; `ends`: (end s, steady power W)."""
+    stamps = [b[0] for a, b in zip(samples, samples[1:]) if b[1] != a[1]]
+    if len(stamps) >= 3:
+        update = statistics.median([b - a for a, b in zip(stamps, stamps[1:])])
+    elif len(samples) >= 2:  # a reading that hardly changes: no longer than the sampling period can be told
+        update = statistics.median([b[0] - a[0] for a, b in zip(samples, samples[1:])])
+    else:
+        return None
+    windows = []
+    for end, steady in ends:
+        after = [(t, p) for t, p, *_ in samples if end <= t <= end + after_s]
+        if len(after) < 5:
+            continue
+        low = statistics.fmean(p for t, p in after if t >= end + after_s - 0.5)
+        step = steady - low
+        if not step > 5.0:  # too small a step to time
+            continue
+        area = sum((t1 - t0) * (p0 - low) for (t0, p0), (t1, _) in zip(after, after[1:]))
+        windows.append(max(2.0 * area / step - update, 0.0))
+    if not windows:
+        return None
+    window = max(statistics.median(windows), 1e-3)
+    return {"window_s": window, "update_s": update, "averaging_delay_s": window / 2, "probes": len(windows)}
 
 
 def fit_app_model(rows, device):
@@ -497,7 +575,7 @@ def fit_app_model(rows, device):
 def profile(args):
     apps = load_apps(args.apps, os.path.abspath(args.build), args.only)
     model = energy_predictor.Model.load(args.model)
-    metrics = available_metrics(model.counter_names() + EXTRA_METRICS)
+    metrics = available_metrics(model.counter_names() + EXTRA_METRICS, args.chip, args.device)
     for app in apps:
         folder = os.path.abspath(os.path.join(args.out, app["name"]))
         work = os.path.join(folder, "work")
@@ -507,9 +585,10 @@ def profile(args):
         trace = os.path.join(folder, "trace")
         if not args.skip_trace:
             print(f"{app['name']}: nsys", flush=True)
-            subprocess.run([tool("nsys"), "profile", "--trace=cuda", "--sample=none", "--cpuctxsw=none",
-                            "--force-overwrite", "true", "-o", trace] + command, cwd=work, env=env,
-                           stdout=subprocess.DEVNULL, stderr=open(os.path.join(folder, "nsys.log"), "w"), check=True)
+            with open(os.path.join(folder, "nsys.log"), "w") as log_file:
+                subprocess.run([tool("nsys"), "profile", "--trace=cuda", "--sample=none", "--cpuctxsw=none",
+                                "--force-overwrite", "true", "-o", trace] + command, cwd=work, env=env,
+                               stdout=subprocess.DEVNULL, stderr=log_file, check=True)
             subprocess.run([tool("nsys"), "stats", "--force-export=true", "--report", "cuda_gpu_trace", "--report",
                             "cuda_api_trace", "--format", "csv",
                             "--output", trace, trace + ".nsys-rep"], cwd=work, env=env, stdout=subprocess.DEVNULL,
@@ -521,11 +600,12 @@ def profile(args):
         for index, (skip, count) in enumerate(windows):
             print(f"{app['name']}: ncu, launches {skip + 1}-{skip + count} of {kernels}", flush=True)
             report = os.path.join(folder, f"counters_{index}")
-            subprocess.run([tool("ncu"), "--clock-control", "none", "--cache-control", args.cache_control,
-                            "--metrics", ",".join(metrics + OPCODE_METRICS),
-                            "--launch-skip", str(skip), "--launch-count", str(count), "--export", report,
-                            "--force-overwrite"] + command, cwd=work, env=env,
-                           stdout=open(os.path.join(folder, f"ncu_{index}.log"), "w"), stderr=subprocess.STDOUT, check=True)
+            with open(os.path.join(folder, f"ncu_{index}.log"), "w") as log_file:
+                subprocess.run([tool("ncu"), "--clock-control", "none", "--cache-control", args.cache_control,
+                                "--metrics", ",".join(metrics + OPCODE_METRICS),
+                                "--launch-skip", str(skip), "--launch-count", str(count), "--export", report,
+                                "--force-overwrite"] + command, cwd=work, env=env,
+                               stdout=log_file, stderr=subprocess.STDOUT, check=True)
             with open(report + ".csv", "w") as out:
                 subprocess.run([tool("ncu"), "--import", report + ".ncu-rep", "--csv", "--page", "raw", "--print-units",
                                 "base", "--print-metric-instances", "details"], env=env, stdout=out, check=True)
@@ -543,11 +623,15 @@ def launch_windows(launches, windows, window):
     return [(start, window) for start in starts]
 
 
-def available_metrics(names):
-    """The metrics (base name before the roll-up) that this GPU's Nsight Compute knows; the others are dropped (aliases
-    of other architectures)."""
-    out = subprocess.run([tool("ncu"), "--query-metrics", "--chip", "ga102"], capture_output=True, text=True).stdout
-    known = {line.split()[0] for line in out.splitlines() if line and not line.startswith(("-", "Device", "Metric"))}
+def available_metrics(names, chip=None, device=0):
+    """The metrics (base name before the roll-up) that Nsight Compute knows for this GPU; the others are dropped (aliases
+    of other architectures). `chip`: query that chip (ncu --chip, e.g. ga102, tu102) instead of the local device."""
+    command = [tool("ncu"), "--query-metrics"] + (["--chip", chip] if chip else ["--devices", str(device)])
+    out = subprocess.run(command, capture_output=True, text=True).stdout
+    known = {line.split()[0] for line in out.splitlines() if line.strip() and not line.startswith(("-", "Device", "Metric"))}
+    if not known:
+        raise SystemExit("ncu --query-metrics listed no metrics" + (f" for chip {chip}" if chip else f" on device {device}")
+                         + ": pass --chip (ncu --list-chips shows the names)")
     result = []
     for name in sorted(set(names)):
         base = name.rsplit(".", 1)[0] if name.endswith((".sum", ".avg", ".max", ".min")) else name
@@ -701,6 +785,17 @@ def first_api_call(path):
     return min(starts) if starts else None
 
 
+def busy_intervals(trace):
+    """The merged intervals (start, end) with at least one GPU operation running (trace sorted by start)."""
+    intervals = []
+    for start, duration, *_ in trace:
+        if intervals and start <= intervals[-1][1]:
+            intervals[-1][1] = max(intervals[-1][1], start + duration)
+        else:
+            intervals.append([start, start + duration])
+    return [tuple(i) for i in intervals]
+
+
 def busy_union(trace):
     """Time with at least one GPU operation running, s, and the idle gaps between operations."""
     busy = 0.0
@@ -730,15 +825,29 @@ def opcode_family(opcode):
     return ".".join(parts[:2]) if parts[0] == "MUFU" else parts[0]
 
 
-def opcode_correction_j(opcodes, table):
+# Pipes whose event counts active lanes / 32, not warp instructions (energy_events.py: "alu/fma counted in active lanes").
+LANE_PIPES = {"inst alu", "inst fma (fp32, imad)", "inst fp16"}
+
+
+def opcode_correction_j(opcodes, table, threads=None):
     """Energy the opcode table adds to a launch's pipe-priced energy: for every opcode it has (except the calibration
-    opcodes), its warp instructions times its energy minus its pipe's price. `opcodes`: warp instructions per opcode
-    with modifiers (Nsight Compute's sass__inst_executed_per_opcode_with_modifier_all)."""
+    opcodes), its instructions times its energy minus its pipe's price. `opcodes`: warp instructions per opcode with
+    modifiers (Nsight Compute's sass__inst_executed_per_opcode_with_modifier_all). For opcodes of a lane-priced pipe
+    (LANE_PIPES), the instructions are the active lanes / 32 from `threads` (thread instructions per opcode,
+    sass__thread_inst_executed_true_per_opcode) where given, as the pipe's own event counts them."""
     by_family = {opcode_family(op): entry for op, entry in table.items() if opcode_family(op) not in CALIBRATION_OPCODES}
-    total = 0.0
+    lanes = {}
+    for opcode, count in (threads or {}).items():
+        lanes[opcode_family(opcode)] = lanes.get(opcode_family(opcode), 0.0) + count
+    warps = {}
     for opcode, count in opcodes.items():
-        entry = by_family.get(opcode_family(opcode))
+        warps[opcode_family(opcode)] = warps.get(opcode_family(opcode), 0.0) + count
+    total = 0.0
+    for family, count in warps.items():
+        entry = by_family.get(family)
         if entry:
+            if entry.get("pipe") in LANE_PIPES and family in lanes:
+                count = lanes[family] / 32.0
             total += count * (entry["pj"] - entry["pipe_pj"]) * 1e-12
     return total
 
@@ -779,19 +888,24 @@ def instruction_coverage(opcodes, table=None):
                          for kind, entries in largest.items()}}
 
 
-def nvml_view(segments, wall_s, deep_w, end_s, step_s=1e-3, phases=10):
+def nvml_view(segments, wall_s, deep_w, end_s, step_s=1e-3, phases=10, nvml=None):
     """The process energy of a predicted power timeline as the measurement takes it from NVML's reading
-    (application_energy): segments (start s, duration s, power W) from the process start, deep_w where none is; the
-    reading is the mean over NVML_WINDOW_S, updated every NVML_UPDATE_S and held, at `phases` evenly spread update
-    phases; integrated from 0 to wall_s + AVERAGING_DELAY_S, minus the idle level over the delay. J (mean over phases)."""
+    (application_energy): segments (start s, duration s, power W[, additive]) from the process start, deep_w where none
+    is; a segment's power replaces deep_w, an additive one's adds to what else runs (the dynamic power of an operation
+    over the awake baseline of its busy interval). The reading is the mean over the window, updated every update period
+    and held (nvml_settings(): the app model's filter, default the RTX 3090's), at `phases` evenly spread update phases;
+    integrated from 0 to wall_s + the mean delay, minus the idle level over the delay. J (mean over phases)."""
     import numpy
-    start = -2.0 * NVML_WINDOW_S
+    settings = nvml or DEFAULT_NVML
+    window_s, update_s, delay_s = settings["window_s"], settings["update_s"], settings["averaging_delay_s"]
+    start = -2.0 * max(window_s, update_s, step_s)
     times = numpy.arange(start, end_s, step_s)
     # The energy above deep_w up to every grid edge, exactly (segments shorter than a step keep their energy): the sum over
     # segments of (P - deep_w) x (overlap of [begin, begin + duration] with [start, edge]), from ramps at the segments'
     # ends: sum of w x max(edge - x, 0) over points x with weights w = +(P - deep_w) at begin, -(P - deep_w) at the end.
-    positions = numpy.array([b for b, _, _ in segments] + [b + d for b, d, _ in segments], dtype=float)
-    weights = numpy.array([w - deep_w for _, _, w in segments] + [deep_w - w for _, _, w in segments], dtype=float)
+    level = [(s[2] if len(s) > 3 and s[3] else s[2] - deep_w) for s in segments]  # power above deep_w
+    positions = numpy.array([s[0] for s in segments] + [s[0] + s[1] for s in segments], dtype=float)
+    weights = numpy.array(level + [-x for x in level], dtype=float)
     order = numpy.argsort(positions)
     positions, weights = positions[order], weights[order]
     cumulative_w = numpy.concatenate([[0.0], numpy.cumsum(weights)])
@@ -800,18 +914,18 @@ def nvml_view(segments, wall_s, deep_w, end_s, step_s=1e-3, phases=10):
     index = numpy.searchsorted(positions, edges, side="right")
     above = edges * cumulative_w[index] - cumulative_wx[index]
     energy = (edges - start) * deep_w + above
-    width = int(round(NVML_WINDOW_S / step_s))
-    mean = (energy[width:] - energy[:-width]) / NVML_WINDOW_S  # mean over the window ending at times[width - 1:]
+    width = max(int(round(window_s / step_s)), 1)
+    mean = (energy[width:] - energy[:-width]) / (width * step_s)  # mean over the window ending at times[width - 1:]
     mean = numpy.concatenate([numpy.full(width - 1, float(deep_w)), mean[:times.size - width + 1]])
-    hold = int(round(NVML_UPDATE_S / step_s))
+    hold = max(int(round(update_s / step_s)), 1)
     first = int(round(-start / step_s))
-    last = int(round((wall_s + AVERAGING_DELAY_S - start) / step_s))
+    last = int(round((wall_s + delay_s - start) / step_s))
     results = []
     for k in range(phases):
         offset = k * hold // phases
         index = numpy.arange(times.size)
         shown = mean[numpy.maximum((index - offset) // hold * hold + offset, 0)]
-        results.append(shown[first:last].sum() * step_s - deep_w * AVERAGING_DELAY_S)
+        results.append(shown[first:last].sum() * step_s - deep_w * delay_s)
     return float(numpy.mean(results))
 
 
@@ -826,9 +940,16 @@ def score_app(name, run, model, app_model, opcode_table=None, model_baseline=Fal
     energy = statistics.fmean(r["process_j"] for r in measured)
     after_measured = statistics.fmean(r["after_exit_j"] for r in measured)
     temperature = statistics.fmean(r["temperature_c"] for r in measured)
+    # The SM clock the runs ran at (measure.json from 2026-11-27 on): a model with added clocks prices the kernels there,
+    # and a run at another clock than the model's gets the model's warning.
+    clocks = [r["mean_clock_mhz"] for r in measured if not math.isnan(r.get("mean_clock_mhz", math.nan))]
+    clock = statistics.fmean(clocks) if clocks else None
     deep_measured = statistics.fmean(r["pre_idle_w"] for r in measured)
     slope = float(model.baseline["slope_w_per_c"])
     awake_idle_w, sleep_w, deep_w = idle_power(app_model, temperature, slope)
+    # The awake baseline while the GPU works: the application probes' sleep kernels, measured in the state the
+    # applications run in (cooler and with slower fans than the calibration run after its warm-up), unless model_baseline.
+    busy_w = model.baseline_w(temperature, clock) if model_baseline else sleep_w
     # The application's first CUDA call (apps/device_select.cpp selects the device at the start of main) creates its
     # context and wakes the GPU.
     context_s = first_api_call(os.path.join(folder, "trace_cuda_api_trace.csv"))
@@ -837,20 +958,20 @@ def score_app(name, run, model, app_model, opcode_table=None, model_baseline=Fal
     antepara = antepara_energies(model, deep_w)
     antepara_j = deep_w * wall
     opcode_j = 0.0
-    parts = {"kernel baseline": 0.0, "kernel dynamic": 0.0, "copies": 0.0, "memset": 0.0}
+    # The awake baseline is charged once over the time some GPU operation runs (the union: overlapping kernels and copies
+    # on different streams share it), and every operation adds its own energy above it.
+    parts = {"busy baseline": 0.0, "kernel dynamic": 0.0, "copies above baseline": 0.0}
     per_kernel = {}
     opcodes = {}
     executed = {}  # warp instructions per opcode (with modifiers) over all launches, sampled ones scaled
-    op_j = []  # energy of every operation of the trace, for the timeline (nvml_view)
+    op_j = []  # energy of every operation above the busy baseline, for the timeline (nvml_view)
     for op, entry in zip(trace, counters):
         start, duration, op_name, kind, size = op[:5]
         before = sum(parts.values())
         if kind == "kernel":
-            prediction = model.predict(entry[0], max(duration, 1e-9), temperature_c=temperature, strict=False)
-            # The awake baseline as the application probes measured it in the state the applications run in (cooler and
-            # with slower fans than the calibration run after its warm-up), unless model_baseline.
-            baseline_j = prediction.baseline_j if model_baseline else sleep_w * duration
-            parts["kernel baseline"] += baseline_j
+            prediction = model.predict(entry[0], max(duration, 1e-9), temperature_c=temperature, sm_clock_mhz=clock,
+                                       strict=False)
+            baseline_j = busy_w * duration
             parts["kernel dynamic"] += prediction.dynamic_j
             antepara_j += antepara_kernel_j(entry[0], antepara)
             # A sampled launch takes the opcodes of the profiled launch it was matched with, scaled by its interpolated
@@ -861,24 +982,29 @@ def score_app(name, run, model, app_model, opcode_table=None, model_baseline=Fal
             for opcode, count in profiled["opcode_modifiers"].items():
                 executed[opcode] = executed.get(opcode, 0.0) + scale * count
             if opcode_table:
-                opcode_j += scale * opcode_correction_j(profiled["opcode_modifiers"], opcode_table)
+                opcode_j += scale * opcode_correction_j(profiled["opcode_modifiers"], opcode_table,
+                                                        profiled.get("opcode_threads"))
             k = per_kernel.setdefault(short_name(op_name), {"launches": 0, "time_s": 0.0, "energy_j": 0.0,
                                                             "dynamic_j": 0.0})
             k["launches"] += 1
             k["time_s"] += duration
-            k["energy_j"] += baseline_j + prediction.dynamic_j
+            k["energy_j"] += baseline_j + prediction.dynamic_j  # the kernel's own time at the busy baseline
             k["dynamic_j"] += prediction.dynamic_j
         elif kind == "memset" or kind == "other":
-            parts["memset"] += model.baseline_w(temperature) * duration
+            pass  # nothing above the busy baseline
         else:
             copy = app_model["copies"].get(kind)
-            parts["copies"] += (copy["power_w"] if copy else model.baseline_w(temperature)) * duration
+            if copy:
+                # The copy probe's power moved to the application's temperature by the baseline's slope.
+                power = copy["power_w"] + slope * (temperature - copy.get("temperature_c", temperature))
+                parts["copies above baseline"] += (power - busy_w) * duration
         op_j.append(sum(parts.values()) - before)
     for launch in launches:
         for opcode, count in launch["opcodes"].items():
             opcodes[opcode] = opcodes.get(opcode, 0.0) + count
 
     busy, gaps = busy_union(trace)
+    parts["busy baseline"] = busy_w * busy
     first = trace[0][0]
     last = max(op[0] + op[1] for op in trace)
     # Times from the measured runs where they differ from the traced run: the host time after the last GPU operation is
@@ -916,23 +1042,30 @@ def score_app(name, run, model, app_model, opcode_table=None, model_baseline=Fal
         gap = (first - context_s) * shrink
         segments.append((cursor, gap, gap_energy(gap, app_model, temperature, slope) / gap if gap > 0 else 0.0))
         cursor += gap
-    origin, end = cursor - first, None
+    # Every busy interval at the busy baseline, and every operation's energy above it on top (additive segments).
+    origin, end, opened = cursor - first, None, None
     for op, energy_j in zip(trace, op_j):
         start, duration = op[0], op[1]
         if end is not None and start > end:
+            segments.append((opened + origin, end - opened, busy_w))
             gap = (start - end) * shrink
             if gap > 0:
                 segments.append((end + origin, gap, gap_energy(gap, app_model, temperature, slope) / gap))
             origin -= (start - end) - gap
-        segments.append((start + origin, duration, energy_j / duration if duration > 0 else 0.0))
+            opened = None
+        if opened is None:
+            opened = start
+        segments.append((start + origin, duration, energy_j / duration if duration > 0 else 0.0, True))
         end = start + duration if end is None else max(end, start + duration)
+    segments.append((opened + origin, end - opened, busy_w))
     tail_start = end + origin
     if host_tail > 0:
         segments.append((tail_start, host_tail,
                          gap_energy(host_tail, app_model, temperature, slope, awake_s=awake_end) / host_tail))
     if awake_end > host_tail:
         segments.append((wall, awake_end - host_tail, awake_idle_w))
-    nvml_process = nvml_view(segments, wall, deep_w, wall + max(awake_end - host_tail, 0.0) + 4.0)
+    nvml_process = nvml_view(segments, wall, deep_w, wall + max(awake_end - host_tail, 0.0) + 4.0,
+                             nvml=nvml_settings(app_model))
     above_measured = energy - deep_measured * wall
     above_predicted = predicted - deep_w * wall
     return {"app": name, "wall_s": wall, "busy_s": busy, "kernel_s": sum(k["time_s"] for k in per_kernel.values()),
@@ -990,17 +1123,26 @@ def antepara_kernel_j(counters, energies):
 
 def score(args):
     model = energy_predictor.Model.load(args.model)
-    with open(args.app_model) as file:
-        app_model = json.load(file)
+    app_model = load_part(args.app_model or args.model, "application", FORMAT)
+    if app_model is None:
+        raise SystemExit(f"{args.model} has no application model: pass --app-model (app_energy.py probes) or build the "
+                         "model with build_model.py --application")
     with open(os.path.join(args.run, "measure.json")) as file:
         measured = json.load(file)["apps"]
-    apps = {app["name"]: app for app in json.load(open(args.apps))["apps"]} if args.apps else {}
     opcode_table = None
-    if args.opcodes:
-        with open(args.opcodes) as file:
-            opcode_table = json.load(file)["opcodes"]
+    if not args.no_opcodes:
+        table = load_part(args.opcodes or args.model, "opcode_table", OPCODES_FORMAT)
+        if table is None and args.opcodes:
+            raise SystemExit(f"{args.opcodes}: no opcode table")
+        opcode_table = table["opcodes"] if table else None
     results = []
+    listed = None
+    if args.apps:
+        with open(args.apps) as file:
+            listed = {app["name"] for app in json.load(file)["apps"]}
     for name in measured:
+        if listed is not None and name not in listed:
+            continue
         if not os.path.exists(os.path.join(args.run, name, "windows.json")):
             print(f"{name}: not profiled, skipped")
             continue
@@ -1075,9 +1217,11 @@ def main():
             p.add_argument("--only", type=lambda s: s.split(","), help="comma-separated application names")
         if name == "measure":
             p.add_argument("--repeats", type=int, default=3)
+            p.add_argument("--app-model", help="app model of `probes` (its NVML filter; default the RTX 3090's)")
         if name == "profile":
             p.add_argument("--model", required=True, help="model file (its counters are collected)")
             p.add_argument("--skip-trace", action="store_true", help="keep an earlier Nsight Systems trace")
+            p.add_argument("--chip", help="the chip whose metrics ncu lists (ncu --list-chips; default: the GPU of --device)")
             # ncu flushes the caches before every profiled kernel by default (all): later launches of an iterative
             # application then read from DRAM what the real run finds in L2. KTT's counter passes, on which the model is
             # calibrated, do not flush.
@@ -1085,10 +1229,12 @@ def main():
                            help="ncu's cache control (default none: caches as the previous launch left them)")
     p = sub.add_parser("score")
     p.add_argument("--model", required=True)
-    p.add_argument("--app-model", required=True)
+    p.add_argument("--app-model", help="app model of `probes`, or a model file that carries one (default: --model's)")
     p.add_argument("--run", required=True)
-    p.add_argument("--apps", help="application list (for the sampling of each application)")
-    p.add_argument("--opcodes", help="opcode table of tools/opcode_energy.py: also score with opcodes priced apart")
+    p.add_argument("--apps", help="application list: score only its applications (default: every measured one)")
+    p.add_argument("--opcodes", help="opcode table of tools/opcode_energy.py: also score with opcodes priced apart "
+                   "(default: --model's, if it carries one)")
+    p.add_argument("--no-opcodes", action="store_true", help="do not score with an opcode table")
     p.add_argument("--model-baseline", action="store_true",
                    help="price the kernels' awake baseline with the model file's (default: the application probes' "
                         "sleep kernels, measured in the state the applications run in)")

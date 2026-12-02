@@ -11,7 +11,9 @@ lines in front of kernels/Common.cuh and the probe's file, as KTT does, then ass
    that differences between footprints come from the memory hierarchy;
 3. the optional tensor probes compile to their tensor instruction (IMMA, DMMA, HMMA.SP, QMMA), on the architectures the
    planner runs them on; the opcode probes have 64 of their opcode per loop iteration, and the operand reuse probes
-   their number of .reuse operands per FFMA (printed with the same-bank register pairs);
+   their number of .reuse operands per FFMA (printed with the same-bank register pairs); the NOPs per loop iteration of
+   every compute probe are printed where there are any (ptxas pads slow units with them on sm_100 and newer; --nops FILE
+   writes them all);
 4. with --against OLD: every variant has the same SASS as the same kernel in OLD, for checking that a change of the
    sources leaves the measured code unchanged. OLD is an older kernels/ directory (a copy taken before the change), or
    one .cu with all kernels (the layout before the probes were split into files). Kernels OLD does not have, variants
@@ -25,6 +27,7 @@ Needs libnvrtc, ptxas and cuobjdump of a CUDA toolkit (CUDA_PATH, default /usr/l
 
 import argparse
 import ctypes
+import json
 import itertools
 import os
 import re
@@ -92,6 +95,14 @@ def variants():
     for op in [6, 7]:
         result.append(("Global.cu", "probeGlobal", {"LOAD_OP": op, "WIDTH": 4}, "FOOTPRINT"))
     # The optional "mix" and "saturate" groups: work added to every load.
+    # The optional groups "bypass" (ld.global.cg) and "l1broadcast" (lanes sharing an element), 2026-11-27.
+    for width in [4, 16]:
+        result.append(("Global.cu", "probeGlobal", {"LOAD_OP": 1, "WIDTH": width}, "FOOTPRINT"))
+        for group in [2, 16, 32]:
+            result.append(("Global.cu", "probeGlobal", {"LOAD_OP": 0, "WIDTH": width, "GLOBAL_GROUP": group}, "FOOTPRINT"))
+        # The optional group "l1stride" (lanes 32, 128 or 128 + WIDTH bytes apart), 2026-11-28.
+        for stride in [32, 128, 128 + width]:
+            result.append(("Global.cu", "probeGlobal", {"LOAD_OP": 0, "WIDTH": width, "LANE_STRIDE": stride}, "FOOTPRINT"))
     for width in [4, 16]:
         for extra in ({"MIX_FFMA": 4}, {"MIX_FFMA": 16}, {"MIX_L1": 2}, {"MIX_L1": 8}, {"MIX_SHARED": 2}, {"MIX_SHARED": 8}):
             result.append(("Global.cu", "probeGlobal", dict({"LOAD_OP": 0, "WIDTH": width}, **extra), "FOOTPRINT"))
@@ -198,13 +209,19 @@ def opcode_of(line):
     return parts[1] if parts and parts[0].startswith("@") else (parts[0] if parts else "")
 
 
+# A branch and its target: "BRA 0x180", "@!P0 BRA 0x2230", and the uniform-predicate form of sm_100 and newer,
+# "BRA.U !UP0, 0x22d0" (the predicate is an operand there; without it, the loop finder missed those loops and reported 0
+# DADD per iteration on sm_100/103 and 0 FFMA for the reuse probes on sm_120/121, NEWER_ARCHITECTURES_UPDATE §5.2).
+BRANCH = re.compile(r"\bBRA(?:\.U)?\s+(?:!?U?P[0-9T]+,\s*)?(?:`?\(?\.?L?_?x?_?)?0x([0-9a-f]+)")
+
+
 def loop_lines(addressed):
     """The SASS lines of one iteration of a probe's main loop: the instructions between the target and the source of the
     widest backward branch, without those of backward branches nested in it (the idle loop of the duty window, which
     does not run at duty 100)."""
     branches = []
     for address, line in addressed:
-        match = re.search(r"\bBRA\s+(?:`?\(?\.?L?_?x?_?)?0x([0-9a-f]+)", line)
+        match = BRANCH.search(line)
         if match and int(match.group(1), 16) <= address:
             branches.append((int(match.group(1), 16), address))
     if not branches:
@@ -213,6 +230,32 @@ def loop_lines(addressed):
     nested = [(a, b) for a, b in branches if start < a and b < end]
     return [line for address, line in addressed
             if start <= address <= end and not any(a <= address <= b for a, b in nested)]
+
+
+def nop_padding(addressed):
+    """(NOPs, instructions, the most frequent other opcode and its count) in one iteration of the main loop. ptxas pads
+    the instructions of slow units with NOPs on sm_100 and newer (FP64 on sm_103, sm_110 and sm_12x, about 3.9 per
+    instruction; DMMA about 37; IMMA on sm_103; HMMA and IMMA on sm_12x): no counter sees them, so they count as "inst
+    other" (NEWER_ARCHITECTURES_UPDATE §5.3). The padding stays when independent work is at hand: with four independent
+    FFMAs next to every DFMA, ptxas 12.9 still emits 3.9 NOPs per DFMA on sm_103 and sm_120 (2026-11-30), so the NOPs
+    travel with the FP64 instructions in probes and kernels alike and cannot be measured apart."""
+    loop = main_loop(addressed)
+    others = {op: n for op, n in loop.items() if op != "NOP"}
+    top = max(others, key=others.get) if others else ""
+    return loop.get("NOP", 0), sum(loop.values()), top, others.get(top, 0)
+
+
+# The loop's own IADD3 and LOP3 (the timer: now - start, and the duty window's mask), and what ptxas makes of them on
+# sm_120/121: a 64-bit IADD.64 and a uniform ULOP3.LUT.
+OWN_MOVED = {"IADD3": "IADD.64", "LOP3.LUT": "ULOP3.LUT"}
+
+
+def opcode_count_wanted(opcode, target, loop):
+    """The count of `target` an opcode probe's loop must have: 64, or for IADD3 and LOP3 (two steps folded into one
+    three-input instruction) 32 plus the loop's own one, which ptxas turns into IADD.64 / ULOP3.LUT on sm_120/121."""
+    if opcode not in (7, 8):
+        return 64
+    return 32 if OWN_MOVED.get(target, "") in loop else 33
 
 
 def main_loop(addressed):
@@ -255,6 +298,7 @@ def main():
     parser.add_argument("--arch", default="70,80,86,90", help="architectures, e.g. 86 or 70,80,86,90")
     parser.add_argument("--against", help="older kernels/ directory, or one .cu with all kernels; SASS must be identical")
     parser.add_argument("--sms", type=int, default=82, help="SMs of the GPU, for GRID_STRIPES (default 82, an RTX 3090)")
+    parser.add_argument("--nops", help="write the NOPs per loop iteration of every compute probe to this JSON file")
     arguments = parser.parse_args()
     blocks = arguments.sms * COMMON["BLOCKS_PER_SM"]
     COMMON["GRID_STRIPES"] = 1 << max(blocks - 1, 0).bit_length()
@@ -276,6 +320,7 @@ def main():
     problems = 0
     occupancy = 0
     reuse_report = []
+    nop_report, nop_table = [], {}
 
     with tempfile.TemporaryDirectory() as work:
         for arch in (a.strip().lower().replace("sm_", "") for a in arguments.arch.split(",")):  # 86 or sm_86
@@ -288,19 +333,34 @@ def main():
                 for value in values:
                     full = {**parameters, **({name: value} if footprint else {})}
                     label = f"sm_{arch} {function} " + " ".join(f"{k}={v}" for k, v in full.items())
+                    # The opcode probes are compiled once, with addresses (the main loop needs them).
+                    opcode_probe = function == "probeCompute" and parameters.get("COMPUTE_OP") == 17 \
+                        and not (parameters.get("COMPUTE_OPCODE") == 7 and parameters.get("COMPUTE_CONSTANT"))
                     try:
-                        lines, registers = sass(nvrtc, cuda, probe_source(file, full), arch, function, work)
+                        if function == "probeCompute":
+                            addressed, registers = sass(nvrtc, cuda, probe_source(file, full), arch, function, work,
+                                                        addresses=True)
+                            lines = [line for _, line in addressed]
+                        else:
+                            lines, registers = sass(nvrtc, cuda, probe_source(file, full), arch, function, work)
                     except (RuntimeError, subprocess.CalledProcessError) as error:
                         print(f"  {label}: does not compile: {str(error).strip()[:300]}")
                         problems += 1
                         continue
                     compiled.append(lines)
-                    if function == "probeCompute" and parameters.get("COMPUTE_OP") == 17 \
-                            and not (parameters["COMPUTE_OPCODE"] == 7 and parameters["COMPUTE_CONSTANT"]):
-                        addressed, _ = sass(nvrtc, cuda, probe_source(file, full), arch, function, work, addresses=True)
+                    if function == "probeCompute":
+                        nops, total, top, top_count = nop_padding(addressed)
+                        variant = " ".join(f"{k}={v}" for k, v in full.items())
+                        nop_table.setdefault(f"sm_{arch}", {})[variant] = {"nops": nops, "instructions": total,
+                                                                            "top_opcode": top, "top_count": top_count}
+                        if nops:
+                            nop_report.append(f"sm_{arch} {variant}: {nops} NOPs of {total} instructions per loop "
+                                              f"iteration ({nops / max(top_count, 1):.2f} per {top})")
+                    if opcode_probe:
                         target = OPCODE_TARGETS.get(parameters["COMPUTE_OPCODE"], "FFMA")
-                        found = main_loop(addressed).get(target, 0)
-                        wanted = 33 if parameters["COMPUTE_OPCODE"] in (7, 8) else 64
+                        loop = main_loop(addressed)
+                        found = loop.get(target, 0)
+                        wanted = opcode_count_wanted(parameters["COMPUTE_OPCODE"], target, loop)
                         if found != wanted:
                             print(f"  {label}: {found} {target} per loop iteration, not {wanted}")
                             problems += 1
@@ -348,6 +408,12 @@ def main():
 
     if reuse_report:
         print("operand reuse probes (FFMA, main loop):\n  " + "\n  ".join(reuse_report))
+    if nop_report:
+        print("NOPs in the main loop (padding of slow units; no counter sees them, they count as inst other):\n  "
+              + "\n  ".join(nop_report))
+    if arguments.nops:
+        with open(arguments.nops, "w") as file:
+            json.dump(nop_table, file, indent=1)
     print((f"{occupancy} variants with fewer than {COMMON['BLOCKS_PER_SM']} blocks per SM (they run; the rows note it)\n"
            if occupancy else "") + ("all checks passed" if problems == 0 else f"{problems} problems"))
     sys.exit(1 if problems else 0)

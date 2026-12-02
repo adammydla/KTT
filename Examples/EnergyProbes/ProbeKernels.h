@@ -57,7 +57,15 @@ Row MakeRow(const ktt::KernelResult& result, const std::string& probe, const std
     const std::string& level, const StatsMap& stats, const Hardware& hardware, const Footprints& footprints);
 
 std::vector<ktt::KernelResult> RunProbe(ktt::Tuner& tuner, const ktt::KernelId kernel, const std::string& label,
-    const std::string& outputPrefix, const ktt::PreciseMeasurementParameters& precise);
+    const std::string& outputPrefix, const std::optional<ktt::PreciseMeasurementParameters>& precise);
+
+// --settle monitor applies (the monitor is open and this is not the counter run).
+bool SettlesByMonitor(const Options& options, const NvmlMonitor* monitor);
+
+// --settle monitor: the tail the reading is judged over and the time before it (NVML's 1 s average and the start of a
+// configuration's thermal transient).
+constexpr double SettleTailS = 4.0;
+constexpr double SettleWarmupS = 3.0;
 
 // The probe kernels of a run: their data, arguments and definitions. Must outlive the measurements (KTT references the
 // payload) and be destroyed before the tuner (the misaligned probes' buffer lives in the tuner's CUDA context).

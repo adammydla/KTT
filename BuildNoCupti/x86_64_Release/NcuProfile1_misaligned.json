@@ -1,0 +1,3653 @@
+{
+  "Metadata": {
+    "ComputeApi": "CUDA",
+    "Device": "NVIDIA GeForce RTX 3090",
+    "GlobalSizeType": "CUDA",
+    "KttVersion": "2.3.1",
+    "Platform": "NVIDIA CUDA",
+    "TimeUnit": "Microseconds",
+    "Timestamp": "2026-11-30 08:06:43 UTC"
+  },
+  "Results": [
+    {
+      "CompilationOverhead": 15745.191,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 46
+          },
+          "CompilationOverhead": 15745.191,
+          "Duration": 2450788.352,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15745.191
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 32,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 37600.801,
+      "ExtraDuration": 207.528,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 109.239,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:5 UTC",
+      "TotalDuration": 2450995.88,
+      "TotalOverhead": 53458.036,
+      "ValidationOverhead": 2.805
+    },
+    {
+      "CompilationOverhead": 15817.198,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 46
+          },
+          "CompilationOverhead": 15817.198,
+          "Duration": 2452203.52,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15817.198
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 96,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 44583.961,
+      "ExtraDuration": 210.144,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 133.235,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:8 UTC",
+      "TotalDuration": 2452413.664,
+      "TotalOverhead": 60537.54,
+      "ValidationOverhead": 3.146
+    },
+    {
+      "CompilationOverhead": 15659.257,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 38
+          },
+          "CompilationOverhead": 15659.257,
+          "Duration": 2443060.224,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15659.257
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 96,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43271.215,
+      "ExtraDuration": 207.093,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 99.56,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:10 UTC",
+      "TotalDuration": 2443267.317,
+      "TotalOverhead": 59033.228,
+      "ValidationOverhead": 3.196
+    },
+    {
+      "CompilationOverhead": 15588.491,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 38
+          },
+          "CompilationOverhead": 15588.491,
+          "Duration": 2434248.704,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15588.491
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 32768,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43484.952,
+      "ExtraDuration": 198.17,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 101.434,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:13 UTC",
+      "TotalDuration": 2434446.874,
+      "TotalOverhead": 59177.662,
+      "ValidationOverhead": 2.785
+    },
+    {
+      "CompilationOverhead": 15695.566,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 46
+          },
+          "CompilationOverhead": 15695.566,
+          "Duration": 2437303.296,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15695.566
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 96,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43611.776,
+      "ExtraDuration": 185.363,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 100.001,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:15 UTC",
+      "TotalDuration": 2437488.659,
+      "TotalOverhead": 59409.767,
+      "ValidationOverhead": 2.424
+    },
+    {
+      "CompilationOverhead": 15776.28,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 38
+          },
+          "CompilationOverhead": 15776.28,
+          "Duration": 2437179.392,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15776.28
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43479.464,
+      "ExtraDuration": 203.283,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 105.632,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:18 UTC",
+      "TotalDuration": 2437382.675,
+      "TotalOverhead": 59364.562,
+      "ValidationOverhead": 3.186
+    },
+    {
+      "CompilationOverhead": 15563.744,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15563.744,
+          "Duration": 2451999.744,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15563.744
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43506.213,
+      "ExtraDuration": 216.513,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 107.706,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:20 UTC",
+      "TotalDuration": 2452216.257,
+      "TotalOverhead": 59180.719,
+      "ValidationOverhead": 3.056
+    },
+    {
+      "CompilationOverhead": 15602.237,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15602.237,
+          "Duration": 2436595.712,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15602.237
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 32768,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 32,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43633.386,
+      "ExtraDuration": 187.47,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 127.484,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:23 UTC",
+      "TotalDuration": 2436783.182,
+      "TotalOverhead": 59365.732,
+      "ValidationOverhead": 2.625
+    },
+    {
+      "CompilationOverhead": 15677.281,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 38
+          },
+          "CompilationOverhead": 15677.281,
+          "Duration": 2438350.848,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15677.281
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43333.875,
+      "ExtraDuration": 189.517,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 133.926,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:25 UTC",
+      "TotalDuration": 2438540.365,
+      "TotalOverhead": 59148.609,
+      "ValidationOverhead": 3.527
+    },
+    {
+      "CompilationOverhead": 15526.193,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 38
+          },
+          "CompilationOverhead": 15526.193,
+          "Duration": 2448445.44,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15526.193
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 32,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 42442.503,
+      "ExtraDuration": 206.002,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 102.075,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:28 UTC",
+      "TotalDuration": 2448651.442,
+      "TotalOverhead": 58073.877,
+      "ValidationOverhead": 3.106
+    },
+    {
+      "CompilationOverhead": 16218.103,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 38
+          },
+          "CompilationOverhead": 16218.103,
+          "Duration": 2439308.288,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 16218.103
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 96,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 44584.8,
+      "ExtraDuration": 221.386,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 104.359,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:30 UTC",
+      "TotalDuration": 2439529.674,
+      "TotalOverhead": 60910.188,
+      "ValidationOverhead": 2.926
+    },
+    {
+      "CompilationOverhead": 15397.337,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 38
+          },
+          "CompilationOverhead": 15397.337,
+          "Duration": 2435282.944,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15397.337
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 32768,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43519.587,
+      "ExtraDuration": 201.558,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 130.92,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:33 UTC",
+      "TotalDuration": 2435484.502,
+      "TotalOverhead": 59051.201,
+      "ValidationOverhead": 3.357
+    },
+    {
+      "CompilationOverhead": 15674.515,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15674.515,
+          "Duration": 2444720.128,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15674.515
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43369.964,
+      "ExtraDuration": 202.757,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 99.319,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:35 UTC",
+      "TotalDuration": 2444922.885,
+      "TotalOverhead": 59146.764,
+      "ValidationOverhead": 2.966
+    },
+    {
+      "CompilationOverhead": 15620.452,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 46
+          },
+          "CompilationOverhead": 15620.452,
+          "Duration": 2451736.576,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15620.452
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43519.006,
+      "ExtraDuration": 183.023,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 93.719,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:38 UTC",
+      "TotalDuration": 2451919.599,
+      "TotalOverhead": 59235.842,
+      "ValidationOverhead": 2.665
+    },
+    {
+      "CompilationOverhead": 15649.698,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 46
+          },
+          "CompilationOverhead": 15649.698,
+          "Duration": 2438412.288,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15649.698
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 32,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43516.753,
+      "ExtraDuration": 182.189,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 92.657,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:40 UTC",
+      "TotalDuration": 2438594.477,
+      "TotalOverhead": 59261.944,
+      "ValidationOverhead": 2.836
+    },
+    {
+      "CompilationOverhead": 15610.784,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15610.784,
+          "Duration": 2438272.0,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15610.784
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 32768,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43613.688,
+      "ExtraDuration": 170.466,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 125.168,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:43 UTC",
+      "TotalDuration": 2438442.466,
+      "TotalOverhead": 59352.355,
+      "ValidationOverhead": 2.715
+    },
+    {
+      "CompilationOverhead": 15466.017,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15466.017,
+          "Duration": 2435943.424,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15466.017
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 32768,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 96,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43343.103,
+      "ExtraDuration": 176.831,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 93.889,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:45 UTC",
+      "TotalDuration": 2436120.255,
+      "TotalOverhead": 58905.664,
+      "ValidationOverhead": 2.655
+    },
+    {
+      "CompilationOverhead": 15651.422,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15651.422,
+          "Duration": 2453782.528,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15651.422
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 32,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43539.144,
+      "ExtraDuration": 190.006,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 134.066,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:48 UTC",
+      "TotalDuration": 2453972.534,
+      "TotalOverhead": 59327.447,
+      "ValidationOverhead": 2.815
+    },
+    {
+      "CompilationOverhead": 16145.595,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 38
+          },
+          "CompilationOverhead": 16145.595,
+          "Duration": 2435787.776,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 16145.595
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 32,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 42609.061,
+      "ExtraDuration": 213.72,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 142.582,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:50 UTC",
+      "TotalDuration": 2436001.496,
+      "TotalOverhead": 58900.004,
+      "ValidationOverhead": 2.766
+    },
+    {
+      "CompilationOverhead": 15373.892,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15373.892,
+          "Duration": 2436225.024,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15373.892
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 44202.723,
+      "ExtraDuration": 294.48,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 133.425,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:53 UTC",
+      "TotalDuration": 2436519.504,
+      "TotalOverhead": 59714.288,
+      "ValidationOverhead": 4.248
+    },
+    {
+      "CompilationOverhead": 15623.167,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 38
+          },
+          "CompilationOverhead": 15623.167,
+          "Duration": 2434892.8,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15623.167
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 32768,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 96,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43379.302,
+      "ExtraDuration": 187.698,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 109.058,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:55 UTC",
+      "TotalDuration": 2435080.498,
+      "TotalOverhead": 59114.282,
+      "ValidationOverhead": 2.755
+    },
+    {
+      "CompilationOverhead": 15532.895,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15532.895,
+          "Duration": 2434872.32,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15532.895
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 32768,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43416.721,
+      "ExtraDuration": 190.945,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 97.977,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:05:58 UTC",
+      "TotalDuration": 2435063.265,
+      "TotalOverhead": 59050.037,
+      "ValidationOverhead": 2.444
+    },
+    {
+      "CompilationOverhead": 15725.553,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 46
+          },
+          "CompilationOverhead": 15725.553,
+          "Duration": 2450892.8,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15725.553
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43410.301,
+      "ExtraDuration": 206.55,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 117.324,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:0 UTC",
+      "TotalDuration": 2451099.35,
+      "TotalOverhead": 59255.773,
+      "ValidationOverhead": 2.595
+    },
+    {
+      "CompilationOverhead": 15575.186,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15575.186,
+          "Duration": 2436355.072,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15575.186
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 32,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43490.454,
+      "ExtraDuration": 190.932,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 114.098,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:3 UTC",
+      "TotalDuration": 2436546.004,
+      "TotalOverhead": 59182.343,
+      "ValidationOverhead": 2.605
+    },
+    {
+      "CompilationOverhead": 15705.384,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 46
+          },
+          "CompilationOverhead": 15705.384,
+          "Duration": 2436826.112,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15705.384
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43435.898,
+      "ExtraDuration": 188.146,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 114.689,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:5 UTC",
+      "TotalDuration": 2437014.258,
+      "TotalOverhead": 59258.756,
+      "ValidationOverhead": 2.785
+    },
+    {
+      "CompilationOverhead": 15567.832,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15567.832,
+          "Duration": 2435533.824,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15567.832
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43514.139,
+      "ExtraDuration": 181.985,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 126.862,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:8 UTC",
+      "TotalDuration": 2435715.809,
+      "TotalOverhead": 59211.428,
+      "ValidationOverhead": 2.595
+    },
+    {
+      "CompilationOverhead": 15637.004,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15637.004,
+          "Duration": 2436108.288,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15637.004
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43495.293,
+      "ExtraDuration": 186.225,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 134.987,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:10 UTC",
+      "TotalDuration": 2436294.513,
+      "TotalOverhead": 59270.44,
+      "ValidationOverhead": 3.156
+    },
+    {
+      "CompilationOverhead": 15679.445,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15679.445,
+          "Duration": 2438194.944,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15679.445
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 32,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43427.382,
+      "ExtraDuration": 184.158,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 128.606,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:13 UTC",
+      "TotalDuration": 2438379.102,
+      "TotalOverhead": 59238.098,
+      "ValidationOverhead": 2.665
+    },
+    {
+      "CompilationOverhead": 15770.638,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 38
+          },
+          "CompilationOverhead": 15770.638,
+          "Duration": 2444237.824,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15770.638
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 42591.768,
+      "ExtraDuration": 208.907,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 119.277,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:15 UTC",
+      "TotalDuration": 2444446.731,
+      "TotalOverhead": 58484.468,
+      "ValidationOverhead": 2.785
+    },
+    {
+      "CompilationOverhead": 15680.377,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 38
+          },
+          "CompilationOverhead": 15680.377,
+          "Duration": 2434836.48,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15680.377
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 32768,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 32,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43991.64,
+      "ExtraDuration": 186.084,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 133.214,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:18 UTC",
+      "TotalDuration": 2435022.564,
+      "TotalOverhead": 59808.167,
+      "ValidationOverhead": 2.936
+    },
+    {
+      "CompilationOverhead": 15794.284,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15794.284,
+          "Duration": 2438575.104,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15794.284
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 96,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 44527.633,
+      "ExtraDuration": 189.583,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 123.887,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:20 UTC",
+      "TotalDuration": 2438764.687,
+      "TotalOverhead": 60448.689,
+      "ValidationOverhead": 2.885
+    },
+    {
+      "CompilationOverhead": 15750.19,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15750.19,
+          "Duration": 2448420.864,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15750.19
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43392.335,
+      "ExtraDuration": 207.418,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 92.627,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:23 UTC",
+      "TotalDuration": 2448628.282,
+      "TotalOverhead": 59237.917,
+      "ValidationOverhead": 2.765
+    },
+    {
+      "CompilationOverhead": 15795.035,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15795.035,
+          "Duration": 2451639.296,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15795.035
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 96,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43610.433,
+      "ExtraDuration": 194.593,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 116.412,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:25 UTC",
+      "TotalDuration": 2451833.889,
+      "TotalOverhead": 59524.536,
+      "ValidationOverhead": 2.656
+    },
+    {
+      "CompilationOverhead": 15671.329,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15671.329,
+          "Duration": 2434853.888,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15671.329
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 96,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43356.808,
+      "ExtraDuration": 207.43,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 88.349,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:28 UTC",
+      "TotalDuration": 2435061.318,
+      "TotalOverhead": 59119.011,
+      "ValidationOverhead": 2.525
+    },
+    {
+      "CompilationOverhead": 15726.504,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 38
+          },
+          "CompilationOverhead": 15726.504,
+          "Duration": 2440402.944,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15726.504
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43615.061,
+      "ExtraDuration": 187.196,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 87.307,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:30 UTC",
+      "TotalDuration": 2440590.14,
+      "TotalOverhead": 59431.517,
+      "ValidationOverhead": 2.645
+    },
+    {
+      "CompilationOverhead": 15657.794,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15657.794,
+          "Duration": 2438460.416,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15657.794
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43516.732,
+      "ExtraDuration": 207.535,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 129.938,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:33 UTC",
+      "TotalDuration": 2438667.951,
+      "TotalOverhead": 59307.159,
+      "ValidationOverhead": 2.695
+    },
+    {
+      "CompilationOverhead": 15588.221,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15588.221,
+          "Duration": 2441755.648,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15588.221
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 96,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43419.116,
+      "ExtraDuration": 185.159,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 98.708,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:35 UTC",
+      "TotalDuration": 2441940.807,
+      "TotalOverhead": 59108.66,
+      "ValidationOverhead": 2.615
+    },
+    {
+      "CompilationOverhead": 15605.584,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15605.584,
+          "Duration": 2441226.24,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15605.584
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 42753.297,
+      "ExtraDuration": 185.607,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 100.501,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:38 UTC",
+      "TotalDuration": 2441411.847,
+      "TotalOverhead": 58461.887,
+      "ValidationOverhead": 2.505
+    },
+    {
+      "CompilationOverhead": 15501.555,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15501.555,
+          "Duration": 2443142.144,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15501.555
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 0,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 32,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 44674.03,
+      "ExtraDuration": 201.601,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 103.447,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:40 UTC",
+      "TotalDuration": 2443343.745,
+      "TotalOverhead": 60281.988,
+      "ValidationOverhead": 2.956
+    },
+    {
+      "CompilationOverhead": 15670.678,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 12,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 46
+          },
+          "CompilationOverhead": 15670.678,
+          "Duration": 2436091.904,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeGlobal",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15670.678
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "LOAD_OP",
+          "Value": 5,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 2097152,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "GRID_STRIPES",
+          "Value": 512,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "OFFSET_BYTES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 43406.552,
+      "ExtraDuration": 188.78,
+      "KernelName": "misaligned",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 11.832,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:06:43 UTC",
+      "TotalDuration": 2436280.684,
+      "TotalOverhead": 59092.388,
+      "ValidationOverhead": 3.326
+    }
+  ]
+}

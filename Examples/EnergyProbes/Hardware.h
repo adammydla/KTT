@@ -18,6 +18,7 @@ struct Hardware
     std::optional<uint64_t> l2Size;
     std::optional<uint64_t> l2SegmentSize;
     std::optional<uint64_t> maxThreadsPerMultiprocessor;
+    std::optional<uint64_t> registersPerMultiprocessor; // from the driver (GpuSession); 65536 on every GPU so far
     std::optional<uint64_t> sharedPerMultiprocessor;
     std::optional<uint64_t> constantL1Size; // MT4G's constant L1 (per SM)
     std::optional<uint64_t> constantL15Size;

@@ -60,5 +60,7 @@ const std::vector<std::string>& ProbeGroupNames();
 size_t Configurations(const ProbeGroup& group);
 
 // Prints the GPU, the footprints, warnings about them and the plan of the run.
+// The GPU's slow units by compute capability (spec-sheet ratios; empty if none known): printed by --dry-run.
+std::string SlowPaths(uint32_t major, uint32_t minor);
 void DescribeSetup(const Hardware& hardware, const Options& options, const Footprints& footprints,
     const std::vector<ProbeGroup>& groups);

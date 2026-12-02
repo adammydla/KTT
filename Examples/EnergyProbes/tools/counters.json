@@ -86,14 +86,21 @@
   {"name": "smsp__inst_executed_pipe_uniform.sum", "use": "check: the uniform datapath (ULDC, LDCU, ...), counted inside inst other", "exists": "all chips from Turing on"},
   {"name": "lts__cycles_elapsed.avg.per_second", "use": "check: the L2 clock (Hz), which may differ from the SM clock and between runs", "exists": "all chips from Turing on"},
   {"name": "gpu__time_duration.sum", "use": "the kernel's GPU time per launch (ns): --validate and --tune take it as the kernel time, since KTT's time per launch includes its NVML hook (about 0.6 ms on an RTX 3090; EnergyTuner.h, CounterKernelS)"},
-  {"name": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_read.sum", "use": "candidate (2026-11-17): L1 data-stage wavefronts of global and local loads"},
+  {"name": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_read.sum", "feeds": "L1 read wavefront"},
   {"name": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_write.sum", "use": "candidate (2026-11-17): L1 data-stage wavefronts of global and local stores"},
+  {"name": "l1tex__data_pipe_lsu_wavefronts_mem_lgds_cmd_read.sum", "alias_of": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_read.sum", "min_cc": 9.0, "exists": "GH100, GB100, GB110, GB202, GB10b, GB20b (ncu 2026.1.1 lists): the L1 read wavefronts of global and local loads plus distributed shared memory (thread-block clusters, which KTT does not launch), found 2026-11-30; untested on a GPU"},
+  {"name": "l1tex__data_pipe_lsu_wavefronts_mem_lgds_cmd_write.sum", "alias_of": "l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_write.sum", "min_cc": 9.0, "exists": "GH100 and newer: as the read alias above"},
   {"name": "l1tex__t_set_accesses_pipe_lsu_mem_global_op_ld.sum", "use": "candidate (2026-11-17): L1 tag-set lookups of global loads"},
   {"name": "l1tex__t_set_accesses_pipe_lsu_mem_global_op_st.sum", "use": "candidate (2026-11-17): L1 tag-set lookups of global stores"},
   {"name": "l1tex__t_sectors_pipe_lsu_mem_global_op_ld_lookup_miss.sum", "use": "candidate (2026-11-17): L1 sectors of global loads that missed"},
   {"name": "l1tex__m_xbar2l1tex_read_sectors.sum", "use": "candidate (2026-11-17): sectors returned from L2 to L1"},
   {"name": "dram__cycles_active.sum", "use": "candidate (2026-11-17): DRAM cycles with activity"},
   {"name": "sm__cycles_active.sum", "use": "candidate (2026-11-17): SM cycles with at least one resident warp, summed over SMs"},
-  {"name": "sm__warps_active.sum", "use": "candidate (2026-11-17): resident warps per cycle, summed over SMs (occupancy)"}
+  {"name": "sm__warps_active.sum", "use": "candidate (2026-11-17): resident warps per cycle, summed over SMs (occupancy)"},
+  {"name": "lts__d_sectors_fill_device.sum", "alias_of": "dram__sectors_read.sum", "min_cc": 12.1, "exists": "all chips from Turing on except gb10b; an alias from cc 12.1 (GB10 gb20b/gb20c, unified LPDDR5X, no dram__ counters): on the RTX 3090 it equals dram__sectors_read on all 71 DRAM probes (median 1.000, Nsight Compute run NcuProfile1, 2026-11-30; check_run.py compares the two where a run has both). Thor (gb10b) has only lts__d_sectors_fill_sysmem, which on a discrete GPU counts host memory, so it is no alias"},
+  {"name": "lts__d_sectors_fill_sysmem.sum", "use": "check (2026-11-30): L2 sectors filled from system memory (host memory over PCIe on a discrete GPU; the DRAM stand-in on Jetson Thor gb10b)", "exists": "all chips from Turing on"},
+  {"name": "lts__t_sectors_aperture_device_op_read_lookup_miss.sum", "use": "check (2026-11-30): L2 read sectors of device memory that missed (a DRAM read stand-in)", "exists": "all chips from Turing on"},
+  {"name": "lts__t_sectors_aperture_device_op_write_lookup_miss.sum", "use": "check (2026-11-30): L2 write sectors of device memory that missed (a DRAM write stand-in on unified-memory chips; no L2 write-back counter exists)", "exists": "all chips from Turing on"},
+  {"name": "lts__t_sectors_aperture_sysmem.sum", "use": "check (2026-11-30): L2 sectors of system-memory accesses (managed memory that lives on the host, zero-copy, C2C on Grace systems); no event prices that traffic, so the predictors warn above 2 % of the L2 sectors", "exists": "all chips from Turing on"}
  ]
 }

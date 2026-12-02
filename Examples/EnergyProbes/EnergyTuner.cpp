@@ -179,6 +179,17 @@ std::vector<TunedConfiguration> EnergyTuner::CollectCounters(const std::vector<s
 
         // The profiled configurations' kernel time and predicted objective, for the best value so far.
         std::vector<std::pair<double, double>> values;
+        // The lowest temperature of the timing pass: the bound from a time alone takes the baseline there (its slope is
+        // not negative), so it stays below the configuration's own energy whatever temperature it is profiled at.
+        double coolest = std::numeric_limits<double>::infinity();
+
+        for (const size_t index : timed)
+        {
+            if (!std::isnan(rows[index].temperatureC))
+            {
+                coolest = std::min(coolest, rows[index].temperatureC);
+            }
+        }
 
         for (const size_t index : timed)
         {
@@ -193,21 +204,27 @@ std::vector<TunedConfiguration> EnergyTuner::CollectCounters(const std::vector<s
                     fastest = std::min(fastest, value.first);
                 }
 
+                // Configurations come in the order of KTT's time, so no configuration still to come is faster than this
+                // one's lower bound lowS: the fastest at the end is at least min(fastest, lowS). Only configurations
+                // within maxSlowdown of that are sure to stay admissible and may set the best value (a later, faster
+                // configuration could otherwise rule out the one that pruned a real contender).
+                const double lowS = pruning.TimeFactor * row.kttKernelS - pruning.LaunchOverheadS;
+                const double guaranteed = lowS > 0.0 ? std::min(fastest, lowS) : 0.0;
                 double best = std::numeric_limits<double>::infinity();
 
                 for (const auto& value : values)
                 {
-                    if (std::isnan(pruning.maxSlowdown) || value.first <= fastest * (1.0 + pruning.maxSlowdown))
+                    if (std::isnan(pruning.maxSlowdown) || value.first <= guaranteed * (1.0 + pruning.maxSlowdown))
                     {
                         best = std::min(best, value.second);
                     }
                 }
 
-                const double lowS = pruning.TimeFactor * row.kttKernelS - pruning.LaunchOverheadS;
-
                 if (lowS > 0.0 && std::isfinite(best))
                 {
-                    EnergyPrediction bound = pruning.model->Predict({}, lowS, row.temperatureC, row.smClockMHz, false, name);
+                    const double temperature = std::isnan(row.temperatureC) ? row.temperatureC
+                        : std::min(row.temperatureC, coolest);
+                    EnergyPrediction bound = pruning.model->Predict({}, lowS, temperature, row.smClockMHz, false, name);
                     bound.kernelS = lowS;
                     const double low = ObjectiveValue(bound, pruning.objective);
 
@@ -307,6 +324,7 @@ void EnergyTuner::MeasurePower(TunedConfiguration& row, const double seconds)
     row.measuredS = CounterKernelS(row.counters) > 0.0 ? CounterKernelS(row.counters) : row.measuredKttS;
     row.measuredPowerW = m_Reading->powerW;
     row.measuredTemperatureC = m_Reading->temperatureC;
+    row.measuredSmClockMHz = m_Reading->smClockMHz;
     row.measuredWallS = m_Launches > 0 ? m_WallS / static_cast<double>(m_Launches) : row.measuredS;
     // The wall time includes the host's side of each launch; it cannot be shorter than the kernel.
     row.measuredWallS = std::max(row.measuredWallS, row.measuredS);
@@ -314,7 +332,9 @@ void EnergyTuner::MeasurePower(TunedConfiguration& row, const double seconds)
 
     if (m_Meter.baselineW)
     {
-        const double baseline = m_Meter.baselineW(row.measuredTemperatureC, row.smClockMHz);
+        // The baseline at the clock of the power measurement (the timing pass's clock if the meter has none).
+        const double baseline = m_Meter.baselineW(row.measuredTemperatureC,
+            !std::isnan(row.measuredSmClockMHz) ? row.measuredSmClockMHz : row.smClockMHz);
         row.measuredJ = baseline * row.measuredS + (row.measuredPowerW - baseline) * row.measuredWallS
             + m_Meter.gapBelowBaselineW * (row.measuredWallS - row.measuredS);
     }

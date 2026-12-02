@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstdint>
 #include <cstring>
 #include <string>
 #include <thread>
@@ -84,6 +85,21 @@ void Wait(const double seconds)
     }
 }
 
+// Pseudorandom 32-bit words (splitmix32): consecutive words of a copy differ in about half their bits, as real data does.
+// A constant byte pattern (0x5a...) has no bit transitions between words on the PCIe and GDDR buses and draws less.
+void FillRandom(void* host, const size_t bytes, uint32_t state)
+{
+    uint32_t* words = static_cast<uint32_t*>(host);
+
+    for (size_t i = 0; i < bytes / sizeof(uint32_t); ++i)
+    {
+        uint32_t z = (state += 0x9e3779b9u);
+        z = (z ^ (z >> 16)) * 0x85ebca6bu;
+        z = (z ^ (z >> 13)) * 0xc2b2ae35u;
+        words[i] = z ^ (z >> 16);
+    }
+}
+
 int Gap(const double kernelUs, const double gapUs, const double seconds)
 {
     int device = 0;
@@ -126,6 +142,8 @@ int Gap(const double kernelUs, const double gapUs, const double seconds)
     const double wallS = Seconds(start, Clock::now());
     std::printf("result probe=gap kernel_us=%g gap_us=%g launches=%ld kernel_s=%.6f wall_s=%.6f\n", kernelUs, gapUs,
         launches, kernelS, wallS);
+    CHECK(cudaEventDestroy(begin));
+    CHECK(cudaEventDestroy(end));
     CHECK(cudaFree(sink));
     return 0;
 }
@@ -152,12 +170,14 @@ int Copy(const std::string& kind, const std::string& memory, const double megaby
         host = std::malloc(bytes);
     }
 
-    std::memset(host, 0x5a, bytes);
     void* device = nullptr;
     void* device2 = nullptr;
     CHECK(cudaMalloc(&device, bytes));
     CHECK(cudaMalloc(&device2, bytes));
-    CHECK(cudaMemset(device, 0xa5, bytes));
+    // The device source gets other random words than the host buffer (d2h, d2d copy from it).
+    FillRandom(host, bytes, 0x2545f491u);
+    CHECK(cudaMemcpy(device, host, bytes, cudaMemcpyHostToDevice));
+    FillRandom(host, bytes, 0x9e3779b9u);
     void* destination = nullptr;
     const void* source = nullptr;
     cudaMemcpyKind direction;
@@ -222,6 +242,8 @@ int Copy(const std::string& kind, const std::string& memory, const double megaby
         std::free(host);
     }
 
+    CHECK(cudaEventDestroy(begin));
+    CHECK(cudaEventDestroy(end));
     CHECK(cudaFree(device));
     CHECK(cudaFree(device2));
     return 0;

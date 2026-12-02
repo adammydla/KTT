@@ -1,0 +1,377 @@
+{
+  "Metadata": {
+    "ComputeApi": "CUDA",
+    "Device": "NVIDIA GeForce RTX 3090",
+    "GlobalSizeType": "CUDA",
+    "KttVersion": "2.3.1",
+    "Platform": "NVIDIA CUDA",
+    "TimeUnit": "Microseconds",
+    "Timestamp": "2026-11-30 08:02:43 UTC"
+  },
+  "Results": [
+    {
+      "CompilationOverhead": 38155.692,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 8,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 38155.692,
+          "Duration": 2448388.096,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeLatency",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 38155.692
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "ACTIVE_WARPS",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "CHAINS",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "ROWS",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 39420.705,
+      "ExtraDuration": 124.077,
+      "KernelName": "rows",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 94.421,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:02:35 UTC",
+      "TotalDuration": 2448512.173,
+      "TotalOverhead": 77673.443,
+      "ValidationOverhead": 2.625
+    },
+    {
+      "CompilationOverhead": 15138.593,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 8,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15138.593,
+          "Duration": 2441592.832,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeLatency",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15138.593
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "ACTIVE_WARPS",
+          "Value": 2,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "CHAINS",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "ROWS",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 44467.999,
+      "ExtraDuration": 112.91,
+      "KernelName": "rows",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 78.81,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:02:38 UTC",
+      "TotalDuration": 2441705.742,
+      "TotalOverhead": 59688.268,
+      "ValidationOverhead": 2.866
+    },
+    {
+      "CompilationOverhead": 14952.548,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 8,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 14952.548,
+          "Duration": 2439646.208,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeLatency",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 14952.548
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "ACTIVE_WARPS",
+          "Value": 8,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "CHAINS",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "ROWS",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 42897.021,
+      "ExtraDuration": 113.038,
+      "KernelName": "rows",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 145.437,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:02:40 UTC",
+      "TotalDuration": 2439759.246,
+      "TotalOverhead": 57997.751,
+      "ValidationOverhead": 2.745
+    },
+    {
+      "CompilationOverhead": 15085.311,
+      "ComputationResults": [
+        {
+          "CompilationData": {
+            "ConstantMemorySize": 0,
+            "LocalMemorySize": 8,
+            "MaxWorkGroupSize": 1024,
+            "PrivateMemorySize": 0,
+            "RegistersCount": 40
+          },
+          "CompilationOverhead": 15085.311,
+          "Duration": 2441453.568,
+          "GlobalSize": {
+            "X": 328,
+            "Y": 1,
+            "Z": 1
+          },
+          "KernelFunction": "probeLatency",
+          "LocalSize": {
+            "X": 256,
+            "Y": 1,
+            "Z": 1
+          },
+          "Overhead": 15085.311
+        }
+      ],
+      "Configuration": [
+        {
+          "Name": "ACTIVE_WARPS",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCKS_PER_SM",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BLOCK_SIZE",
+          "Value": 256,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "BURST_ACCESSES",
+          "Value": 64,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "CHAINS",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "DUTY",
+          "Value": 100,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "FOOTPRINT",
+          "Value": 268435456,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "ROWS",
+          "Value": 1,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "UNROLL",
+          "Value": 16,
+          "ValueType": "UnsignedInt"
+        },
+        {
+          "Name": "WIDTH",
+          "Value": 4,
+          "ValueType": "UnsignedInt"
+        }
+      ],
+      "DataMovementOverhead": 44474.03,
+      "ExtraDuration": 114.721,
+      "KernelName": "rows",
+      "PreciseMeasurementOverhead": 0.0,
+      "ProfilingOverhead": 0.0,
+      "SearcherOverhead": 10.841,
+      "Status": "Ok",
+      "Timestamp": "2026-11-30 08:02:43 UTC",
+      "TotalDuration": 2441568.289,
+      "TotalOverhead": 59573.057,
+      "ValidationOverhead": 2.875
+    }
+  ]
+}

@@ -18,7 +18,7 @@ The parts are the model's events (energy_events.py) grouped; their prices are st
 probes (docs/PROBES.md, "What the prices are"), so a part's energy is the model's attribution, not a measurement of
 that unit. Only the total is measured.
 
-    python3 tools/energy_breakdown.py --model models/rtx3090_1200mhz.model.json --validation GemmMany1 [--csv out.csv]
+    python3 tools/energy_breakdown.py --model models/rtx3090.model.json --validation GemmMany1 [--csv out.csv]
 """
 
 import argparse
@@ -38,13 +38,13 @@ PARTS = collections.OrderedDict([
     ("compute", ("inst alu", "inst fma (fp32, imad)", "inst fp16", "inst fp64", "inst tensor", "inst tensor imma",
                  "inst xu (mufu)")),
     ("issue", ("inst lsu shared", "inst lsu global", "inst lsu other", "inst other", "inst tex", "inst inactive lanes")),
-    ("L1/shared", ("L1 sector", "L1 tex sector", "shared ld wavefront", "shared st wavefront", "shared ld conflict",
-                   "shared st conflict", "shared atom wavefront")),
+    ("L1/shared", ("L1 sector", "L1 read wavefront", "L1 tex sector", "shared ld wavefront", "shared st wavefront",
+                   "shared ld conflict", "shared st conflict", "shared atom wavefront")),
     ("constant", ("const request", "const L1 miss")),
     ("L2", ("L2 read sector", "L2 write sector", "L2 read request", "L2 write request", "L2 atom sector",
             "L2 red sector")),
-    ("DRAM", ("L2 read miss request", "L2 partial write miss request", "DRAM read sector", "DRAM write sector",
-              "DRAM busy ns")),
+    ("DRAM", ("L2 read miss request", "L2 sector miss request", "L2 partial write miss request", "DRAM read sector",
+              "DRAM write sector", "DRAM busy ns")),
 ])
 assert sorted(e for events in PARTS.values() for e in events) == sorted(m.EVENTS), "every event in one part"
 
@@ -66,8 +66,11 @@ def parts_of(prediction, model):
     dynamic energy: at the power limit (the prediction is the limit times the time) and with a kernel scale, every part
     is scaled by the same factor, as Antepara et al. (SC'25) rescale the energies per operation of a capped run."""
     joules = {"baseline": prediction.baseline_j}
+    # The energies per event of the clock the launch was priced at (an added clock scales SM, L2 and DRAM differently).
+    clock = getattr(prediction, "priced_clock_mhz", None)
+    pj = model._at_clock(clock)[1] if clock is not None and not math.isnan(clock) else model.pj
     for part, events in PARTS.items():
-        joules[part] = sum(prediction.events.get(e, 0.0) * model.pj.get(e, 0.0) for e in events) * 1e-12
+        joules[part] = sum(prediction.events.get(e, 0.0) * pj.get(e, 0.0) for e in events) * 1e-12
     total = sum(v for k, v in joules.items() if k != "baseline")
     if total > 0:
         factor = prediction.dynamic_j / total
@@ -86,7 +89,12 @@ def analyse(model, prefixes):
     left_out = 0
     for prefix in prefixes:
         rows = m.load_validation(prefix, table)
-        kept, off = m.at_model_clock(rows, model.device.get("sm_clock_mhz"))
+        # Rows at any clock the model prices (its calibration clock or an added one, tools/add_clock.py).
+        kept, off = [], []
+        for row in rows:
+            clock = m.number(row.get("sm_clock_mhz"))
+            at = math.isnan(clock) or abs(clock / model.clock_mhz(clock) - 1) <= m.CLOCK_TOLERANCE
+            (kept if at else off).append(row)
         left_out += len(off)
         for row in kept:
             p = model.predict(row, m.number(row["kernel_s"]), m.number(row["temperature_c"]),
@@ -97,7 +105,9 @@ def analyse(model, prefixes):
 
 def report(model, kernels, csv_path=None):
     records = []
-    print(f"Model: {model.device.get('name')} at {model.device.get('sm_clock_mhz')} MHz; parts are the model's attribution "
+    print(f"Model: {model.device.get('name')} at {model.device.get('sm_clock_mhz')} MHz"
+          + (f" (added clocks: {', '.join(f'{c:.0f}' for c in sorted(model.clocks))} MHz)" if model.clocks else "")
+          + "; parts are the model's attribution "
           "(statistical proxy prices), only totals are measured\n")
     print("Power and energy per launch (power err: mean |predicted / measured - 1| of the average power, the same for the"
           " total energy; rank r: Spearman correlation of predicted and measured; scatter, bias: of the dynamic energy)")

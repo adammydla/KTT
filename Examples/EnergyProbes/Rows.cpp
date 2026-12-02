@@ -67,7 +67,9 @@ const std::vector<Column>& Columns()
         {"power_settled", [](const Row& row) { return row.powerSettled >= 0 ? std::to_string(row.powerSettled) : ""; },
             [](Row& row, const std::string& cell) { row.powerSettled = cell.empty() ? -1 : std::stoi(cell); }},
         Number("power_spread_pct", &Row::powerSpreadPct),
-        // Read back: only the notes of the measurement (placement, failed runs); the others come from the analysis.
+        // Read back: only the notes of the measurement (placement, failed runs, the registers' occupancy, the clock
+        // policies during the measurement, which check_run.py reads); the others come from the analysis (which writes
+        // "clock limited by ..." itself).
         {"note", [](const Row& row) { return CsvText(row.note); }, [](Row& row, const std::string& cell)
         {
             std::stringstream notes(cell);
@@ -77,7 +79,10 @@ const std::vector<Column>& Columns()
             {
                 note.erase(0, note.find_first_not_of(' '));
 
-                if (note.rfind("placement: ", 0) == 0 || note == "run failed")
+                const bool clock = note.rfind("NVML clock policy ", 0) == 0
+                    || (note.rfind("clock limited ", 0) == 0 && note.rfind("clock limited by", 0) != 0);
+
+                if (note.rfind("placement: ", 0) == 0 || note == "run failed" || note.rfind("registers: ", 0) == 0 || clock)
                 {
                     AppendNote(row.note, note);
                 }
@@ -172,6 +177,12 @@ std::vector<Row> ReadCsv(const std::string& file)
 
     std::string line;
     std::getline(input, line);
+
+    if (!line.empty() && line.back() == '\r') // a CSV with Windows line ends
+    {
+        line.pop_back();
+    }
+
     const std::vector<std::string> header = Split(line);
     std::map<std::string, size_t> position;
 
@@ -185,6 +196,11 @@ std::vector<Row> ReadCsv(const std::string& file)
 
     while (std::getline(input, line))
     {
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+
         if (line.empty())
         {
             continue;

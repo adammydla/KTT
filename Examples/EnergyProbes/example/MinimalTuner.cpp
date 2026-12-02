@@ -5,7 +5,7 @@
 //   g++ -std=c++17 -O2 -I../../Source -I../../Libraries/Json-3.9.1 -I$CUDA_PATH/include \
 //       ../../Examples/EnergyProbes/example/MinimalTuner.cpp ../../Examples/EnergyProbes/EnergyModel.cpp \
 //       ../../Examples/EnergyProbes/EnergyTuner.cpp -L. -lktt -Wl,-rpath,. -o MinimalTuner
-//   ./MinimalTuner ../../Examples/EnergyProbes/models/rtx3090_1200mhz.model.json
+//   ./MinimalTuner ../../Examples/EnergyProbes/models/rtx3090.model.json
 //
 // KTT must be built with --profiling=cupti (the counters) and the GPU should run at the model's clock.
 #include <cstdint>

@@ -21,6 +21,54 @@ prices are statistical proxies fitted to whole-board NVML power. On an RTX 3090 
   four are over-predicted by 12-16 % of their dynamic energy.
 - **Development and calibration kernels** (the nine example kernels the model was designed and calibrated on, 511
   configurations, scored at the model's clock): regret up to 0.5 %, scatter 6.2 %. These are not independent.
+- **One model file per GPU (2026-12-01).** `models/rtx3090.model.json` holds everything for the RTX 3090: the event
+  prices at 1200 MHz, the other clocks (900-1800 MHz), the application model and the opcode table. `models/rtx2080ti.model.json`
+  does the same for the 2080 Ti. The prices come from a **joint fit**: the probes, plus every sound `--validate` run at
+  the calibration clock (23 kernels, 6,029 configurations; probes and kernels weigh the same, each kernel an equal
+  share). Only events that some probe exercises get a price. With all validation data in the fit, no test set is
+  left, so **scores come from leaving each kernel out** and predicting it from a fit without it; the file's
+  uncertainty is computed the same way. Two changes followed the same day:
+  - the four FFMA operand-reuse probes joined the fit (FMA 270 to 286 pJ; nbody's bias -6.5 to -2.9 %);
+  - a new event, "L2 sector miss request", counts read requests that find their line's tag in L2 but not their sector,
+    and so fetch one sector from DRAM each (a thread walking a row of its own; atax1 -14 to -10 %, gesummv -20 to
+    -17 %).
+
+  Scores on the 23 kernels, each left out (`handoff/one_model_2026-12-01`):
+
+  | | total MAPE | per kernel | mean \|bias\| | bias sd | scatter | regret mean / max | pairs > 5 % ordered |
+  |---|---|---|---|---|---|---|---|
+  | probes only (the model of 2026-11-29) | 3.11 % | 3.41 % | 9.0 % | 11.0 % | 5.93 % | 0.74 / 7.0 % | 99.82 % |
+  | joint fit + reuse probes | 2.87 % | 2.96 % | 8.0 % | 10.9 % | 5.52 % | 0.77 / 4.9 % | 99.84 % |
+  | + sector miss event (shipped) | 2.86 % | 2.89 % | 7.5 % | 10.0 % | 5.46 % | 0.75 / 4.9 % | 99.84 % |
+
+  Within a kernel the dynamic energy is off by 5.2 % (sd); different kernels' biases spread with sd 7.5 % (gesummv
+  -17 %, atax1 -10 %, syrk +18 %, bicg +13 %; see Limits). The RTX 2080 Ti (9 kernels, 413 configurations): total
+  MAPE 4.4 to 3.6 %, scatter 8.0 to 7.0 %. Older model files are kept in `tests/data/` for the tests of documented
+  results; the scores below them are of those files.
+- **Model file of 2026-11-29: L1 read wavefronts.** The shipped model is SHA-256 `6ccd32bb...`. It adds the event
+  "L1 read wavefront" (counter `l1tex__data_pipe_lsu_wavefronts_mem_lg_cmd_read.sum`: the L1 data stage's wavefronts
+  of global and local loads), priced at 127 pJ by the optional `l1stride`, `l1broadcast` and `bypass` probes (run
+  `I3_Probes`, added with `build_model.py --add-power`: its probes join those of the P5 runs; its baseline and its repeat
+  of the global group are not used). A bank conflict in a global load costs a wavefront per lane involved, while the
+  lines of a conflict-free load cost little ("L1 sector" fell from 76 to 22 pJ). It was adopted under a rule written
+  before a fresh random sweep (`Sweep2`: the 8 kernels of Sweep1, 250 new random configurations each;
+  handoff/sweep_2026-11-29). Against the model before: total MAPE 3.4 to 3.1 % on Sweep2 (Sweep1 3.6 to 3.3 %, the
+  held-out runs 4.1 to 3.6 %), regret unchanged on Sweep2 (0 in 6 of 8 kernels, at most 4.2 %), power error against
+  NVML 2.5 to 2.3 % at 1200 MHz. syrk's bias rises from 0 to +4 %. Kernels must be profiled with the new counter:
+  older runs without it (such as `Validation`) are refused, or count it as 0 with `strict=False`. The frozen
+  evaluations above refit their models without the event (`energy_model.py --without-events`). The model before is
+  kept in `tests/data/model_68718ea4/`; details: [docs/PROBES.md](docs/PROBES.md), last section.
+- **Model file of 2026-11-28.** The model was then SHA-256 `68718ea4...`, built from runs measured with the code of the
+  review of 2026-11-27 (`P5_Probes`, `P5_Lanes`; new tensor operands, windowed duty of the sub-sector probes, settle
+  monitor). Probe median error 4.3 %; calibration kernels and random sweep: scatter 6.3 %, bias +1.5 %, total MAPE
+  3.1 %, max regret 7.0 % (the previous model: 5.9 %, +0.9 %, 2.8 %, 7.0 %; the difference is run-to-run noise). The
+  scores above and the results in docs/APPLICATIONS.md are of earlier models; that model (`1820609a`) is kept in
+  `tests/data/previous_model/`. Details: [docs/PROBES.md](docs/PROBES.md), last section.
+- **Model file of 2026-11-27.** The model was then SHA-256 `1820609a...`: the same runs as `2d90caf0` below,
+  rebuilt with the busy event over each probe's launch time (prices within 0.03 %). The tuner now also requests
+  `gpu__time_duration.sum` and `smsp__thread_inst_executed.sum`, which `--tune` had not collected (its kernel times
+  included KTT's NVML hook, and inactive lanes counted as 0 there). Data-changing fixes of that review:
+  [docs/PROBES.md](docs/PROBES.md), last section.
 - **Model change of 2026-11-17 (later): inactive lanes.** The shipped model (SHA-256 `2d90caf0...`) adds the event
   "inst inactive lanes" (warp instructions minus thread instructions / 32, from the counter
   `smsp__thread_inst_executed.sum`), priced by the new `lanes` probes: a warp instruction with one active lane costs
@@ -28,8 +76,13 @@ prices are statistical proxies fitted to whole-board NVML power. On an RTX 3090 
   are those of the model before, within 0.3 points: the 19 kernels of `AllMany2` total MAPE 3.0 %, max regret 2.7 %;
   heldout5 max regret 0.9 %. The heldout4 and heldout5 numbers above are therefore of the model before (`09b36a64`);
   any score of the new model on them is a reused evaluation.
-- **RTX 2080 Ti** (Turing): the program ran unchanged; its own model picked the measured best in 7 of 9 kernels, with
-  a wider scatter (10.6 %).
+- **RTX 2080 Ti** (Turing): the program ran unchanged in four rounds on another server. The shipped model is built
+  from the fourth (2026-11-27/28): scatter within a kernel 8.4 %, bias +3.0 %, and the first choice was the measured best
+  in 8 of 9 kernels there. The 3090's model, transferred with one 6-minute `--quick` run (`check_model.py
+  --other-gpu`), ranked that card's configurations as well as its own calibration.
+- **Newer GPUs** (checked offline, 2026-11-30): the counter names exist on Hopper and Blackwell (with aliases), and
+  `tools/ncu_counters.py` gets the counters from Nsight Compute where KTT's CUPTI path stops (Rubin): on the RTX 3090
+  its counts agree with KTT's within 0.5 % and give the same model.
 
 Details, the data ledger and limits are below and in [docs/PROBES.md](docs/PROBES.md).
 
@@ -77,6 +130,14 @@ G="--device 0 --clock-locked --mt4g ../../Examples/EnergyProbes/models/NVIDIA_Ge
 T=../../Examples/EnergyProbes/tools
 python3 $T/check_run.py Probes --counters Profile                         # is the measurement sound?
 python3 $T/build_model.py --power Probes --counters Profile --calibration Validation --output my_gpu.model.json
+# a short run of optional groups adds its probes only: --add-power L1 (its counter run last in --counters)
+# as shipped (one file per GPU): the validation runs also refine the prices (joint fit, uncertainty from each kernel
+# left out), the FFMA reuse probes and the rows probes at one block per SM join the fit, and the opcode table goes
+# into the same file
+./EnergyProbesCuda $G --only rows --blocks-per-sm 1 --output LowRows && ./EnergyProbesCuda $G --only rows --blocks-per-sm 1 --profile --output LowRowsProfile  # row walks at 170-280 GB/s
+python3 $T/build_model.py --power Probes --add-power Reuse,LowRows --counters Profile,ReuseProfile,LowRowsProfile \
+    --calibration Validation --fit-kernels Validation --output my_gpu.model.json
+python3 $T/opcode_energy.py --power Opcodes --counters OpcodesProfile --model my_gpu.model.json --into my_gpu.model.json
 python3 $T/energy_model.py --power Probes --counters Profile --validation Validation   # the fit and its scores
 python3 $T/merge_counters.py Validation_validation.csv ValRecount_recount.csv Validation2_validation.csv  # new counters, same power
 python3 $T/fit_busy.py --power Probes --counters Profile                  # the DRAM busy scale this GPU allows
@@ -84,9 +145,17 @@ python3 $T/opcode_energy.py --power Opcodes --counters OpcodesProfile --model my
 ```
 
 - The **probe run** measures 265 configurations (171 probes): every probe at duty 100 % and 25 % (the share of time it
-  issues accesses), 10 s each once the power reading is stable, with a sleeping kernel as the baseline after every
-  group. The energy per access is the slope of power over access rate across the duties.
+  issues accesses), 10 s each once the power reading is stable (`--settle monitor`, the default since 2026-11-27: the
+  program's own NVML check, at most 30 s; `--settle ktt` is KTT's stricter rule, which timed out on noisy readings), with
+  a sleeping kernel as the baseline after every group. The energy per access is the slope of power over access rate across the duties.
 - The **counter run** collects what each probe executes. Counts are a property of the code, so it uses short windows.
+  Where KTT's CUPTI profiling does not work (Rubin and later; the API is deprecated), Nsight Compute collects the same
+  counters, from a second build without CUPTI profiling and NVML power usage (about 7 minutes on the RTX 3090):
+
+  ```bash
+  cd KTT && premake5 gmake --outdir=BuildNoCupti --no-opencl && cd BuildNoCupti && make config=release_x86_64 EnergyProbesCuda -j8
+  cd x86_64_Release && python3 ../../Examples/EnergyProbes/tools/ncu_counters.py --output NcuProfile -- $G   # then --counters NcuProfile
+  ```
 - The **validation run** measures power, time and counters of random configurations of nine kernels of other KTT
   examples. `build_model.py` takes the model's uncertainty from it.
 
@@ -95,7 +164,7 @@ A model built on one card can be checked on another card of the same type in 4 m
 with a common factor that `--write` applies, or FAIL).
 
 On a GPU of another type, the same 4-minute run gives a stand-in model until the GPU is calibrated (after Wattchmen,
-which transfers its energy table from a fraction of its benchmarks): `check_model.py --model rtx3090_1200mhz.model.json
+which transfers its energy table from a fraction of its benchmarks): `check_model.py --model rtx3090.model.json
 --run Quick --other-gpu "NVIDIA GeForce RTX 2080 Ti" --write rtx2080ti_transferred.model.json` scales the energies of
 each part (compute, L1, shared memory, L2, DRAM) by the median ratio of that part's probes, and takes the run's baseline
 and idle powers. On the 2080 Ti's validation run this transferred model had a total error of 4.7 % (its own calibration:
@@ -118,6 +187,11 @@ python3 $T/add_clock.py --model my_gpu.model.json --power Clk1350 --calibration 
 - **What `add_clock.py` stores.** One scale per clock domain is fitted on the probes against their energies at the
   calibration clock. The domains are SM (instructions, L1, shared memory, constant cache), L2 and DRAM. The tool also
   stores the baseline of the new clock's sleeps.
+- **A model re-measured after the clock runs** (`--reference RUN`): pass a probe run at the calibration clock from the
+  same campaign as the clock runs. The scales are then fitted against its energies, not the model file's, so
+  run-to-run differences and changed probe code cancel. On the RTX 3090, the clock sweep's own 1200 MHz run gave
+  SM x0.972 against model 68718ea4 (HMMA -17 % after its operand change, DFMA -11 %), and every added clock's SM scale
+  came out 3-4 % low without the reference.
 - **How a prediction uses it.** `energy_predictor.py`, `--predict` and `--tune` price every launch at the clock it
   ran at: the nearest of the calibration clock and the added ones, if within 5 %.
 - **Clock as a tuning parameter.** Give the predictor runs at several clocks (`--csv A.csv,B.csv` or
@@ -127,15 +201,23 @@ python3 $T/add_clock.py --model my_gpu.model.json --power Clk1350 --calibration 
   - the energy per event does, by voltage: SM work x0.9 at 900 MHz, x1.03 at 1350, x1.16 at 1500 and x1.8 at 1800;
   - the L2 has a clock of its own;
   - DRAM sectors cost the same at every clock.
-- **Scores.** On the 9 calibration kernels, scatter and bias of the dynamic energy per clock:
+- **The scales are the GPU's own.** On the RTX 2080 Ti (2026-11-28) SM work costs x1.15 at 900 MHz and x2.07 at
+  1800, the energy per operation is lowest near 1050-1200 MHz, and the L2 clock follows the SM clock. The (configuration,
+  clock) choice was within 1.5 % of the cheapest in 8 of 9 kernels (Bicg +7.2 %). A per-clock correction of the
+  dynamic bias did not improve that choice on either GPU and is not used.
+- **Scores.** On the 9 calibration kernels, scatter and bias of the dynamic energy per clock, for the multi-clock
+  model built on 6ccd32bb with `--reference Clk1200_Probes` (handoff/clock_sweep_2026-11-19/models, 2026-11-29):
 
   | clock | 900 | 1200 (calibration) | 1350 (held out) | 1500 | 1650 |
   |---|---|---|---|---|---|
-  | scatter | 6.0 % | 6.1 % | 6.2 % | 6.6 % | 6.6 % |
-  | bias | -1.3 % | +0.7 % | +1.5 % | +0.6 % | +2.0 % |
-  | power error against NVML | 2.1 % | 2.2 % | 2.4 % | 3.0 % | 2.8 % |
+  | scatter | 5.8 % | 6.0 % | 6.0 % | 6.3 % | 6.7 % |
+  | bias | -1.5 % | +0.9 % | +2.3 % | +1.2 % | +3.2 % |
+  | power error against NVML | 2.1 % | 2.3 % | 2.4 % | 2.9 % | 2.8 % |
 
-  Given runs at 900-1650 MHz, the model picked the cheapest clock in all 9 kernels (regret at most 2.9 %).
+  Given runs at 900-1650 MHz, the model picked the cheapest clock in all 9 kernels (regret mean 0.47 %, at most
+  2.9 %). The clock scales hardly moved from the model before (68718ea4, kept as rtx3090_multiclock_68718ea4.model.json),
+  whose power errors were 0.1-0.3 points higher at every clock, 1200 MHz included: the difference comes from the
+  1200 MHz model.
 - **Interpolating scales between clocks does not work:** the rise is not linear in the clock. Measure each clock.
 - **Above the power limit there is no fixed clock.** On the RTX 3090 at 1800 MHz most kernels ran at the 350 W limit, so
   `add_clock.py` refuses when a domain has too few probes with an energy.
@@ -144,9 +226,9 @@ python3 $T/add_clock.py --model my_gpu.model.json --power Clk1350 --calibration 
 
 ```bash
 # the configuration to use, from a KTT output file (JSON) of any tuning run with CUPTI profiling
-python3 tools/energy_predictor.py --model models/rtx3090_1200mhz.model.json --ktt TuningResults.json --objective energy
+python3 tools/energy_predictor.py --model models/rtx3090.model.json --ktt TuningResults.json --objective energy
 # the same inside a KTT program, demonstrated on the example kernels (time and counters only, no power measurement)
-./EnergyProbesCuda --tune gemm,coulomb,transpose --model-file ../../Examples/EnergyProbes/models/rtx3090_1200mhz.model.json
+./EnergyProbesCuda --tune gemm,coulomb,transpose --model-file ../../Examples/EnergyProbes/models/rtx3090.model.json
 ```
 
 `EnergyTuner.h` holds the passes for any simple KTT kernel: a timing pass (the searcher's configurations, without
@@ -192,16 +274,30 @@ What a tuner should know:
   are closer than 2 sd of their difference are *contenders*: the model's first choice stands, and the contenders are
   what to measure with NVML if the last percent matters (`--tune-measure contenders`). On the calibration run
   83 % of all pairs are told apart at 2 sd and 99.97 % of those are ordered right; the rest still in 82 %.
-  A kernel can have many contenders (Bicg: 39 of 250 random configurations); `--measure-max N` measures the choice
-  and only the N - 1 best predicted contenders. On the random sweep of 2026-11-18 (8 kernels, 250 KTT-random
-  configurations each) the measured best was the model's first choice in 5 kernels, among its 5 best in 7 and among
-  its 10 best in all 8 (handoff/sweep_2026-11-18).
+  A kernel can have many contenders (Bicg: 39 of 250 random configurations); `--measure-max N` (default 10; 0 = all)
+  measures the choice and only the N - 1 best predicted contenders, plus the fastest configuration. On the random
+  sweep of 2026-11-18 (8 kernels, 250 KTT-random configurations each) the measured best was the model's first choice
+  in 5 kernels, among its 5 best in 7 and among its 10 best in all 8 (handoff/sweep_2026-11-18). Offline on the
+  calibration runs and the sweep (2,620 configurations, 26 kernel runs, 0.7 % measurement noise), 10 gave the regret
+  of measuring every contender (mean 0.05 %, max 0.9 %) with 5.4 measurements per kernel on average and 11 at most,
+  instead of 8.7 and up to 42 (handoff/analysis_2026-11-28/OFFLINE_CHECKS.md). Measuring helps only while the
+  measurements repeat better than the model predicts: with 2.4 % noise it made picks that were already right worse.
+- **Short measurements** (default for `--tune-measure` since 2026-12-01). `nvmlDeviceGetPowerUsage` is a 1-s mean
+  that the driver updates every 0.5 s, so a measurement takes 4 s. NVML's sample buffer has a sample every 20 ms
+  (RTX 3090). With it, 1-s measurements of 140 configurations ordered every pair the 4-s ones tell apart by more than
+  2 %, and picked the same best configurations (regret at most 0.43 %). They read 0.7 % lower because the GPU ran 1.6 K
+  cooler ([docs/PROBES.md](docs/PROBES.md), "Short power measurements"). So `--tune-measure` reads the buffer for
+  1000 ms per configuration where the GPU keeps one, and `nvmlDeviceGetPowerUsage` for 4000 ms where it does not.
+  `--validate` keeps the usual reading and 4000 ms. `--power-reading usage|buffer` and `--validate-ms` override both.
 - **Comparing different kernels** (two implementations of one task) is less certain, because the model's bias
   differs from kernel to kernel (sd 5.6 % over the nine kernels in the calibration run; -5 % for Transpose and Nbody
   to +13 % for Bicg). Give each prediction its kernel as the group;
-  pairs from different groups are then compared with the wider sd. Better: `--tune-scale-configs N` measures N
-  configurations per kernel, spread over its predicted energy, and scales the kernel's predictions by the mean of
-  measured / predicted.
+  pairs from different groups are then compared with the wider sd. Better: `--tune-scale-configs N` (default 8
+  when `--tune` has more than one kernel) measures N configurations per kernel, spread over its predicted energy, and
+  scales the kernel's predictions by the mean of measured / predicted. Offline with model 68718ea4, 8 configurations
+  cut the spread of the bias between kernels from 5.7 to 1.5 % on the calibration runs and the sweep, and from 15 to
+  4.9 % on the held-out kernels (total MAPE 4.4 to 1.5 %); 5 configurations gave 2.7 and 7.4 %. The scale hardly
+  changes the choice within a kernel.
 - **Which baseline belongs in the energy** (`--accounting`): `awake` (default; kernels run back to back),
   `above-idle` (the GPU idles with a CUDA context between runs of the work) or `dynamic` (no baseline).
 - **Power limit.** A configuration predicted above the GPU's power limit gets the limit times its time (the GPU lowers
@@ -229,17 +325,17 @@ What a tuner should know:
   - it wakes at a process's first CUDA call;
   - it stays awake at about 103 W for up to 17.6 s without work, or about 3 s after the process exits.
 
-  On eight Rodinia applications, none of them used for the model, the process energy is predicted within -4.5 to
+  On eight Rodinia applications, none of them used for the model, the process energy is predicted within -4.9 to
   +4.6 % (mean 1.9 %), with the prediction passed through NVML's averaging as the measurement is (without that filter
-  +1.1 to +10.8 %, mean 3.6 %). The same energies in Antepara et al.'s form (idle power plus energy per byte and per FLOP) miss
+  +1.0 to +10.8 %, mean 3.5 %). The same energies in Antepara et al.'s form (idle power plus energy per byte and per FLOP) miss
   by 24-61 %, because they lack the awake GPU's static power.
 - **Opcodes within a pipe** ([docs/PROBES.md](docs/PROBES.md), "Opcodes within a pipe"): the optional `opcodes` probes
-  price 19 SASS opcodes against their pipe (`tools/opcode_energy.py`, `models/rtx3090_1200mhz.opcodes.json`).
+  price 19 SASS opcodes against their pipe (`tools/opcode_energy.py`, the section `opcode_table` of `models/rtx3090.model.json`).
   - Within a pipe opcodes differ by up to 2x: DADD and DMUL cost half the DFMA the fp64 price was fitted on, and F2F
     about a tenth.
   - Constant operands cut an FMA's energy to 0.43-0.46.
   - The table needs per-opcode counts, which only Nsight Compute has (not KTT's counter pass). It is an option of
-    `app_energy.py score` (mean error 3.6 to 3.2 %; hotspot 6.3 to 3.0 %), not part of the model.
+    `app_energy.py score` (mean error 3.5 to 3.0 %; hotspot 6.3 to 3.0 %), not part of the model.
 - **Broadcast shared loads** ([docs/PROBES.md](docs/PROBES.md), "Broadcast shared loads"): the optional `broadcast`
   probes let 2, 16 or 32 lanes read one shared word. Pairs cost as much as distinct words; 16 or 32 lanes per word
   cost about 17 % less than the model gives. No counter tells all cases apart, so they stay checks.
@@ -266,10 +362,15 @@ What a tuner should know:
 - **Other clocks** need `tools/add_clock.py` (see "Other clocks" above). Ranking inside a kernel holds even without it;
   absolute energies do not (the 1200 MHz model at 1800 MHz: -30 %). On the RTX 3090 the energy-optimal clock was about
   1350 MHz, not the 1200 MHz of the calibration.
-- **Kernels unlike the calibration kernels.** The bias between kernels comes from nine kernels. On the five frozen
-  PolyBench kernels the ranking inside each kernel held (regret at most 0.9 %), but the biases spread wider (-21 to
-  +32 %, sd 19.6 % against 3.4 %). Measure a few configurations for a kernel's scale before comparing it with other
-  kernels.
+- **Kernels unlike the calibration kernels.** The ranking inside a kernel holds (each of 23 kernels left out of the
+  joint fit: regret at most 4.9 %, 99.8 % of the pairs over 5 % apart ordered right), but the kernels' biases spread
+  with sd 10 %, and even with every kernel in the fit no choice of prices removes it. Open, as of 2026-12-01
+  (handoff/one_model_2026-12-01, "Gap work"):
+  - gesummv and atax1 (one matrix row per thread) are still low, gesummv most when few SMs work;
+  - syrk is about 19 % high: its loads walk rows that stay in L1, which the L1 probes price right;
+  - bicg is about 12 % high, more the faster it streams from DRAM;
+  - the radix kernels are 9-12 % high on random keys.
+  Measure a few configurations for a kernel's scale before comparing it with other kernels.
 - **Data.** The probes run on random 32-bit words. Data with fewer toggling bits costs less to move (a DRAM load of
   zeros draws 22 % less), and an FMA with constant operands costs less than half; no counter sees data. This is a bias per kernel; it hardly changes the ranking of one
   kernel's configurations, which all move the same data.
@@ -281,8 +382,23 @@ What a tuner should know:
   carries; Hopper's WGMMA, Blackwell's `tcgen05` and
   tensor memory, TMA and distributed shared memory have counters but no probe ([docs/PROBES.md](docs/PROBES.md),
   "Newer architectures").
-- **One model per GPU type.** The 3090's energies on the 2080 Ti rank as well but are 19.5 % high. On the 2080 Ti the
-  scatter within a kernel is about 10 % and the kernels' biases spread from -14 to +24 % (3090: -5 to +6 %).
+- **One model per GPU type.** The 3090's energies on the 2080 Ti rank as well but are about 9 % high (`check_model.py
+  --other-gpu` scales them per part from one `--quick` run). On the 2080 Ti the scatter within a kernel is 8.4 % and the
+  kernels' biases spread from -14 to +20 % (3090: -5 to +11 %).
+- **Newer architectures** ([docs/PROBES.md](docs/PROBES.md), last section; handoff/NEWER_ARCHITECTURES*.md):
+  - Rubin (cc 10.7) and later refuse KTT's CUPTI Profiling API: get the counters with `tools/ncu_counters.py`
+    (`--ncu-pass`) from a KTT build without CUPTI profiling and NVML power usage (`premake5 gmake --outdir=BuildNoCupti
+    --no-opencl`; KTT initialises the CUPTI profiler at start otherwise, which ncu does not allow).
+  - B300 (cc 10.3): IMMA is a slow path (about 1/30 of FP8) and FP64 about 1/64; `--dry-run` lists the slow units.
+    Never carry an IMMA or FP64 price over from B200. ptxas pads FP64 instructions with about 3.9 NOPs on sm_103,
+    sm_110 and sm_12x; they count as "inst other" and travel with the FP64 instructions.
+  - Blackwell workload power profiles change the power limit and the memory and L2 clocks: the model file records the
+    profile it was calibrated under, and `--tune` and `check_model.py` warn on another.
+  - Unified-memory chips have no DRAM counters: on GB10 the L2 fills from device memory stand in for DRAM reads (equal on
+    the RTX 3090), DRAM writes have no stand-in; Thor has neither. Managed memory that lives on the host is not priced:
+    the predictors warn when system memory exceeds 2 % of the L2 sectors and 5e7 sectors per second (KTT's counter
+    pass itself shows 0.5-1.2e7 per second in every kernel).
+  - The L1 read wavefront counter is `..._mem_lgds_cmd_read` on Hopper and Blackwell (an alias, untested on a GPU).
 - **Phases.** The DRAM busy event takes a kernel at its average DRAM rate over its whole time; a kernel whose traffic
   comes in phases is priced a few percent high.
 - Only NVIDIA (KTT's power measurement is NVML), Volta or newer for the sleep baseline, bare-metal Linux (NVML power
@@ -309,6 +425,7 @@ What a tuner should know:
 | `tools/energy_predictor.py` | Energy and recommendation from counters and time (also from a KTT output JSON) |
 | `tools/check_run.py`, `tools/check_model.py`, `tools/check_sass.py` | Checks of a probe run, of a model on a GPU, of the probes' machine code |
 | `tools/check_chip_metrics.py` | The counter table against a chip's metric list (`ncu --query-metrics --chip`), before the first run on it |
+| `tools/ncu_counters.py` | The counter run with Nsight Compute instead of KTT's CUPTI profiling (`--ncu-pass`; Rubin and later) |
 | `tools/app_energy.py`, `apps/` | Whole applications: the application probes (`AppProbes.cu`), the Rodinia build (`build_rodinia.sh`, `device_select.cpp`, `make_inputs.py`, `rodinia.json`), measurement, profiling and prediction ([docs/APPLICATIONS.md](docs/APPLICATIONS.md)) |
 | `tools/opcode_energy.py` | Energy per SASS opcode from the optional opcode probes, against the model's pipe prices |
 | `models/` | The RTX 3090 and RTX 2080 Ti models (1200 MHz) and the MT4G files they were calibrated with; for the RTX 3090 also the application model (`.app.json`) and the opcode table (`.opcodes.json`) |

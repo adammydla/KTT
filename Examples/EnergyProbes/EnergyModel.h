@@ -2,7 +2,7 @@
 // part a tuner uses; it needs no power measurement. It depends only on the standard library and nlohmann::json, so it can
 // be copied into any KTT program:
 //
-//     EnergyModel model("rtx3090_1200mhz.model.json");
+//     EnergyModel model("rtx3090.model.json");
 //     tuner.SetProfiling(true);
 //     tuner.SetProfilingCounters(model.Counters());
 //     ...
@@ -38,6 +38,8 @@ struct EnergyPrediction
     bool clamped = false;       // the power limit applied: energyJ is the limit times the time
     std::string group;          // the kernel: Recommend() compares predictions of different groups with a wider sd
     double unscaledDynamicJ = 0.0; // dynamicJ before the kernel's scale and the power limit (KernelScale reads it)
+    double pricedClockMHz = std::numeric_limits<double>::quiet_NaN(); // calibration or added clock it was priced at
+    bool temperatureKnown = false; // PairSd adds the unknown-temperature part of the baseline sd only without it
 };
 
 // Which baseline goes into the energy (energy_predictor.py ACCOUNTINGS).
@@ -71,6 +73,9 @@ public:
 
     const std::string& DeviceName() const { return m_Device; }
     double ClockMHz() const { return m_ClockMHz; } // the calibration clock
+    // The workload power profiles the GPU enforced in the calibration (device "power_profiles"): null where the board did
+    // not report them (all GPUs before Blackwell data-centre boards), else a list of names (ProfileMismatch()).
+    const nlohmann::json& PowerProfiles() const { return m_PowerProfiles; }
 
     // Other SM clocks the file prices (tools/add_clock.py): one scale per clock domain (SM, L2, DRAM) on the calibration's
     // energies and the baseline measured at that clock. Predict() and BaselineW() price a launch at the clock it ran at:
@@ -167,6 +172,7 @@ private:
     double IndependentSd(const EnergyPrediction& prediction, const EnergyPrediction& other) const;
 
     std::string m_Device;
+    nlohmann::json m_PowerProfiles;
     double m_ClockMHz = std::numeric_limits<double>::quiet_NaN();
     std::vector<std::pair<std::string, double>> m_Energies; // pJ per event, in the file's order
     std::vector<std::string> m_Unpriced;                    // events no probe exercised
@@ -198,6 +204,10 @@ private:
 EnergyAccounting AccountingOf(const std::string& name);
 
 double ObjectiveValue(const EnergyPrediction& prediction, EnergyObjective objective);
+
+// The factor an objective puts on the energy (1, the time, its square; 0 for time): the objective's sd is the energy's
+// times it (energy_predictor.py objective_scale).
+double ObjectiveScale(const EnergyPrediction& prediction, EnergyObjective objective);
 
 // The configurations that no other one beats in both time and predicted energy, fastest first (energy_predictor.py
 // pareto_front). Over all predictions given, also those a limit of Recommend() excludes: the front is the trade-off.

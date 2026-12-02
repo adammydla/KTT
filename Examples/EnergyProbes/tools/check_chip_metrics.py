@@ -26,8 +26,17 @@ import counter_table  # noqa: E402
 
 
 # Compute capability of the chips `ncu --list-chips` names (by prefix; the longest prefix wins), for the table's min_cc.
+# Nsight Compute 2026.1.1 (NEWER_ARCHITECTURES_UPDATE_2026-11-27 §3.1): gb10b is Thor (sm_110; sm_101 in CUDA 12.9; its
+# docs say "GB10b (Thor)", and it has the tcgen05/TMEM metrics); gb20b and gb20c are GB10 / DGX Spark (sm_121, no
+# tcgen05); gb110 and gb112 (the "GB11x" family) are Blackwell Ultra, B300 / GB300 (sm_103), inferred from their metric
+# lists (GB100's, without utcimma and the DMMA tensor sub-pipe); gb207 is the smallest GB20x die (sm_120). Volta (gv100,
+# gv11b) is in Nsight Compute 2025.2.1, not in 2026.1.1.
 CHIP_CC = {"gv100": 7.0, "gv11b": 7.2, "tu1": 7.5, "ga100": 8.0, "ga10b": 8.7, "ga10": 8.6, "ad10": 8.9, "gh100": 9.0,
-           "gb100": 10.0, "gb102": 10.0, "gb10b": 12.1, "gb20b": 11.0, "gb20": 12.0}
+           "gb100": 10.0, "gb102": 10.0, "gb110": 10.3, "gb112": 10.3, "gb10b": 11.0, "gb20b": 12.1, "gb20c": 12.1,
+           "gb20": 12.0}
+# The chips of `ncu --list-chips` in Nsight Compute 2026.1.1 and 2025.2.1 (the test checks that each has a cc).
+KNOWN_CHIPS = ("ad102 ad103 ad104 ad106 ad107 ga100 ga102 ga103 ga104 ga106 ga107 ga10b gb100 gb102 gb10b gb110 gb112 "
+               "gb202 gb203 gb205 gb206 gb207 gb20b gb20c gh100 tu102 tu104 tu106 tu116 tu117 gv100 gv11b").split()
 
 
 def chip_cc(label):

@@ -16,6 +16,7 @@ energy of other kernels is checked by energy_model.py on --validate runs.
 import argparse
 import json
 import math
+import re
 import os
 import sys
 
@@ -28,6 +29,8 @@ SAME_PATH_TOLERANCE = 0.10  # probes that take the same path must agree within t
 ORDER_TOLERANCE = 0.05     # a "not less than" may miss by this much (noise), at least
 NOISE_FACTOR = 3.0         # a fit's residual counts as more than noise above this many times the baseline noise
 NOISE_LIMIT = 0.25         # an order check whose noise allows more than this says nothing (WARN)
+DUTY_OVERSHOOT = 1.5       # a compute probe's duty may run this many times the planned one before a warning
+SYSMEM_PER_ACCESS = 0.01   # system-memory sectors per warp access of a probe before a warning
 
 
 def number(text):
@@ -152,6 +155,28 @@ def check_measurement(rows, report, noise):
     report.check(not limited, "no clock limiter active", f"{len(limited)} rows with limiters"
                  + (f" ({limited[0]['clock_limiters']})" if limited else ""), failure="WARN")
 
+    # Duty windows of the compute probes (all warps work in the same windows of DUTY_PERIOD_NS and check the window after
+    # every loop iteration): the accesses per second at a low duty against duty 100 give the duty that ran. A slow unit
+    # (FP64 at 1/64, IMMA at 1/30 of FP8 on B300; ProbePlan.cpp SlowPaths) has long iterations, so it overshoots: the
+    # RTX 3090's DFMA probe (27 us per iteration) ran at 29 % for duty 25. The energy per access uses the counted
+    # accesses, so this coarsens the low duties without biasing them; a duty far above the planned one (DUTY_OVERSHOOT)
+    # leaves the fit with fewer distinct rates.
+    rates = {}
+    for r in probes:
+        if r["probe"] == "compute" and number(r["active_s"]) > 0 and number(r["accesses_per_launch"]) > 0:
+            rates.setdefault(r["operation"], {})[number(r["duty_pct"])] = number(r["accesses_per_launch"]) / number(r["active_s"])
+    overshoot = []
+    for operation, by_duty in rates.items():
+        if 100 not in by_duty:
+            continue
+        for duty, rate in by_duty.items():
+            if duty < 100:
+                overshoot.append((rate / by_duty[100] / (duty / 100), operation, duty, 100 * rate / by_duty[100]))
+    if overshoot:
+        worst = max(overshoot)
+        report.check(worst[0] <= DUTY_OVERSHOOT, "duty windows met (compute probes)", f"{len(overshoot)} rows; largest "
+                     f"overshoot {worst[1]} at duty {worst[2]:.0f}: ran at {worst[3]:.0f} %", failure="WARN")
+
     sleeps = [r for r in rows if r["probe"].startswith("sleep-") and not r["probe"].startswith("sleep-sm")]
     powers = [number(r["power_w"]) for r in sleeps]
     temperatures = [number(r["temperature_c"]) for r in sleeps]
@@ -178,6 +203,22 @@ def check_measurement(rows, report, noise):
         report.check(not short, "kernels fit their blocks per SM", f"{len(short)} kernels with fewer"
                      + (": " + ", ".join(f"{p} {o} w{w}: {g} registers, {b} blocks" for p, o, w, g, b in short[:5])
                         if short else ""), failure="WARN")
+
+    # A launch longer than its blocks' active time ran in more than one wave: its power mixes two occupancies and its
+    # DRAM rate is not that of the active blocks (energy_model.launch_s; RTX 2080 Ti: 10 rows at 2x).
+    ratios = [(number(r.get("duration_s")) / number(r.get("active_s")), r) for r in probes
+              if number(r.get("duration_s")) > 0 and number(r.get("active_s")) > 0]
+    if ratios:
+        worst = max(ratio for ratio, _ in ratios)
+        late = {}
+        for ratio, r in ratios:
+            if ratio > 1.10:
+                label = f"{r['operation']} {r['level']} w{r['width_bytes']}"
+                late[label] = max(ratio, late.get(label, 0.0))
+        report.check(worst <= 1.10, "single-wave launches (duration_s / active_s)",
+                     f"largest {worst:.3f}" + (f"; {len(late)} probes above 1.10: " + ", ".join(
+                         f"{label} ({ratio:.2f})" for label, ratio in sorted(late.items())[:6]) if late else ""),
+                     failure="FAIL" if worst > 1.25 else "WARN")
 
     # KTT ends a configuration at --max-time-ms when its power reading has not settled within --max-power-diff (runs
     # that record it). Those rows are measured, but less precisely; on an RTX 2080 Ti 266 of 816 were (107 of 242 in
@@ -429,12 +470,15 @@ def check_counters(counter_rows, report):
     # probe: ways x width / 4), and the conflict counter = the extra ones.
     off, checked = [], 0
     for (level, operation, width), r in rows.items():
-        if level != "shared":
+        # The broadcast probes (-bcast) may take fewer wavefronts than a full load by design (kernels/Shared.cu): they
+        # have no fixed expectation here.
+        if level != "shared" or "-bcast" in operation:
             continue
         kind = "atom" if operation.startswith("red") else ("st" if operation.startswith("st") else "ld")
         instructions_per_launch = number(r["accesses_per_launch"]) / 32
         wavefronts = get(r, f"l1tex__data_pipe_lsu_wavefronts_mem_shared_op_{kind}.sum") / instructions_per_launch
-        ways = int(operation.split("-")[1][:-3]) if "way" in operation else 1
+        match = re.search(r"-(\d+)way", operation)
+        ways = int(match.group(1)) if match else 1
         expected = ways * width / 4
         conflicts = get(r, f"l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_{kind}.sum") / instructions_per_launch
         checked += 1
@@ -494,6 +538,45 @@ def check_counters(counter_rows, report):
         report.check(not off, "DRAM sectors per L2 read sector <= 1", f"{len(ratios)} loads at DRAM, "
                      f"{min(r for _, r in ratios):.2f}-{max(r for _, r in ratios):.2f}" + ("; over-fetch (the model counts "
                      "it): " + "; ".join(off[:4]) if off else ""), failure="WARN")
+
+    # Stand-ins for the DRAM counters on unified-memory chips (GB10, Thor: no dram__ metrics; NEWER_ARCHITECTURES_UPDATE
+    # task 6, 2026-11-30): on the probes at DRAM, the L2 fill sectors from device memory against the DRAM read sectors,
+    # and the L2 write sectors that missed against the DRAM write sectors. Within 3 % (median) they could replace them
+    # as aliases there. Runs before 2026-11-30 lack these counters.
+    for label, stand_in, counter in (("L2 fills / DRAM read sectors", "lts__d_sectors_fill_device.sum", "dram__sectors_read.sum"),
+                                     ("L2 read misses / DRAM read sectors", "lts__t_sectors_aperture_device_op_read_lookup_miss.sum",
+                                      "dram__sectors_read.sum"),
+                                     ("L2 write misses / DRAM write sectors",
+                                      "lts__t_sectors_aperture_device_op_write_lookup_miss.sum", "dram__sectors_write.sum")):
+        ratios = []
+        for (level, operation, width), r in rows.items():
+            if level != "DRAM":
+                continue
+            reference, value = get(r, counter), get(r, stand_in)
+            if reference > 0 and not math.isnan(value):
+                ratios.append((f"{r['probe']} {operation} w{width}", value / reference))
+        if len(ratios) >= 3:
+            ratios.sort(key=lambda item: item[1])
+            median = ratios[len(ratios) // 2][1]
+            report.check(abs(median - 1) <= 0.03, f"{label}", f"{len(ratios)} probes at DRAM, median {median:.3f}, "
+                         f"{ratios[0][1]:.2f} ({ratios[0][0]}) to {ratios[-1][1]:.2f} ({ratios[-1][0]})", failure="WARN")
+
+    # System memory (managed memory that lives on the host, zero-copy): no event prices it. The probes use cudaMalloc, so
+    # their own accesses must not reach it. Every launch has some (RTX 3090 under Nsight Compute, 2026-11-30: 1,200 to
+    # 430,000 sectors per launch, 25,000-44,000 in the probes that hardly use L2, where that is 20 % of their L2 sectors);
+    # per warp access of the probe it stays below 1e-3. A probe whose accesses went to system memory would have about one
+    # sector per warp access or more.
+    per_access = []
+    for (level, operation, width), r in rows.items():
+        sysmem = get(r, "lts__t_sectors_aperture_sysmem.sum")
+        warp_accesses = number(r["accesses_per_launch"]) / 32
+        if not math.isnan(sysmem) and warp_accesses > 0:
+            per_access.append((f"{level} {operation} w{width}", sysmem / warp_accesses, sysmem))
+    if per_access:
+        worst = max(per_access, key=lambda item: item[1])
+        report.check(worst[1] <= SYSMEM_PER_ACCESS, "no system-memory traffic", f"{len(per_access)} rows, at most "
+                     f"{worst[1]:.1e} sectors per warp access ({worst[0]}); {min(p[2] for p in per_access):.0f}-"
+                     f"{max(p[2] for p in per_access):.0f} sectors per launch", failure="WARN")
 
     # Inline compression (Hopper and newer, opt-in per allocation) must not touch the probes' data: zero payloads
     # would move fewer DRAM bytes. Only GPUs with the counter (GH100, GB100) can show it.

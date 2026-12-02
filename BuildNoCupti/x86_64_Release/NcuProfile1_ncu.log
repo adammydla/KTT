@@ -1,0 +1,972 @@
+==WARNING== Note: Running with unmodified GPU clocks. If not controlled otherwise, profiling results may be inconsistent.
+==PROF== Connected to process 669293 (/home/xmydla/thesis/KTT/BuildNoCupti/x86_64_Release/EnergyProbesCuda)
+[Info] Initializing tuner for device NVIDIA GeForce RTX 3090
+Device: NVIDIA GeForce RTX 3090, 82 SMs, 328 blocks x 256 threads
+L1 size: 108288 B, L2 size: 6 MiB
+Footprints: L1 32 KiB, L2 2 MiB, DRAM 256 MiB; constant L1 1 KiB, L1.5 32 KiB
+Stripes: the 4 blocks of an SM access disjoint stripes; footprints from 64 MiB on are split over all 328 blocks (512 stripes, 164 MiB of the DRAM footprint accessed)
+Slow paths on sm_86: FP64 and DMMA at 1/64 of FP32
+Plan (the probes of a group in random order): idle power for 0 s (without a CUDA context, before the warm-up and at the end), warm-up 0 s, a sleep baseline, then every group followed by a sleep baseline:
+  global       20 at duty 100     ld of 4, 8, 16 B at L1, L2, DRAM; the no-load loop; st of 4, 16 B and 32-bit red, atom at L2, DRAM
+  compute      13 at duty 100     the empty loop, FFMA (x * x + c and three registers), DFMA, IMAD, HFMA2, HMMA, IMMA, MUFU, shuffle, barrier, the FFMA loop with branches, FFMA accumulators with a runtime index
+  shared        3 at duty 100     conflict-free ld.shared, st.shared (16 B) and red.shared
+  latency      24 at duty 100     chains of dependent 4-byte loads at L2, DRAM: 1, 4 or 16 chains per warp, 1, 2, 4 or 8 working warps per block (steady traffic from about 100 to 900 GB/s at DRAM, which pins the DRAM busy event's shape)
+  rows          4 at duty 100     every thread walking a row of its own (4-byte words, one thread per matrix row) at DRAM, 1, 2, 4 or 8 working warps per block
+  banks         8 at duty 100     ld.shared, st.shared of 4, 16 B with 1 and 8 times the wavefronts of the conflict-free access
+  constant      2 at duty 100     ld.const (one word per warp access) at the constant L1 and L1.5
+  locality     10 at duty 100     16-byte ld, st in one stream or in runs of 32 B (one sector per L2 request) and 128 B placed apart, at DRAM; stream and 32 B at L2
+  sub-sector   12 at duty 100     ld, st of 4, 8 B, every thread walking a sector of its own: the sectors of a warp adjacent or scattered at DRAM, scattered at L2
+  write-path   24 at duty 100     4-byte ld, st of 1 or 8 words of each sector, with 4, 2 or 1 sectors per L2 request, at L2, DRAM
+  misaligned   40 at duty 100     ld of 4, 16 B at L1, L2, DRAM and st at L2, DRAM, started 16, 32, 64, 96 B off the 128-byte line
+  writes       12 at duty 100     loads and stores together, 4 and 16 B: copy and update in place at L2, DRAM; local memory at L1 and with the whole frame of every thread
+185 configurations (13 of them baselines), about 30 min of measurement if every power reading settles at once, at most 185 min
+WARNING: without the NVML monitor the GPU cannot be checked. On machines with several GPUs, run with CUDA_DEVICE_ORDER=PCI_BUS_ID so that KTT reads the power of the GPU it runs on.
+SM clock declared as locked (--clock-locked): rows at another clock than the baseline are withheld.
+
+=== Probe global ===
+[Info] Starting offline tuning for kernel global
+[Info] Generating configurations for kernel global
+[Info] Total count of 20 configurations was generated in 1964us
+[Info] Searcher selected configuration 6: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 1 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2950251us, kernel duration was 2949984us
+[Info] Searcher selected configuration 3: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 2 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2432760us, kernel duration was 2432561us
+[Info] Searcher selected configuration 1: LOAD_OP 0, FOOTPRINT 32768, WIDTH 8, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 3 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 0, FOOTPRINT 32768, WIDTH 8, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2432792us, kernel duration was 2432600us
+[Info] Searcher selected configuration 11: LOAD_OP 2, FOOTPRINT 32768, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 4 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 2, FOOTPRINT 32768, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436552us, kernel duration was 2436353us
+[Info] Searcher selected configuration 15: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 5 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2447150us, kernel duration was 2446951us
+[Info] Searcher selected configuration 8: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 6 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2441321us, kernel duration was 2441123us
+[Info] Searcher selected configuration 13: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 7 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436609us, kernel duration was 2436417us
+[Info] Searcher selected configuration 16: LOAD_OP 6, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 8 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 6, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2440403us, kernel duration was 2440208us
+[Info] Searcher selected configuration 4: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 8, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 9 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 8, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2434058us, kernel duration was 2433847us
+[Info] Searcher selected configuration 5: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 10 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437323us, kernel duration was 2437051us
+[Info] Searcher selected configuration 14: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 11 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2453070us, kernel duration was 2452886us
+[Info] Searcher selected configuration 18: LOAD_OP 7, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 12 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 7, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436406us, kernel duration was 2436210us
+[Info] Searcher selected configuration 0: LOAD_OP 0, FOOTPRINT 32768, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 13 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 0, FOOTPRINT 32768, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436824us, kernel duration was 2436609us
+[Info] Searcher selected configuration 2: LOAD_OP 0, FOOTPRINT 32768, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 14 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 0, FOOTPRINT 32768, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2438058us, kernel duration was 2437843us
+[Info] Searcher selected configuration 9: LOAD_OP 2, FOOTPRINT 32768, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 15 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 2, FOOTPRINT 32768, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437897us, kernel duration was 2437678us
+[Info] Searcher selected configuration 10: LOAD_OP 2, FOOTPRINT 32768, WIDTH 8, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 16 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 2, FOOTPRINT 32768, WIDTH 8, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2438573us, kernel duration was 2438356us
+[Info] Searcher selected configuration 17: LOAD_OP 6, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 17 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 6, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2452767us, kernel duration was 2452553us
+[Info] Searcher selected configuration 12: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 18 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437485us, kernel duration was 2437284us
+[Info] Searcher selected configuration 19: LOAD_OP 7, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 19 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 7, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2451859us, kernel duration was 2451652us
+[Info] Searcher selected configuration 7: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 8, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 20 / 20 for kernel global
+[Info] Running kernel global with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 8, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2442235us, kernel duration was 2442019us
+[Info] Ending offline tuning for kernel global, total number of tested configurations is 20
+[Info] Saving kernel results to file: NcuProfile1_global.json
+
+=== Probe compute ===
+[Info] Starting offline tuning for kernel compute
+[Info] Generating configurations for kernel compute
+[Info] Total count of 13 configurations was generated in 1812us
+[Info] Searcher selected configuration 3: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 3, DUTY 100, UNROLL 16
+[Info] Launching configuration 1 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 3, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437690us, kernel duration was 2437579us
+[Info] Searcher selected configuration 8: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 11, DUTY 100, UNROLL 16
+[Info] Launching configuration 2 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 11, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2433657us, kernel duration was 2433549us
+[Info] Searcher selected configuration 1: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 1, DUTY 100, UNROLL 16
+[Info] Launching configuration 3 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 1, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2433920us, kernel duration was 2433809us
+[Info] Searcher selected configuration 2: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 2, DUTY 100, UNROLL 16
+[Info] Launching configuration 4 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 2, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2434243us, kernel duration was 2434121us
+[Info] Searcher selected configuration 10: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 8, DUTY 100, UNROLL 16
+[Info] Launching configuration 5 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 8, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436829us, kernel duration was 2436710us
+[Info] Searcher selected configuration 0: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 0, DUTY 100, UNROLL 16
+[Info] Launching configuration 6 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 0, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2433039us, kernel duration was 2432929us
+[Info] Searcher selected configuration 11: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 5, DUTY 100, UNROLL 16
+[Info] Launching configuration 7 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 5, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2432076us, kernel duration was 2431961us
+[Info] Searcher selected configuration 9: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 12, DUTY 100, UNROLL 16
+[Info] Launching configuration 8 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 12, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2433395us, kernel duration was 2433283us
+[Info] Searcher selected configuration 7: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 10, DUTY 100, UNROLL 16
+[Info] Launching configuration 9 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 10, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2432932us, kernel duration was 2432821us
+[Info] Searcher selected configuration 4: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 4, DUTY 100, UNROLL 16
+[Info] Launching configuration 10 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 4, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437125us, kernel duration was 2437014us
+[Info] Searcher selected configuration 5: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 6, DUTY 100, UNROLL 16
+[Info] Launching configuration 11 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 6, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2432296us, kernel duration was 2432182us
+[Info] Searcher selected configuration 12: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 13, DUTY 100, UNROLL 16
+[Info] Launching configuration 12 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 13, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2432873us, kernel duration was 2432764us
+[Info] Searcher selected configuration 6: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 9, DUTY 100, UNROLL 16
+[Info] Launching configuration 13 / 13 for kernel compute
+[Info] Running kernel compute with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, COMPUTE_OP 9, DUTY 100, UNROLL 16
+==PROF== Profiling "probeCompute": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2444465us, kernel duration was 2444355us
+[Info] Ending offline tuning for kernel compute, total number of tested configurations is 13
+[Info] Saving kernel results to file: NcuProfile1_compute.json
+
+=== Probe shared ===
+[Info] Starting offline tuning for kernel shared
+[Info] Generating configurations for kernel shared
+[Info] Total count of 3 configurations was generated in 1416us
+[Info] Searcher selected configuration 0: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, SHARED_OP 0, SMEM_BYTES 8192, UNROLL 16
+[Info] Launching configuration 1 / 3 for kernel shared
+[Info] Running kernel shared with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, SHARED_OP 0, SMEM_BYTES 8192, UNROLL 16
+==PROF== Profiling "probeShared": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2435186us, kernel duration was 2435060us
+[Info] Searcher selected configuration 1: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, SHARED_OP 1, SMEM_BYTES 8192, UNROLL 16
+[Info] Launching configuration 2 / 3 for kernel shared
+[Info] Running kernel shared with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, SHARED_OP 1, SMEM_BYTES 8192, UNROLL 16
+==PROF== Profiling "probeShared": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2433039us, kernel duration was 2432916us
+[Info] Searcher selected configuration 2: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, SHARED_OP 2, SMEM_BYTES 8192, UNROLL 16
+[Info] Launching configuration 3 / 3 for kernel shared
+[Info] Running kernel shared with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, SHARED_OP 2, SMEM_BYTES 8192, UNROLL 16
+==PROF== Profiling "probeShared": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2432458us, kernel duration was 2432337us
+[Info] Ending offline tuning for kernel shared, total number of tested configurations is 3
+[Info] Saving kernel results to file: NcuProfile1_shared.json
+
+=== Probe latency ===
+[Info] Starting offline tuning for kernel latency
+[Info] Generating configurations for kernel latency
+[Info] Total count of 24 configurations was generated in 1483us
+[Info] Searcher selected configuration 8: ACTIVE_WARPS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+[Info] Launching configuration 1 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2434676us, kernel duration was 2434547us
+[Info] Searcher selected configuration 18: ACTIVE_WARPS 4, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+[Info] Launching configuration 2 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 4, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2443350us, kernel duration was 2443200us
+[Info] Searcher selected configuration 0: ACTIVE_WARPS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+[Info] Launching configuration 3 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2435087us, kernel duration was 2434961us
+[Info] Searcher selected configuration 16: ACTIVE_WARPS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+[Info] Launching configuration 4 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2438692us, kernel duration was 2438576us
+[Info] Searcher selected configuration 23: ACTIVE_WARPS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+[Info] Launching configuration 5 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2439259us, kernel duration was 2439144us
+[Info] Searcher selected configuration 20: ACTIVE_WARPS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+[Info] Launching configuration 6 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2440593us, kernel duration was 2440473us
+[Info] Searcher selected configuration 9: ACTIVE_WARPS 2, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+[Info] Launching configuration 7 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 2, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437314us, kernel duration was 2437197us
+[Info] Searcher selected configuration 10: ACTIVE_WARPS 4, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+[Info] Launching configuration 8 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 4, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2433931us, kernel duration was 2433817us
+[Info] Searcher selected configuration 1: ACTIVE_WARPS 2, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+[Info] Launching configuration 9 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 2, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2432321us, kernel duration was 2432206us
+[Info] Searcher selected configuration 2: ACTIVE_WARPS 4, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+[Info] Launching configuration 10 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 4, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2433169us, kernel duration was 2433054us
+[Info] Searcher selected configuration 12: ACTIVE_WARPS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+[Info] Launching configuration 11 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2440383us, kernel duration was 2440264us
+[Info] Searcher selected configuration 6: ACTIVE_WARPS 4, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+[Info] Launching configuration 12 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 4, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2432727us, kernel duration was 2432612us
+[Info] Searcher selected configuration 21: ACTIVE_WARPS 2, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+[Info] Launching configuration 13 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 2, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2441143us, kernel duration was 2441025us
+[Info] Searcher selected configuration 13: ACTIVE_WARPS 2, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+[Info] Launching configuration 14 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 2, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2445258us, kernel duration was 2445144us
+[Info] Searcher selected configuration 15: ACTIVE_WARPS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+[Info] Launching configuration 15 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2440081us, kernel duration was 2439961us
+[Info] Searcher selected configuration 19: ACTIVE_WARPS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+[Info] Launching configuration 16 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2439322us, kernel duration was 2439208us
+[Info] Searcher selected configuration 7: ACTIVE_WARPS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+[Info] Launching configuration 17 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2434250us, kernel duration was 2434138us
+[Info] Searcher selected configuration 5: ACTIVE_WARPS 2, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+[Info] Launching configuration 18 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 2, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2433046us, kernel duration was 2432915us
+[Info] Searcher selected configuration 17: ACTIVE_WARPS 2, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+[Info] Launching configuration 19 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 2, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2456819us, kernel duration was 2456704us
+[Info] Searcher selected configuration 3: ACTIVE_WARPS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+[Info] Launching configuration 20 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2433933us, kernel duration was 2433819us
+[Info] Searcher selected configuration 4: ACTIVE_WARPS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+[Info] Launching configuration 21 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 4, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2432159us, kernel duration was 2432047us
+[Info] Searcher selected configuration 14: ACTIVE_WARPS 4, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+[Info] Launching configuration 22 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 4, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2439648us, kernel duration was 2439531us
+[Info] Searcher selected configuration 22: ACTIVE_WARPS 4, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+[Info] Launching configuration 23 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 4, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 268435456, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2440857us, kernel duration was 2440737us
+[Info] Searcher selected configuration 11: ACTIVE_WARPS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+[Info] Launching configuration 24 / 24 for kernel latency
+[Info] Running kernel latency with configuration: ACTIVE_WARPS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 16, DUTY 100, FOOTPRINT 2097152, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437162us, kernel duration was 2437049us
+[Info] Ending offline tuning for kernel latency, total number of tested configurations is 24
+[Info] Saving kernel results to file: NcuProfile1_latency.json
+
+=== Probe rows ===
+[Info] Starting offline tuning for kernel rows
+[Info] Generating configurations for kernel rows
+[Info] Total count of 4 configurations was generated in 1848us
+[Info] Searcher selected configuration 0: ACTIVE_WARPS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, ROWS 1, UNROLL 16, WIDTH 4
+[Info] Launching configuration 1 / 4 for kernel rows
+[Info] Running kernel rows with configuration: ACTIVE_WARPS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, ROWS 1, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2448512us, kernel duration was 2448388us
+[Info] Searcher selected configuration 1: ACTIVE_WARPS 2, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, ROWS 1, UNROLL 16, WIDTH 4
+[Info] Launching configuration 2 / 4 for kernel rows
+[Info] Running kernel rows with configuration: ACTIVE_WARPS 2, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, ROWS 1, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2441705us, kernel duration was 2441592us
+[Info] Searcher selected configuration 3: ACTIVE_WARPS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, ROWS 1, UNROLL 16, WIDTH 4
+[Info] Launching configuration 3 / 4 for kernel rows
+[Info] Running kernel rows with configuration: ACTIVE_WARPS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, ROWS 1, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2439759us, kernel duration was 2439646us
+[Info] Searcher selected configuration 2: ACTIVE_WARPS 4, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, ROWS 1, UNROLL 16, WIDTH 4
+[Info] Launching configuration 4 / 4 for kernel rows
+[Info] Running kernel rows with configuration: ACTIVE_WARPS 4, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CHAINS 1, DUTY 100, FOOTPRINT 268435456, ROWS 1, UNROLL 16, WIDTH 4
+==PROF== Profiling "probeLatency": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2441568us, kernel duration was 2441453us
+[Info] Ending offline tuning for kernel rows, total number of tested configurations is 4
+[Info] Saving kernel results to file: NcuProfile1_rows.json
+
+=== Probe banks ===
+[Info] Starting offline tuning for kernel banks
+[Info] Generating configurations for kernel banks
+[Info] Total count of 8 configurations was generated in 1464us
+[Info] Searcher selected configuration 0: SMEM_BYTES 8192, SHARED_OP 0, SHARED_WIDTH 4, BANK_WAYS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 1 / 8 for kernel banks
+[Info] Running kernel banks with configuration: SMEM_BYTES 8192, SHARED_OP 0, SHARED_WIDTH 4, BANK_WAYS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeSharedBanks": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2431972us, kernel duration was 2431853us
+[Info] Searcher selected configuration 7: SMEM_BYTES 8192, SHARED_OP 1, SHARED_WIDTH 16, BANK_WAYS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 2 / 8 for kernel banks
+[Info] Running kernel banks with configuration: SMEM_BYTES 8192, SHARED_OP 1, SHARED_WIDTH 16, BANK_WAYS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeSharedBanks": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2434237us, kernel duration was 2434121us
+[Info] Searcher selected configuration 5: SMEM_BYTES 8192, SHARED_OP 1, SHARED_WIDTH 4, BANK_WAYS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 3 / 8 for kernel banks
+[Info] Running kernel banks with configuration: SMEM_BYTES 8192, SHARED_OP 1, SHARED_WIDTH 4, BANK_WAYS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeSharedBanks": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436167us, kernel duration was 2436058us
+[Info] Searcher selected configuration 1: SMEM_BYTES 8192, SHARED_OP 0, SHARED_WIDTH 4, BANK_WAYS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 4 / 8 for kernel banks
+[Info] Running kernel banks with configuration: SMEM_BYTES 8192, SHARED_OP 0, SHARED_WIDTH 4, BANK_WAYS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeSharedBanks": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2434278us, kernel duration was 2434168us
+[Info] Searcher selected configuration 3: SMEM_BYTES 8192, SHARED_OP 0, SHARED_WIDTH 16, BANK_WAYS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 5 / 8 for kernel banks
+[Info] Running kernel banks with configuration: SMEM_BYTES 8192, SHARED_OP 0, SHARED_WIDTH 16, BANK_WAYS 8, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeSharedBanks": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2434324us, kernel duration was 2434182us
+[Info] Searcher selected configuration 6: SMEM_BYTES 8192, SHARED_OP 1, SHARED_WIDTH 16, BANK_WAYS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 6 / 8 for kernel banks
+[Info] Running kernel banks with configuration: SMEM_BYTES 8192, SHARED_OP 1, SHARED_WIDTH 16, BANK_WAYS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeSharedBanks": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436752us, kernel duration was 2436638us
+[Info] Searcher selected configuration 4: SMEM_BYTES 8192, SHARED_OP 1, SHARED_WIDTH 4, BANK_WAYS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 7 / 8 for kernel banks
+[Info] Running kernel banks with configuration: SMEM_BYTES 8192, SHARED_OP 1, SHARED_WIDTH 4, BANK_WAYS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeSharedBanks": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2432708us, kernel duration was 2432592us
+[Info] Searcher selected configuration 2: SMEM_BYTES 8192, SHARED_OP 0, SHARED_WIDTH 16, BANK_WAYS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 8 / 8 for kernel banks
+[Info] Running kernel banks with configuration: SMEM_BYTES 8192, SHARED_OP 0, SHARED_WIDTH 16, BANK_WAYS 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeSharedBanks": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2433496us, kernel duration was 2433380us
+[Info] Ending offline tuning for kernel banks, total number of tested configurations is 8
+[Info] Saving kernel results to file: NcuProfile1_banks.json
+
+=== Probe constant ===
+[Info] Starting offline tuning for kernel constant
+[Info] Generating configurations for kernel constant
+[Info] Total count of 2 configurations was generated in 1459us
+[Info] Searcher selected configuration 0: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CONST_BYTES 1024, DUTY 100, UNROLL 16
+[Info] Launching configuration 1 / 2 for kernel constant
+[Info] Running kernel constant with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CONST_BYTES 1024, DUTY 100, UNROLL 16
+==PROF== Profiling "probeConstant": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2434804us, kernel duration was 2434595us
+[Info] Searcher selected configuration 1: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CONST_BYTES 32768, DUTY 100, UNROLL 16
+[Info] Launching configuration 2 / 2 for kernel constant
+[Info] Running kernel constant with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, CONST_BYTES 32768, DUTY 100, UNROLL 16
+==PROF== Profiling "probeConstant": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2433016us, kernel duration was 2432821us
+[Info] Ending offline tuning for kernel constant, total number of tested configurations is 2
+[Info] Saving kernel results to file: NcuProfile1_constant.json
+
+=== Probe locality ===
+[Info] Starting offline tuning for kernel locality
+[Info] Generating configurations for kernel locality
+[Info] Total count of 10 configurations was generated in 1478us
+[Info] Searcher selected configuration 9: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, RUN_BYTES 128, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 1 / 10 for kernel locality
+[Info] Running kernel locality with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, RUN_BYTES 128, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeScatter": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2455393us, kernel duration was 2455256us
+[Info] Searcher selected configuration 4: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, RUN_BYTES 128, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 2 / 10 for kernel locality
+[Info] Running kernel locality with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, RUN_BYTES 128, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeScatter": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2444838us, kernel duration was 2444713us
+[Info] Searcher selected configuration 6: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 16, RUN_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 3 / 10 for kernel locality
+[Info] Running kernel locality with configuration: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 16, RUN_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeScatter": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2438202us, kernel duration was 2438084us
+[Info] Searcher selected configuration 5: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 16, RUN_BYTES 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 4 / 10 for kernel locality
+[Info] Running kernel locality with configuration: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 16, RUN_BYTES 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeScatter": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2440140us, kernel duration was 2440022us
+[Info] Searcher selected configuration 3: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, RUN_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 5 / 10 for kernel locality
+[Info] Running kernel locality with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, RUN_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeScatter": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2444119us, kernel duration was 2443997us
+[Info] Searcher selected configuration 7: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, RUN_BYTES 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 6 / 10 for kernel locality
+[Info] Running kernel locality with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, RUN_BYTES 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeScatter": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2457458us, kernel duration was 2457297us
+[Info] Searcher selected configuration 0: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 16, RUN_BYTES 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 7 / 10 for kernel locality
+[Info] Running kernel locality with configuration: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 16, RUN_BYTES 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeScatter": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437586us, kernel duration was 2437469us
+[Info] Searcher selected configuration 1: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 16, RUN_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 8 / 10 for kernel locality
+[Info] Running kernel locality with configuration: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 16, RUN_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeScatter": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2438401us, kernel duration was 2438282us
+[Info] Searcher selected configuration 2: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, RUN_BYTES 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 9 / 10 for kernel locality
+[Info] Running kernel locality with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, RUN_BYTES 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeScatter": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2442085us, kernel duration was 2441967us
+[Info] Searcher selected configuration 8: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, RUN_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 10 / 10 for kernel locality
+[Info] Running kernel locality with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, RUN_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeScatter": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2456962us, kernel duration was 2456846us
+[Info] Ending offline tuning for kernel locality, total number of tested configurations is 10
+[Info] Saving kernel results to file: NcuProfile1_locality.json
+
+=== Probe sub-sector ===
+[Info] Starting offline tuning for kernel sub-sector
+[Info] Generating configurations for kernel sub-sector
+[Info] Total count of 12 configurations was generated in 1829us
+[Info] Searcher selected configuration 0: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 4, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 1 / 12 for kernel sub-sector
+[Info] Running kernel sub-sector with configuration: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 4, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2438391us, kernel duration was 2438268us
+[Info] Searcher selected configuration 10: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 8, SPREAD 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 2 / 12 for kernel sub-sector
+[Info] Running kernel sub-sector with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 8, SPREAD 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2456185us, kernel duration was 2456061us
+[Info] Searcher selected configuration 9: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 4, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 3 / 12 for kernel sub-sector
+[Info] Running kernel sub-sector with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 4, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2454638us, kernel duration was 2454515us
+[Info] Searcher selected configuration 5: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 8, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 4 / 12 for kernel sub-sector
+[Info] Running kernel sub-sector with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 8, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2443570us, kernel duration was 2443445us
+[Info] Searcher selected configuration 6: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 4, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 5 / 12 for kernel sub-sector
+[Info] Running kernel sub-sector with configuration: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 4, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436945us, kernel duration was 2436828us
+[Info] Searcher selected configuration 4: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 8, SPREAD 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 6 / 12 for kernel sub-sector
+[Info] Running kernel sub-sector with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 8, SPREAD 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2443469us, kernel duration was 2443355us
+[Info] Searcher selected configuration 11: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 8, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 7 / 12 for kernel sub-sector
+[Info] Running kernel sub-sector with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 8, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2455881us, kernel duration was 2455764us
+[Info] Searcher selected configuration 2: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 4, SPREAD 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 8 / 12 for kernel sub-sector
+[Info] Running kernel sub-sector with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 4, SPREAD 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2443023us, kernel duration was 2442908us
+[Info] Searcher selected configuration 7: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 8, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 9 / 12 for kernel sub-sector
+[Info] Running kernel sub-sector with configuration: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 8, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437320us, kernel duration was 2437207us
+[Info] Searcher selected configuration 3: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 4, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 10 / 12 for kernel sub-sector
+[Info] Running kernel sub-sector with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 4, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2442591us, kernel duration was 2442478us
+[Info] Searcher selected configuration 1: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 8, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 11 / 12 for kernel sub-sector
+[Info] Running kernel sub-sector with configuration: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 8, SPREAD 1, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436905us, kernel duration was 2436795us
+[Info] Searcher selected configuration 8: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 4, SPREAD 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 12 / 12 for kernel sub-sector
+[Info] Running kernel sub-sector with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 4, SPREAD 0, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2456125us, kernel duration was 2456012us
+[Info] Ending offline tuning for kernel sub-sector, total number of tested configurations is 12
+[Info] Saving kernel results to file: NcuProfile1_sub-sector.json
+
+=== Probe write-path ===
+[Info] Starting offline tuning for kernel write-path
+[Info] Generating configurations for kernel write-path
+[Info] Total count of 24 configurations was generated in 1804us
+[Info] Searcher selected configuration 8: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 0, PARTIAL_WORDS 1, SPREAD 2, UNROLL 16, WIDTH 4
+[Info] Launching configuration 1 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 0, PARTIAL_WORDS 1, SPREAD 2, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437379us, kernel duration was 2437258us
+[Info] Searcher selected configuration 20: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 0, PARTIAL_WORDS 8, SPREAD 1, UNROLL 16, WIDTH 4
+[Info] Launching configuration 2 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 0, PARTIAL_WORDS 8, SPREAD 1, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2435701us, kernel duration was 2435588us
+[Info] Searcher selected configuration 6: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 5, PARTIAL_WORDS 8, SPREAD 0, UNROLL 16, WIDTH 4
+[Info] Launching configuration 3 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 5, PARTIAL_WORDS 8, SPREAD 0, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437803us, kernel duration was 2437689us
+[Info] Searcher selected configuration 0: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 0, PARTIAL_WORDS 1, SPREAD 0, UNROLL 16, WIDTH 4
+[Info] Launching configuration 4 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 0, PARTIAL_WORDS 1, SPREAD 0, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2435306us, kernel duration was 2435191us
+[Info] Searcher selected configuration 12: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 0, PARTIAL_WORDS 8, SPREAD 2, UNROLL 16, WIDTH 4
+[Info] Launching configuration 5 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 0, PARTIAL_WORDS 8, SPREAD 2, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436143us, kernel duration was 2436030us
+[Info] Searcher selected configuration 13: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 0, PARTIAL_WORDS 8, SPREAD 2, UNROLL 16, WIDTH 4
+[Info] Launching configuration 6 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 0, PARTIAL_WORDS 8, SPREAD 2, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2444275us, kernel duration was 2444161us
+[Info] Searcher selected configuration 5: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 0, PARTIAL_WORDS 8, SPREAD 0, UNROLL 16, WIDTH 4
+[Info] Launching configuration 7 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 0, PARTIAL_WORDS 8, SPREAD 0, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2443222us, kernel duration was 2443109us
+[Info] Searcher selected configuration 21: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 0, PARTIAL_WORDS 8, SPREAD 1, UNROLL 16, WIDTH 4
+[Info] Launching configuration 8 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 0, PARTIAL_WORDS 8, SPREAD 1, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2443053us, kernel duration was 2442939us
+[Info] Searcher selected configuration 3: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 5, PARTIAL_WORDS 1, SPREAD 0, UNROLL 16, WIDTH 4
+[Info] Launching configuration 9 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 5, PARTIAL_WORDS 1, SPREAD 0, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2455223us, kernel duration was 2455100us
+[Info] Searcher selected configuration 17: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 0, PARTIAL_WORDS 1, SPREAD 1, UNROLL 16, WIDTH 4
+[Info] Launching configuration 10 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 0, PARTIAL_WORDS 1, SPREAD 1, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2443045us, kernel duration was 2442930us
+[Info] Searcher selected configuration 23: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 5, PARTIAL_WORDS 8, SPREAD 1, UNROLL 16, WIDTH 4
+[Info] Launching configuration 11 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 5, PARTIAL_WORDS 8, SPREAD 1, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2454567us, kernel duration was 2454456us
+[Info] Searcher selected configuration 9: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 0, PARTIAL_WORDS 1, SPREAD 2, UNROLL 16, WIDTH 4
+[Info] Launching configuration 12 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 0, PARTIAL_WORDS 1, SPREAD 2, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2441874us, kernel duration was 2441736us
+[Info] Searcher selected configuration 10: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 5, PARTIAL_WORDS 1, SPREAD 2, UNROLL 16, WIDTH 4
+[Info] Launching configuration 13 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 5, PARTIAL_WORDS 1, SPREAD 2, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436994us, kernel duration was 2436883us
+[Info] Searcher selected configuration 4: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 0, PARTIAL_WORDS 8, SPREAD 0, UNROLL 16, WIDTH 4
+[Info] Launching configuration 14 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 0, PARTIAL_WORDS 8, SPREAD 0, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436250us, kernel duration was 2436136us
+[Info] Searcher selected configuration 7: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 5, PARTIAL_WORDS 8, SPREAD 0, UNROLL 16, WIDTH 4
+[Info] Launching configuration 15 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 5, PARTIAL_WORDS 8, SPREAD 0, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2454430us, kernel duration was 2454318us
+[Info] Searcher selected configuration 16: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 0, PARTIAL_WORDS 1, SPREAD 1, UNROLL 16, WIDTH 4
+[Info] Launching configuration 16 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 0, PARTIAL_WORDS 1, SPREAD 1, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2435586us, kernel duration was 2435473us
+[Info] Searcher selected configuration 18: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 5, PARTIAL_WORDS 1, SPREAD 1, UNROLL 16, WIDTH 4
+[Info] Launching configuration 17 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 5, PARTIAL_WORDS 1, SPREAD 1, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437093us, kernel duration was 2436980us
+[Info] Searcher selected configuration 11: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 5, PARTIAL_WORDS 1, SPREAD 2, UNROLL 16, WIDTH 4
+[Info] Launching configuration 18 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 5, PARTIAL_WORDS 1, SPREAD 2, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2448908us, kernel duration was 2448794us
+[Info] Searcher selected configuration 1: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 0, PARTIAL_WORDS 1, SPREAD 0, UNROLL 16, WIDTH 4
+[Info] Launching configuration 19 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 0, PARTIAL_WORDS 1, SPREAD 0, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2442296us, kernel duration was 2442183us
+[Info] Searcher selected configuration 14: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 5, PARTIAL_WORDS 8, SPREAD 2, UNROLL 16, WIDTH 4
+[Info] Launching configuration 20 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 5, PARTIAL_WORDS 8, SPREAD 2, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2438385us, kernel duration was 2438273us
+[Info] Searcher selected configuration 15: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 5, PARTIAL_WORDS 8, SPREAD 2, UNROLL 16, WIDTH 4
+[Info] Launching configuration 21 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 5, PARTIAL_WORDS 8, SPREAD 2, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2452763us, kernel duration was 2452651us
+[Info] Searcher selected configuration 19: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 5, PARTIAL_WORDS 1, SPREAD 1, UNROLL 16, WIDTH 4
+[Info] Launching configuration 22 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 268435456, LOAD_OP 5, PARTIAL_WORDS 1, SPREAD 1, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2453195us, kernel duration was 2453081us
+[Info] Searcher selected configuration 22: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 5, PARTIAL_WORDS 8, SPREAD 1, UNROLL 16, WIDTH 4
+[Info] Launching configuration 23 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 5, PARTIAL_WORDS 8, SPREAD 1, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437355us, kernel duration was 2437243us
+[Info] Searcher selected configuration 2: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 5, PARTIAL_WORDS 1, SPREAD 0, UNROLL 16, WIDTH 4
+[Info] Launching configuration 24 / 24 for kernel write-path
+[Info] Running kernel write-path with configuration: BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, FOOTPRINT 2097152, LOAD_OP 5, PARTIAL_WORDS 1, SPREAD 0, UNROLL 16, WIDTH 4
+==PROF== Profiling "probePartial": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437104us, kernel duration was 2436979us
+[Info] Ending offline tuning for kernel write-path, total number of tested configurations is 24
+[Info] Saving kernel results to file: NcuProfile1_write-path.json
+
+=== Probe misaligned ===
+[Info] Starting offline tuning for kernel misaligned
+[Info] Generating configurations for kernel misaligned
+[Info] Total count of 40 configurations was generated in 1927us
+[Info] Searcher selected configuration 37: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 1 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2450995us, kernel duration was 2450788us
+[Info] Searcher selected configuration 39: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 2 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2452413us, kernel duration was 2452203us
+[Info] Searcher selected configuration 23: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 3 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2443267us, kernel duration was 2443060us
+[Info] Searcher selected configuration 6: LOAD_OP 0, FOOTPRINT 32768, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 4 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 32768, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2434446us, kernel duration was 2434248us
+[Info] Searcher selected configuration 31: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 5 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437488us, kernel duration was 2437303us
+[Info] Searcher selected configuration 14: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 6 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437382us, kernel duration was 2437179us
+[Info] Searcher selected configuration 34: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 7 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2452216us, kernel duration was 2451999us
+[Info] Searcher selected configuration 1: LOAD_OP 0, FOOTPRINT 32768, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 8 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 32768, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436783us, kernel duration was 2436595us
+[Info] Searcher selected configuration 12: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 9 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2438540us, kernel duration was 2438350us
+[Info] Searcher selected configuration 21: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 10 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2448651us, kernel duration was 2448445us
+[Info] Searcher selected configuration 15: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 11 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2439529us, kernel duration was 2439308us
+[Info] Searcher selected configuration 4: LOAD_OP 0, FOOTPRINT 32768, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 12 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 32768, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2435484us, kernel duration was 2435282us
+[Info] Searcher selected configuration 18: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 13 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2444922us, kernel duration was 2444720us
+[Info] Searcher selected configuration 36: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 14 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2451919us, kernel duration was 2451736us
+[Info] Searcher selected configuration 29: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 15 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2438594us, kernel duration was 2438412us
+[Info] Searcher selected configuration 0: LOAD_OP 0, FOOTPRINT 32768, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 16 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 32768, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2438442us, kernel duration was 2438272us
+[Info] Searcher selected configuration 3: LOAD_OP 0, FOOTPRINT 32768, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 17 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 32768, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436120us, kernel duration was 2435943us
+[Info] Searcher selected configuration 33: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 18 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2453972us, kernel duration was 2453782us
+[Info] Searcher selected configuration 13: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 19 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436001us, kernel duration was 2435787us
+[Info] Searcher selected configuration 24: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 20 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436519us, kernel duration was 2436225us
+[Info] Searcher selected configuration 7: LOAD_OP 0, FOOTPRINT 32768, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 21 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 32768, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2435080us, kernel duration was 2434892us
+[Info] Searcher selected configuration 2: LOAD_OP 0, FOOTPRINT 32768, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 22 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 32768, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2435063us, kernel duration was 2434872us
+[Info] Searcher selected configuration 38: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 23 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2451099us, kernel duration was 2450892us
+[Info] Searcher selected configuration 9: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 24 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436546us, kernel duration was 2436355us
+[Info] Searcher selected configuration 28: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 25 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2437014us, kernel duration was 2436826us
+[Info] Searcher selected configuration 26: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 26 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2435715us, kernel duration was 2435533us
+[Info] Searcher selected configuration 10: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 27 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436294us, kernel duration was 2436108us
+[Info] Searcher selected configuration 25: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 28 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2438379us, kernel duration was 2438194us
+[Info] Searcher selected configuration 20: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 29 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2444446us, kernel duration was 2444237us
+[Info] Searcher selected configuration 5: LOAD_OP 0, FOOTPRINT 32768, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 30 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 32768, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2435022us, kernel duration was 2434836us
+[Info] Searcher selected configuration 27: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 31 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2438764us, kernel duration was 2438575us
+[Info] Searcher selected configuration 32: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 32 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2448628us, kernel duration was 2448420us
+[Info] Searcher selected configuration 35: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 33 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2451833us, kernel duration was 2451639us
+[Info] Searcher selected configuration 11: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 34 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2435061us, kernel duration was 2434853us
+[Info] Searcher selected configuration 22: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 35 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2440590us, kernel duration was 2440402us
+[Info] Searcher selected configuration 8: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 36 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2438667us, kernel duration was 2438460us
+[Info] Searcher selected configuration 19: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 37 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 96, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2441940us, kernel duration was 2441755us
+[Info] Searcher selected configuration 16: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 38 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 16, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2441411us, kernel duration was 2441226us
+[Info] Searcher selected configuration 17: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 39 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 0, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, OFFSET_BYTES 32, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2443343us, kernel duration was 2443142us
+[Info] Searcher selected configuration 30: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 40 / 40 for kernel misaligned
+[Info] Running kernel misaligned with configuration: LOAD_OP 5, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, OFFSET_BYTES 64, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeGlobal": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436280us, kernel duration was 2436091us
+[Info] Ending offline tuning for kernel misaligned, total number of tested configurations is 40
+[Info] Saving kernel results to file: NcuProfile1_misaligned.json
+
+=== Probe writes ===
+[Info] Starting offline tuning for kernel writes
+[Info] Generating configurations for kernel writes
+[Info] Total count of 12 configurations was generated in 1821us
+[Info] Searcher selected configuration 9: WRITE_OP 2, FOOTPRINT 32768, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 1 / 12 for kernel writes
+[Info] Running kernel writes with configuration: WRITE_OP 2, FOOTPRINT 32768, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeWrite": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2438436us, kernel duration was 2438230us
+[Info] Searcher selected configuration 7: WRITE_OP 1, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 2 / 12 for kernel writes
+[Info] Running kernel writes with configuration: WRITE_OP 1, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeWrite": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2452924us, kernel duration was 2452717us
+[Info] Searcher selected configuration 3: WRITE_OP 0, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 3 / 12 for kernel writes
+[Info] Running kernel writes with configuration: WRITE_OP 0, FOOTPRINT 268435456, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeWrite": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2450557us, kernel duration was 2450350us
+[Info] Searcher selected configuration 1: WRITE_OP 0, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 4 / 12 for kernel writes
+[Info] Running kernel writes with configuration: WRITE_OP 0, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeWrite": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436479us, kernel duration was 2436219us
+[Info] Searcher selected configuration 10: WRITE_OP 2, FOOTPRINT 1048576, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 5 / 12 for kernel writes
+[Info] Running kernel writes with configuration: WRITE_OP 2, FOOTPRINT 1048576, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeWrite": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2443613us, kernel duration was 2443411us
+[Info] Searcher selected configuration 8: WRITE_OP 2, FOOTPRINT 32768, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 6 / 12 for kernel writes
+[Info] Running kernel writes with configuration: WRITE_OP 2, FOOTPRINT 32768, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeWrite": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2441452us, kernel duration was 2441246us
+[Info] Searcher selected configuration 4: WRITE_OP 1, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 7 / 12 for kernel writes
+[Info] Running kernel writes with configuration: WRITE_OP 1, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeWrite": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2436998us, kernel duration was 2436786us
+[Info] Searcher selected configuration 5: WRITE_OP 1, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 8 / 12 for kernel writes
+[Info] Running kernel writes with configuration: WRITE_OP 1, FOOTPRINT 2097152, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeWrite": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2439333us, kernel duration was 2439128us
+[Info] Searcher selected configuration 11: WRITE_OP 2, FOOTPRINT 1048576, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 9 / 12 for kernel writes
+[Info] Running kernel writes with configuration: WRITE_OP 2, FOOTPRINT 1048576, WIDTH 16, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeWrite": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2455447us, kernel duration was 2455235us
+[Info] Searcher selected configuration 6: WRITE_OP 1, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 10 / 12 for kernel writes
+[Info] Running kernel writes with configuration: WRITE_OP 1, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeWrite": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2452468us, kernel duration was 2452278us
+[Info] Searcher selected configuration 0: WRITE_OP 0, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 11 / 12 for kernel writes
+[Info] Running kernel writes with configuration: WRITE_OP 0, FOOTPRINT 2097152, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeWrite": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2438369us, kernel duration was 2438156us
+[Info] Searcher selected configuration 2: WRITE_OP 0, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+[Info] Launching configuration 12 / 12 for kernel writes
+[Info] Running kernel writes with configuration: WRITE_OP 0, FOOTPRINT 268435456, WIDTH 4, GRID_STRIPES 512, BLOCKS_PER_SM 4, BLOCK_SIZE 256, BURST_ACCESSES 64, DUTY 100, UNROLL 16
+==PROF== Profiling "probeWrite": 0%....50%....100% - 11 passes
+[Info] Kernel run completed successfully in 2448607us, kernel duration was 2448400us
+[Info] Ending offline tuning for kernel writes, total number of tested configurations is 12
+[Info] Saving kernel results to file: NcuProfile1_writes.json
+
+Wrote NcuProfile1.csv: 172 probe rows, one launch each, without counters (tools/ncu_counters.py adds Nsight Compute's)
+==PROF== Disconnected from process 669293
+==PROF== Report: /home/xmydla/thesis/KTT/BuildNoCupti/x86_64_Release/NcuProfile1_ncu.ncu-rep

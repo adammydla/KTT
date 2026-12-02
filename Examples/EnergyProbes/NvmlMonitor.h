@@ -4,7 +4,9 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
@@ -40,6 +42,14 @@ struct TraceSample
     unsigned long long reasons = 0;
 };
 
+// One sample of NVML's power sample buffer (nvmlDeviceGetSamples, NVML_TOTAL_POWER_SAMPLES): on an RTX 3090 a new value
+// about every 20 ms under load, where nvmlDeviceGetPowerUsage is a 1-s mean the driver updates every 0.5 s (2026-11-30).
+struct BufferSample
+{
+    double timeS = NaN;  // from Start(), by the sample's own timestamp
+    double powerW = NaN;
+};
+
 // Statistics over the second half of one configuration's trace (the first half contains the warm-up of the reading).
 struct TraceSummary
 {
@@ -48,6 +58,10 @@ struct TraceSummary
     double instantPowerW = NaN;
     double averagePowerW = NaN;
     double counterPowerW = NaN;
+    // The mean of NVML's buffer samples over the second half of the measurement (by their timestamps), and their number;
+    // NaN and 0 where the GPU keeps no buffer.
+    double bufferPowerW = NaN;
+    size_t bufferSamples = 0;
     double minClockMHz = NaN;
     double maxClockMHz = NaN;
     double meanClockMHz = NaN;
@@ -68,6 +82,11 @@ struct TraceSummary
     std::string limitedBy;
 };
 
+// The power of a measurement by --power-reading: with `buffer`, the mean of the buffer samples over its second half if
+// there are at least MinBufferSamples of them, else (and without `buffer`) nvmlDeviceGetPowerUsage's mean.
+constexpr size_t MinBufferSamples = 5;
+double MeasuredPowerW(const TraceSummary& trace, const bool buffer);
+
 // The reasons set in a bit mask of nvmlDeviceGetCurrentClocksThrottleReasons, joined by '+' (only the limiters if asked).
 std::string DescribeReasons(const unsigned long long reasons, const bool limitersOnly);
 
@@ -86,6 +105,11 @@ struct DeviceProvenance
 // The board's settings that change what a power reading means (NEWER_ARCHITECTURES.md sections 4.5, 4.7 and 12): read
 // once per run and written to the energy table. Null where the driver or GPU does not report a value.
 nlohmann::json DescribeBoard(nvmlDevice_t device);
+// The board's enforced workload power profiles as text: "not reported" (null), "none" (empty) or the names.
+std::string ProfileText(const nlohmann::json& profiles);
+// Empty if a model calibrated under the profiles `model` (from its device record) may run under `running` (the board's):
+// equal lists, or either not reported; else a warning that names both.
+std::string ProfileMismatch(const nlohmann::json& model, const nlohmann::json& running);
 
 // Settings of the current CUDA context that change what the memory probes measure (NEWER_ARCHITECTURES.md sections 4.4
 // and 21): whether the GPU supports compressible memory (the probes' default allocations are not compressible), the L2
@@ -108,7 +132,20 @@ public:
 
     TraceSummary Stop(const double tailSeconds = 0.0);
 
+    // --settle monitor: whether the reading of the running trace has settled (PowerSettled in Common.h, drift from the
+    // reading's own 1-s bins). Thread-safe against the sampling thread.
+    bool HasSettled(double warmupS, double tailS, double maxRelative) const;
+
     void WriteTraces(const std::string& file) const;
+
+    // The buffer samples of every measurement (configuration, time_s, power_w); nothing if there are none.
+    void WriteBufferSamples(const std::string& file) const;
+
+    // Whether the GPU keeps NVML's power sample buffer (BufferSample).
+    bool HasSampleBuffer() const
+    {
+        return m_HasSampleBuffer;
+    }
 
     const std::string& GetBusId() const
     {
@@ -161,15 +198,26 @@ private:
     bool m_Initialized = false;
     bool m_HasEnergyCounter = false;
     bool m_ClocksLocked = false;
+    bool m_HasSampleBuffer = false;
     std::thread m_Thread;
     std::atomic<bool> m_Stop{true};
     std::string m_Label;
     std::vector<TraceSample> m_Samples;
+    mutable std::mutex m_SamplesMutex; // the sampling thread appends, HasSettled reads
     std::vector<double> m_LimitedNsAtStart;   // per LimitReasons() entry, at Start()
     std::vector<double> m_LimitedNsAtCreation;
     std::vector<std::pair<std::string, TraceSample>> m_AllSamples;
+    // The buffer samples of the running measurement (the sampling thread drains the buffer, then Stop()), the newest
+    // timestamp seen (us since the epoch), and the start's steady and system time.
+    std::vector<BufferSample> m_Buffer;
+    std::vector<std::pair<std::string, BufferSample>> m_AllBuffer;
+    unsigned long long m_BufferLastSeenUs = 0;
+    std::chrono::steady_clock::time_point m_Begin;
+    double m_BeginEpochUs = NaN;
 
     void StopSampling();
+
+    void DrainBuffer();
 
     TraceSample TakeSample(const double timeS) const;
 

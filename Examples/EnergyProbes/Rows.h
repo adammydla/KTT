@@ -17,7 +17,9 @@ struct LaunchStats
     double meanActiveSeconds = 0.0; // per launch and working block
     std::string placement; // blocks per SM and their stripes (last launch): "ok" or the problem; empty: not checked
     double measureS = NaN;  // host time of KTT's measurement of the configuration (its repeated launches)
-    int powerSettled = -1;  // 1: KTT's power reading settled before --max-time-ms, 0: it ran out of time, -1: unknown
+    int powerSettled = -1;  // 1: the power reading settled before --max-time-ms, 0: it ran out of time, -1: unknown
+    bool monitorSettle = false; // --settle monitor: the launches repeated until our monitor's reading settled; the row's
+                                // power, clocks and temperature are the trace's (KTT measured no power)
     std::optional<TraceSummary> trace;
 };
 

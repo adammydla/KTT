@@ -19,8 +19,8 @@ program does): 64 target instructions per loop iteration are 64 counted operatio
 into one three-input instruction (IADD3, LOP3). The probes with almost constant operands (-const) give the same with
 operands that do not change.
 
-    python3 tools/opcode_energy.py --power Opcodes1 --counters OpcodesProfile1 --model models/rtx3090_1200mhz.model.json \
-        [--out models/rtx3090_1200mhz.opcodes.json]
+    python3 tools/opcode_energy.py --power Opcodes1 --counters OpcodesProfile1 --model models/rtx3090.model.json \
+        [--into models/rtx3090.model.json]
 
 The operand reuse probes (EnergyProbes --only reuse, COMPUTE_OPCODE 20-22, 2026-11-18) are priced the same way and
 printed apart, not put in the table: FFMA with the same operand values from 0, 1 or 2 shared registers, so that the
@@ -36,6 +36,7 @@ per-opcode counts Nsight Compute collected. Needs NumPy (energy_model) and, for 
 
 import argparse
 import contextlib
+import functools
 import io
 import json
 import os
@@ -44,6 +45,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_sass  # noqa: E402
+import build_model  # noqa: E402
 import energy_model  # noqa: E402
 import energy_predictor  # noqa: E402
 
@@ -70,6 +72,7 @@ HELPERS = {"LOP3.LUT": 1, "IADD3": 1, "FMUL": 0, "FMUL.RZ": 0, "DMUL": 0}
 HELPER_PROBES = {"LOP3.LUT": "LOP3.LUT", "IADD3": "IADD3", "FMUL": "FMUL", "FMUL.RZ": "FMUL", "DMUL": "DMUL const"}
 
 
+@functools.lru_cache(maxsize=None)  # each probe is compiled once (price() asks for it in up to three passes)
 def target_per_iteration(code, constant, arch, cuda):
     """Target instructions in one iteration of the probe's loop (from its SASS)."""
     nvrtc = check_sass.Nvrtc(cuda)
@@ -80,8 +83,8 @@ def target_per_iteration(code, constant, arch, cuda):
     loop = check_sass.main_loop(addressed)
     target = {**OPCODES, **REUSE_OPCODES}[code][1]
     count = sum(loop.get(part, 0) for part in TARGET_PARTS.get(target, (target,)))
-    # The loop's own IADD3 or LOP3 (one each) is not a target.
-    own = {"IADD3": 1, "LOP3.LUT": 1}.get(target, 0) if code in (7, 8) else 0
+    # The loop's own IADD3 or LOP3 (one each, the timer) is not a target; on sm_120/121 ptxas makes it IADD.64 / ULOP3.LUT.
+    own = check_sass.opcode_count_wanted(code, target, loop) - 32 if code in (7, 8) else 0
     loop["_reads"] = check_sass.register_reads(check_sass.loop_lines(addressed), target)
     return max(count - own, 0), loop
 
@@ -113,6 +116,8 @@ def main():
     parser.add_argument("--model", required=True)
     parser.add_argument("--arch", default="86")
     parser.add_argument("--out", help="write the opcode table here")
+    parser.add_argument("--into", help="write the opcode table into this model file (its section opcode_table; usually "
+                        "--model itself), so that one file carries the kernel model and the table")
     parser.add_argument("--per-run", action="store_true",
                         help="price every power run on its own and print the spread (repeats)")
     args = parser.parse_args()
@@ -139,14 +144,23 @@ def main():
     reuse = reuse_summary([row for row in rows if row["probe"].split("opcode-", 1)[1].startswith("ffma-")])
     if reuse:
         print_reuse(reuse)
+    output = {"format": "energyprobes-opcodes", "version": 1, "model": os.path.basename(args.model),
+              "model_events_sha256": model.data["tools"].get("events_sha256"),
+              "model_pipe_pj": {name: entry["pj"] for name, entry in model.data["events"].items()
+                                if name.startswith("inst ")},
+              "power_runs": args.power, "counter_runs": args.counters, "opcodes": table, "probes": rows,
+              **({"operand_reuse": reuse} if reuse else {})}
     if args.out:
         with open(args.out, "w") as file:
-            json.dump({"format": "energyprobes-opcodes", "version": 1, "model": os.path.basename(args.model),
-                       "model_events_sha256": model.data["tools"].get("events_sha256"),
-                       "power_runs": args.power, "counter_runs": args.counters, "opcodes": table, "probes": rows,
-                       **({"operand_reuse": reuse} if reuse else {})},
-                      file, indent=1)
+            json.dump(output, file, indent=1)
         print(f"wrote {args.out}")
+    if args.into:
+        with open(args.into) as file:
+            data = json.load(file)
+        data["opcode_table"] = output
+        with open(args.into, "w") as file:
+            file.write(build_model.dump(data) + "\n")
+        print(f"wrote the opcode table into {args.into}")
 
 
 def print_reuse(reuse):
@@ -213,10 +227,11 @@ def opcode_rows(probes, model, arch, cuda, verbose=False):
                 "ratio": opcode_pj / pipe_pj, "loop": loop,
                 "pipe_counts_per_access": {e: probe.counts[e] for e in probe.counts if e.startswith("inst")}}
 
-    first = {}
+    first, first_rows = {}, {}
     for code in OPCODES:
         for constant in (0, 1):
             row = price(code, constant, {})
+            first_rows[(code, constant)] = row
             if row:
                 first[row["opcode"] + (" const" if constant else "")] = {"pj": row["opcode_pj"], "pipe_pj": row["pipe_pj"]}
     helpers = {op: entry for op, entry in first.items() if op in HELPER_PROBES.values()}
@@ -228,7 +243,8 @@ def opcode_rows(probes, model, arch, cuda, verbose=False):
             row = price(code, constant, helpers)
             if row is None:
                 continue
-            row["first_pass_pj"] = price(code, constant, {})["opcode_pj"]
+            first_row = first_rows[(code, constant)] if (code, constant) in first_rows else price(code, constant, {})
+            row["first_pass_pj"] = first_row["opcode_pj"]
             rows.append(row)
             if verbose:
                 print(f"{row['probe']:<30}{row['pipe']:<24}{row['targets_per_iteration']:>13}"

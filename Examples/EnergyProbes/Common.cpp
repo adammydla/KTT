@@ -54,6 +54,7 @@ std::string OperationName(const uint64_t loadOp)
     switch (loadOp)
     {
     case LoadDefault: return "ld";
+    case LoadBypass: return "ld.cg";
     case LoadNone: return "no-load";
     case StoreDefault: return "st";
     case AtomicRed: return "red";
@@ -169,6 +170,94 @@ std::string JoinList(const std::vector<uint64_t>& values, const std::string& sep
     }
 
     return result;
+}
+
+bool PowerSettled(const std::vector<double>& timesS, const std::vector<double>& powersW, const std::vector<double>& energiesJ,
+    const double warmupS, const double tailS, const double maxRelative, const bool useEnergy)
+{
+    if (timesS.size() < 2 || timesS.size() != powersW.size() || timesS.back() < warmupS + tailS)
+    {
+        return false;
+    }
+
+    const double end = timesS.back();
+    const double begin = end - tailS;
+    const size_t bins = std::max<size_t>(static_cast<size_t>(tailS), 2);
+    const double width = tailS / static_cast<double>(bins);
+    std::vector<double> sums(bins, 0.0);
+    std::vector<size_t> counts(bins, 0);
+
+    for (size_t i = 0; i < timesS.size(); ++i)
+    {
+        if (timesS[i] < begin || std::isnan(powersW[i]))
+        {
+            continue;
+        }
+
+        const size_t bin = std::min(static_cast<size_t>((timesS[i] - begin) / width), bins - 1);
+        sums[bin] += powersW[i];
+        ++counts[bin];
+    }
+
+    std::vector<double> means;
+
+    for (size_t b = 0; b < bins; ++b)
+    {
+        if (counts[b] == 0)
+        {
+            return false; // a gap in the samples: not judged settled
+        }
+
+        means.push_back(sums[b] / static_cast<double>(counts[b]));
+    }
+
+    double mean = 0.0;
+
+    for (const double value : means)
+    {
+        mean += value / static_cast<double>(means.size());
+    }
+
+    double variance = 0.0;
+
+    for (const double value : means)
+    {
+        variance += (value - mean) * (value - mean) / static_cast<double>(means.size() - 1);
+    }
+
+    const double sem = std::sqrt(variance / static_cast<double>(means.size()));
+    double first = 0.0;
+    double second = 0.0;
+
+    // The two halves: by the energy counter (average power over each) where it is there, else by the bin means.
+    const auto energyAt = [&](const double t)
+    {
+        const auto it = std::lower_bound(timesS.cbegin(), timesS.cend(), t);
+        const size_t i = static_cast<size_t>(std::min<std::ptrdiff_t>(it - timesS.cbegin(),
+            static_cast<std::ptrdiff_t>(timesS.size()) - 1));
+        return std::make_pair(timesS[i], energiesJ.size() == timesS.size() ? energiesJ[i] : NaN);
+    };
+    const auto [t0, e0] = energyAt(begin);
+    const auto [t1, e1] = energyAt(begin + tailS / 2.0);
+    const auto [t2, e2] = energyAt(end);
+
+    if (useEnergy && !std::isnan(e0) && !std::isnan(e1) && !std::isnan(e2) && t1 > t0 && t2 > t1)
+    {
+        first = (e1 - e0) / (t1 - t0);
+        second = (e2 - e1) / (t2 - t1);
+    }
+    else
+    {
+        const size_t half = means.size() / 2;
+
+        for (size_t b = 0; b < means.size(); ++b)
+        {
+            (b < half ? first : second) += means[b] / static_cast<double>(b < half ? half : means.size() - half);
+        }
+    }
+
+    const double level = (first + second) / 2.0;
+    return mean > 0.0 && level > 0.0 && std::abs(second - first) / level <= maxRelative && sem / mean <= maxRelative;
 }
 
 nlohmann::json ToJson(const double value)

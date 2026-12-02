@@ -1,0 +1,2 @@
+72 counters; running: /usr/local/cuda/bin/ncu --clock-control none --cache-control all --replay-mode kernel --kernel-name-base function --kernel-name regex:^probe --metrics ... ./EnergyProbesCuda --device 1 --clock-locked --expect-clock 1200 --mt4g ../../Examples/EnergyProbes/models/NVIDIA_GeForce_RTX_3090.json --ncu-pass --output NcuProfile1
+NcuProfile1.csv: 172 probe rows, 72 counters (ncu export NcuProfile1_ncu.ncu-rep / .csv)
