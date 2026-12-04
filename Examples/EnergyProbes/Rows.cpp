@@ -3,19 +3,18 @@
 #include <functional>
 #include <set>
 #include <sstream>
-#include <stdexcept>
 
+#include "CounterTable.h"
 #include "Rows.h"
 
 namespace
 {
 
-// A column of the CSV: its name, and how a row's cell is written and read (text; empty = missing).
 struct Column
 {
     std::string name;
     std::function<std::string(const Row&)> write;
-    std::function<void(Row&, const std::string&)> read; // empty: computed by the analysis, not read back
+    std::function<void(Row&, const std::string&)> read;
 };
 
 Column Number(const std::string& name, double Row::* member, const double scale = 1.0, const bool measured = true)
@@ -25,7 +24,6 @@ Column Number(const std::string& name, double Row::* member, const double scale 
         : std::function<void(Row&, const std::string&)>()};
 }
 
-// 0 is written as an empty cell when it means "unknown".
 Column Count(const std::string& name, uint64_t Row::* member, const bool emptyIfZero = false)
 {
     return {name, [=](const Row& row) { return emptyIfZero && row.*member == 0 ? "" : std::to_string(row.*member); },
@@ -40,8 +38,6 @@ Column Text(const std::string& name, std::string Row::* member)
 
 const std::vector<Column>& Columns()
 {
-    // payload and active_sms are constants: every probe runs on random data on all SMs (earlier versions had studies
-    // on zeros and on fewer SMs, and the tools select by these columns).
     static const std::vector<Column> columns = {
         Text("probe", &Row::probe), Text("operation", &Row::operation), Text("level", &Row::level),
         Count("footprint_bytes", &Row::footprint), Count("width_bytes", &Row::width),
@@ -67,21 +63,15 @@ const std::vector<Column>& Columns()
         {"power_settled", [](const Row& row) { return row.powerSettled >= 0 ? std::to_string(row.powerSettled) : ""; },
             [](Row& row, const std::string& cell) { row.powerSettled = cell.empty() ? -1 : std::stoi(cell); }},
         Number("power_spread_pct", &Row::powerSpreadPct),
-        // Read back: only the notes of the measurement (placement, failed runs, the registers' occupancy, the clock
-        // policies during the measurement, which check_run.py reads); the others come from the analysis (which writes
-        // "clock limited by ..." itself).
         {"note", [](const Row& row) { return CsvText(row.note); }, [](Row& row, const std::string& cell)
         {
             std::stringstream notes(cell);
             std::string note;
-
             while (std::getline(notes, note, ';'))
             {
                 note.erase(0, note.find_first_not_of(' '));
-
                 const bool clock = note.rfind("NVML clock policy ", 0) == 0
                     || (note.rfind("clock limited ", 0) == 0 && note.rfind("clock limited by", 0) != 0);
-
                 if (note.rfind("placement: ", 0) == 0 || note == "run failed" || note.rfind("registers: ", 0) == 0 || clock)
                 {
                     AppendNote(row.note, note);
@@ -92,25 +82,6 @@ const std::vector<Column>& Columns()
     return columns;
 }
 
-std::vector<std::string> Split(const std::string& line)
-{
-    std::vector<std::string> cells;
-    std::stringstream stream(line);
-    std::string cell;
-
-    while (std::getline(stream, cell, ','))
-    {
-        cells.push_back(cell);
-    }
-
-    if (!line.empty() && line.back() == ',')
-    {
-        cells.emplace_back();
-    }
-
-    return cells;
-}
-
 } // namespace
 
 bool IsProbeRow(const Row& row)
@@ -118,132 +89,96 @@ bool IsProbeRow(const Row& row)
     return row.level != "baseline" && row.level != "reference" && row.level != "idle";
 }
 
+void ApplyTraceToRow(Row& row, const TraceSummary& trace, const bool asPrimaryReading)
+{
+    row.counterPowerW = trace.counterPowerW;
+    row.tracePowerW = trace.sampledPowerW;
+    row.instantPowerW = trace.instantPowerW;
+    row.averagePowerW = trace.averagePowerW;
+    row.minClockMHz = trace.minClockMHz;
+    row.maxClockMHz = trace.maxClockMHz;
+    row.fanPct = trace.meanFanPct;
+
+    if (asPrimaryReading)
+    {
+        row.hasPower = !std::isnan(trace.sampledPowerW);
+        row.powerW = trace.sampledPowerW;
+        row.energyJ = row.powerW * row.durationS;
+        row.smClockMHz = trace.meanClockMHz;
+        row.memoryClockMHz = trace.meanMemoryClockMHz;
+        row.temperatureC = trace.meanTemperatureC;
+    }
+}
+
 void WriteCsv(const std::vector<Row>& rows, const std::string& file)
 {
-    std::set<std::string> counterNames;
-
+    std::set<std::string> counterSet;
     for (const auto& row : rows)
     {
-        for (const auto& counter : row.counters)
+        for (const auto& [name, _] : row.counters)
         {
-            counterNames.insert(counter.first);
+            counterSet.insert(name);
         }
     }
+    const std::vector<std::string> counterNames(counterSet.cbegin(), counterSet.cend());
 
     std::ofstream output(file);
     std::string separator;
-
     for (const Column& column : Columns())
     {
         output << separator << column.name;
         separator = ",";
     }
-
-    for (const auto& name : counterNames)
-    {
-        output << "," << name;
-    }
-
+    WriteCounterHeader(output, counterNames);
     output << "\n";
 
     for (const auto& row : rows)
     {
         separator.clear();
-
         for (const Column& column : Columns())
         {
             output << separator << column.write(row);
             separator = ",";
         }
-
-        for (const auto& name : counterNames)
-        {
-            const auto counter = row.counters.find(name);
-            output << "," << (counter != row.counters.cend() ? CsvValue(counter->second) : "");
-        }
-
+        WriteCounterCells(output, counterNames, row.counters);
         output << "\n";
     }
 }
 
 std::vector<Row> ReadCsv(const std::string& file)
 {
-    std::ifstream input(file);
-
-    if (!input)
-    {
-        throw std::runtime_error("Unable to open " + file);
-    }
-
-    std::string line;
-    std::getline(input, line);
-
-    if (!line.empty() && line.back() == '\r') // a CSV with Windows line ends
-    {
-        line.pop_back();
-    }
-
-    const std::vector<std::string> header = Split(line);
-    std::map<std::string, size_t> position;
-
-    for (size_t i = 0; i < header.size(); ++i)
-    {
-        position[header[i]] = i;
-    }
-
-    const size_t note = position.at("note");
+    const CsvTable table = ReadCsvTable(file, true);
+    const size_t note = table.ColumnIndex("note");
     std::vector<Row> rows;
 
-    while (std::getline(input, line))
+    for (auto cells : table.rows)
     {
-        if (!line.empty() && line.back() == '\r')
-        {
-            line.pop_back();
-        }
-
-        if (line.empty())
-        {
-            continue;
-        }
-
-        std::vector<std::string> cells = Split(line);
-
-        // Runs from before 2026-11-11 wrote notes with a comma unquoted: such a row has more cells than the header, and
-        // the cells after the note (the counters) are shifted. The extra cells belong to the note.
-        for (; cells.size() > header.size(); cells.erase(cells.begin() + static_cast<std::ptrdiff_t>(note) + 1))
-        {
-            cells[note] += "," + cells[note + 1];
-        }
-
-        cells.resize(header.size());
-        const auto cell = [&](const std::string& name) { return position.count(name) > 0 ? cells[position.at(name)] : ""; };
-
-        if ((cell("payload") != "" && cell("payload") != "random") || (cell("active_sms") != "" && cell("active_sms") != "all"))
+        cells.resize(table.header.size());
+        const std::string payload = table.Cell(cells, "payload");
+        const std::string sms = table.Cell(cells, "active_sms");
+        if ((!payload.empty() && payload != "random") || (!sms.empty() && sms != "all"))
         {
             continue;
         }
 
         Row row;
-
         for (const Column& column : Columns())
         {
             if (column.read)
             {
-                column.read(row, cell(column.name));
+                column.read(row, table.Cell(cells, column.name));
             }
         }
-
         row.hasPower = !std::isnan(row.powerW);
 
-        for (size_t i = note + 1; i < header.size(); ++i)
+        for (size_t i = note + 1; i < table.header.size(); ++i)
         {
             if (!cells[i].empty())
             {
-                row.counters[header[i]] = std::stod(cells[i]);
+                row.counters[table.header[i]] = std::stod(cells[i]);
             }
         }
-
-        rows.push_back(row);
+        rows.push_back(std::move(row));
     }
 
     return rows;

@@ -7,61 +7,10 @@
 
 #include "ProbePlan.h"
 
-const std::vector<std::string>& ProbeGroupNames()
+namespace
 {
-    static const std::vector<std::string> names = {"global", "compute", "lanes", "shared", "latency", "rows", "banks",
-        "constant", "locality", "sub-sector", "write-path", "misaligned", "writes", "tensor", "opcodes",
-        "broadcast", "reuse", "mix", "saturate", "bypass", "l1broadcast", "l1stride"};
-    return names;
-}
 
-uint64_t GridWalkPerSm(const uint64_t footprint, const uint64_t multiprocessors, const uint64_t blocksPerSm,
-    const uint64_t sectorsPerBlock)
-{
-    const uint64_t sectors = footprint / SectorBytes;
-    const uint64_t blocks = multiprocessors * blocksPerSm;
-
-    if (sectors == 0 || blocks == 0 || sectorsPerBlock == 0)
-    {
-        return footprint;
-    }
-
-    // A thread's counter c0 + k x step (step: the grid's counters), masked to the footprint's sectors, stays in the class
-    // c0 modulo g = gcd(step, sectors); a block's counters start next to each other, so it covers the classes of
-    // sectorsPerBlock consecutive counters, a block of g / sectorsPerBlock "chunks". The SM's blocks b, b + SMs, ... start
-    // in chunk classes b + i x SMs modulo g / sectorsPerBlock; each distinct class is footprint x sectorsPerBlock / g bytes.
-    const uint64_t g = std::gcd(blocks * sectorsPerBlock, sectors);
-    const uint64_t classes = std::max<uint64_t>(g / sectorsPerBlock, 1);
-    std::set<uint64_t> distinct;
-
-    for (uint64_t i = 0; i < blocksPerSm; ++i)
-    {
-        distinct.insert(i * multiprocessors % classes);
-    }
-
-    return std::min(footprint, distinct.size() * (footprint / classes));
-}
-
-bool GridWalkReachesL2(const Options& options, const Hardware& hardware, const Footprints& footprints)
-{
-    const uint64_t needed = 4 * hardware.l1Size.value_or(4 * footprints.l1);
-    // Counters per block: probeScatter (16-byte elements, 2 threads per sector) and probePartial (one sector per thread).
-    for (const uint64_t perBlock : {options.blockSize * DefaultWidth / SectorBytes, options.blockSize})
-    {
-        if (GridWalkPerSm(footprints.l2, hardware.multiprocessors, options.blocksPerSm, perBlock) < needed)
-        {
-            return false;
-        }
-    }
-
-    return true;
-}
-
-// The probe set is what the model's scores need, and no more (README, "Which probes run"): of the bank-conflict,
-// latency, locality and write-path grids only the ends, since the model predicts the points between them as well
-// as it fits them. The dependent loads run right after the shared probes, before the groups that load DRAM hardest:
-// after them, their 16-chain DRAM row hit a thermal limit of the memory on an RTX 3090.
-std::vector<ProbeGroup> ProbeGroups(const Options& options, const Hardware& hardware, const Footprints& footprints)
+std::vector<ProbeGroup> AllProbeGroups(const Options& options, const Hardware& hardware, const Footprints& footprints)
 {
     const uint64_t l1 = footprints.l1;
     const uint64_t l2 = footprints.l2;
@@ -72,23 +21,17 @@ std::vector<ProbeGroup> ProbeGroups(const Options& options, const Hardware& hard
     const std::pair<std::string, std::vector<uint64_t>> shared = {"SMEM_BYTES", {options.sharedBytes}};
     using Values = const std::vector<uint64_t>&;
 
-    // Plain loads at the three levels and the no-load loop for every width; stores and atomics start at L2 (L1 is
-    // write-through, atomics are performed in L2).
     std::set<std::tuple<uint64_t, uint64_t, uint64_t>> global;
     std::set<std::tuple<uint64_t, uint64_t, uint64_t>> streams;
-
     for (const uint64_t width : {4, 8, 16})
     {
-        global.insert({{LoadDefault, l1, width}, {LoadDefault, l2, width}, {LoadDefault, dram, width},
-            {LoadNone, l1, width}});
+        global.insert({{LoadDefault, l1, width}, {LoadDefault, l2, width}, {LoadDefault, dram, width}, {LoadNone, l1, width}});
     }
-
     for (const uint64_t footprint : {l2, dram})
     {
         global.insert({{StoreDefault, footprint, 4}, {StoreDefault, footprint, 16}, {AtomicRed, footprint, AtomicWidth},
             {AtomicAdd, footprint, AtomicWidth}});
     }
-
     for (const uint64_t width : {4, 16})
     {
         streams.insert({{LoadDefault, l1, width}, {LoadDefault, l2, width}, {LoadDefault, dram, width},
@@ -100,33 +43,24 @@ std::vector<ProbeGroup> ProbeGroups(const Options& options, const Hardware& hard
         return [plan](Values v) { return plan.count({v[0], v[1], v[2]}) > 0; };
     };
 
+    const uint32_t major = hardware.computeCapabilityMajor;
+    const uint32_t minor = hardware.computeCapabilityMinor;
     std::vector<uint64_t> compute = {ComputeLoop, ComputeFfma, ComputeDfma, ComputeImad, ComputeHfma2, ComputeMufu,
         ComputeFfma3, ComputeShfl, ComputeBar, ComputeFfmaLoop, ComputeDynamicIndex};
-
-    // HMMA in the shape the GPU has (kernels/Compute.cu): m8n8k4 on sm_70, m16n8k8 on sm_75, m16n8k16 from sm_80. IMMA
-    // (s8 m16n8k32, sm_80+) prices "inst tensor imma" since 2026-11-16: 36 % above HMMA per warp instruction on an RTX 3090.
-    if (hardware.computeCapabilityMajor >= 7 || hardware.computeCapabilityMajor == 0)
+    if (major >= 7 || major == 0)
     {
         compute.push_back(ComputeHmma);
     }
-
-    if (hardware.computeCapabilityMajor >= 8 || hardware.computeCapabilityMajor == 0)
+    if (major >= 8 || major == 0)
     {
         compute.push_back(ComputeImma);
     }
 
-    // The other tensor-core paths (NEWER_ARCHITECTURES.md items 7 and 13): an optional group, not in the calibration run,
-    // whose probes energy_model.py reports as checks of the "inst tensor" price. FP8 mma.sync is native only on sm_89
-    // and sm_120 (ptxas emulates it with conversions and HMMA on sm_90 and sm_100), so it is planned on those exactly.
-    const uint32_t major = hardware.computeCapabilityMajor;
-    const uint32_t minor = hardware.computeCapabilityMinor;
     std::vector<uint64_t> tensor;
-
     if (major >= 8 || major == 0)
     {
         tensor = {ComputeDmma, ComputeHmmaSparse};
     }
-
     if ((major == 8 && minor == 9) || major == 12 || major == 0)
     {
         tensor.push_back(ComputeQmmaFp8);
@@ -135,7 +69,7 @@ std::vector<ProbeGroup> ProbeGroups(const Options& options, const Hardware& hard
     std::vector<uint64_t> opcodes(OpcodeCount);
     std::iota(opcodes.begin(), opcodes.end(), uint64_t{1});
 
-    const std::vector<ProbeGroup> all = {
+    return {
         {"global", "global", ProbeKernel::Global,
             {{"LOAD_OP", {LoadDefault, LoadNone, StoreDefault, AtomicRed, AtomicAdd}}, {"FOOTPRINT", {l1, l2, dram}},
                 {"WIDTH", {4, 8, 16}}, stripes},
@@ -239,7 +173,60 @@ std::vector<ProbeGroup> ProbeGroups(const Options& options, const Hardware& hard
             "optional (--only tensor): DMMA f64, sparse HMMA f16 (sm_80+) and FP8 QMMA (sm_89, sm_120); checks of the "
             "tensor price, not in the fit", true},
     };
+}
 
+} // namespace
+
+const std::vector<std::string>& ProbeGroupNames()
+{
+    static const std::vector<std::string> names = []()
+    {
+        std::vector<std::string> list;
+        for (const ProbeGroup& group : AllProbeGroups(Options{}, Hardware{}, Footprints{}))
+        {
+            list.push_back(group.name);
+        }
+        return list;
+    }();
+    return names;
+}
+
+uint64_t GridWalkPerSm(const uint64_t footprint, const uint64_t multiprocessors, const uint64_t blocksPerSm,
+    const uint64_t sectorsPerBlock)
+{
+    const uint64_t sectors = footprint / SectorBytes;
+    const uint64_t blocks = multiprocessors * blocksPerSm;
+    if (sectors == 0 || blocks == 0 || sectorsPerBlock == 0)
+    {
+        return footprint;
+    }
+
+    const uint64_t g = std::gcd(blocks * sectorsPerBlock, sectors);
+    const uint64_t classes = std::max<uint64_t>(g / sectorsPerBlock, 1);
+    std::set<uint64_t> distinct;
+    for (uint64_t i = 0; i < blocksPerSm; ++i)
+    {
+        distinct.insert(i * multiprocessors % classes);
+    }
+    return std::min(footprint, distinct.size() * (footprint / classes));
+}
+
+bool GridWalkReachesL2(const Options& options, const Hardware& hardware, const Footprints& footprints)
+{
+    const uint64_t needed = 4 * hardware.l1Size.value_or(4 * footprints.l1);
+    for (const uint64_t perBlock : {options.blockSize * DefaultWidth / SectorBytes, options.blockSize})
+    {
+        if (GridWalkPerSm(footprints.l2, hardware.multiprocessors, options.blocksPerSm, perBlock) < needed)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::vector<ProbeGroup> ProbeGroups(const Options& options, const Hardware& hardware, const Footprints& footprints)
+{
+    const std::vector<ProbeGroup> all = AllProbeGroups(options, hardware, footprints);
     std::vector<ProbeGroup> groups;
     std::copy_if(all.cbegin(), all.cend(), std::back_inserter(groups), [&options](const ProbeGroup& group)
     {
@@ -247,20 +234,18 @@ std::vector<ProbeGroup> ProbeGroups(const Options& options, const Hardware& hard
         return group.parameters.front().second.empty() ? false : named || (options.only.empty() && !group.optional);
     });
 
-    // The groups that number the sectors of the whole grid (GridWalkReachesL2): where their L2 rows would measure L1,
-    // they are left out. FOOTPRINT is these groups' second parameter.
     if (!GridWalkReachesL2(options, hardware, footprints))
     {
+        const uint64_t l2 = footprints.l2;
         for (ProbeGroup& group : groups)
         {
             if (group.kernel == ProbeKernel::Scatter || group.kernel == ProbeKernel::Partial)
             {
                 const auto allowed = group.allowed;
-                group.allowed = [allowed, l2](Values v) { return v[1] != l2 && (!allowed || allowed(v)); };
+                group.allowed = [allowed, l2](const std::vector<uint64_t>& v) { return v[1] != l2 && (!allowed || allowed(v)); };
             }
         }
     }
-
     return groups;
 }
 
@@ -268,8 +253,6 @@ size_t Configurations(const ProbeGroup& group)
 {
     std::vector<uint64_t> values(group.parameters.size());
     size_t count = 0;
-
-    // Every combination of the parameters' values, like an odometer.
     const std::function<void(size_t)> visit = [&](const size_t index)
     {
         if (index == group.parameters.size())
@@ -277,24 +260,19 @@ size_t Configurations(const ProbeGroup& group)
             count += !group.allowed || group.allowed(values) ? 1 : 0;
             return;
         }
-
         for (const uint64_t value : group.parameters[index].second)
         {
             values[index] = value;
             visit(index + 1);
         }
     };
-
     visit(0);
     return count * group.duties.size();
 }
 
 std::string SlowPaths(const uint32_t major, const uint32_t minor)
 {
-    // Spec-sheet ratios (NEWER_ARCHITECTURES_UPDATE_2026-11-27 §3.2, task 7). ptxas also pads every FP64 instruction with
-    // about 3.9 NOPs on sm_103, sm_110 and sm_12x (37 per DMMA; tools/check_sass.py --nops), counted as inst other.
     const std::string nops = "; ptxas pads each FP64 instruction with about 3.9 NOPs (inst other, tools/check_sass.py)";
-
     if (major == 7 && minor == 5)
     {
         return "FP64 at 1/32 of FP32";
@@ -312,7 +290,6 @@ std::string SlowPaths(const uint32_t major, const uint32_t minor)
     {
         return "FP64 and DMMA at about 1/64 of FP32" + nops;
     }
-
     return "";
 }
 
@@ -338,13 +315,10 @@ void DescribeSetup(const Hardware& hardware, const Options& options, const Footp
     {
         warn("the DRAM footprint is too small to split over all blocks, blocks on different SMs may share lines in L2.");
     }
-
     if (options.mt4gFile.empty() && !options.l1Override && !options.l2Override)
     {
         warn("no MT4G file given, cache sizes are guesses. Pass --mt4g <GPU>.json for meaningful footprints.");
     }
-
-    // The L1 footprint is a quarter of the L1, but at least two rows of 16-byte loads per block stripe.
     if (hardware.l1Size.has_value() && ExpectedLevel(LoadDefault, footprints.l1, hardware, footprints) != "L1")
     {
         warn("the L1 footprint (" + FormatBytes(footprints.l1) + ") is not below half of the L1 (" + size(hardware.l1Size)
@@ -357,31 +331,25 @@ void DescribeSetup(const Hardware& hardware, const Options& options, const Footp
         warn("the L1 footprint (" + FormatBytes(footprints.l1) + ") is more than a third of the L1 (" + size(hardware.l1Size)
             + "); with a smaller L1/shared carve-out it may not stay in L1 (the hit rates of a --profile run show it).");
     }
-
     if (hardware.l1Size.has_value() && footprints.l2 < 4 * hardware.l1Size.value())
     {
         warn("the L2 footprint is less than 4x the L1 size, the L2 probes may still hit L1.");
     }
-
     if (hardware.computeCapabilityMajor != 0 && hardware.computeCapabilityMajor < 7)
     {
         warn("before Volta, plain global loads are not cached in L1 by default and the sleep baseline cannot sleep.");
     }
-
     if (hardware.maxThreadsPerMultiprocessor.has_value()
         && options.blocksPerSm * options.blockSize > hardware.maxThreadsPerMultiprocessor.value())
     {
         warn("more threads per SM than can be resident, blocks will run in several waves.");
     }
-
     if (options.sharedBytes > std::min<uint64_t>(48 * KiB, hardware.sharedPerBlock)
         || (hardware.sharedPerMultiprocessor.has_value()
             && options.sharedBytes * options.blocksPerSm > hardware.sharedPerMultiprocessor.value()))
     {
         warn("the shared probes do not fit " + std::to_string(options.blocksPerSm) + " blocks per SM.");
     }
-
-    // probeScatter and probePartial number the sectors of the whole grid (GridWalkReachesL2).
     if (!GridWalkReachesL2(options, hardware, footprints))
     {
         const uint64_t perSm = std::min(GridWalkPerSm(footprints.l2, hardware.multiprocessors, options.blocksPerSm,
@@ -392,24 +360,16 @@ void DescribeSetup(const Hardware& hardware, const Options& options, const Footp
             "they are left out of the plan (ProbePlan.h, GridWalkReachesL2).");
     }
 
-    // Slow paths (NEWER_ARCHITECTURES_UPDATE task 7): units at a small fraction of the GPU's fast path. Their probes run as
-    // long as the others but finish fewer loop iterations; an iteration of the DFMA probe takes about 27 us on an RTX
-    // 3090 at 1200 MHz (FP64 at 1/64), so at duty 25 the active window of 131 us holds about 5 and the duty comes out at
-    // 29 %. The energy per access uses the counted accesses, so this only coarsens the low duties; check_run.py compares
-    // each compute probe's accesses at the low duties with duty 100 ("duty windows met").
     const std::string slow = SlowPaths(hardware.computeCapabilityMajor, hardware.computeCapabilityMinor);
-
     if (!slow.empty())
     {
-        std::cout << "Slow paths on sm_" << hardware.computeCapabilityMajor << hardware.computeCapabilityMinor << ": " << slow
-            << "\n";
+        std::cout << "Slow paths on sm_" << hardware.computeCapabilityMajor << hardware.computeCapabilityMinor << ": " << slow << "\n";
     }
 
     std::cout << "Plan" << (options.randomOrder ? " (the probes of a group in random order)" : "") << ": idle power for "
         << options.idleS << " s (without a CUDA context, before the warm-up and at the end), warm-up " << options.warmupS
         << " s, a sleep baseline, then every group followed by a sleep baseline:\n";
     size_t configurations = 1 + groups.size();
-
     for (const ProbeGroup& group : groups)
     {
         const size_t count = Configurations(group);
@@ -418,7 +378,6 @@ void DescribeSetup(const Hardware& hardware, const Options& options, const Footp
             << std::left << std::setw(7) << JoinList(group.duties, "/") << " " << group.description << "\n" << std::right;
     }
 
-    // A configuration whose power does not settle runs to --max-time-ms, so a queue timeout must allow the upper bound.
     const uint64_t fixedS = options.warmupS + 3 * options.idleS;
     std::cout << configurations << " configurations (" << 1 + groups.size() << " of them baselines), about "
         << (configurations * options.minTimeMs / 1000 + fixedS) / 60 << " min of measurement if every power reading settles "

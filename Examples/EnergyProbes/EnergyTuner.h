@@ -1,15 +1,4 @@
-// The two passes a tuner needs to price configurations with the energy model (EnergyModel.h), for any simple KTT kernel:
-//
-//   1. a timing pass: the kernel's searcher picks configurations, each runs once untimed (compilation, first touch of the
-//      data) and then a few times timed; no profiling, so the times are the kernel's;
-//   2. a counter pass: every timed configuration once more with the CUPTI counters the model needs (profiling replays the
-//      kernel, so its times are not used);
-//
-// and, optionally, NVML's power of a configuration over back-to-back launches (to measure the model's contenders).
-// Prediction and choice are then EnergyModel::Predict and EnergyModel::Recommend. The README ("Using the model in a
-// tuner") has a minimal program that tunes a kernel of its own with it; --tune (Tune.cpp) uses it for the example kernels.
-//
-// Depends on KTT and EnergyModel.h only; the power measurement is a callback (this example's NvmlMonitor in --tune).
+// Standalone two-pass KTT energy tuner wrapper: timing pass, pruned CUPTI counter pass, and optional NVML power measurement.
 #pragma once
 
 #include <cstdint>
@@ -24,136 +13,146 @@
 
 #include "EnergyModel.h"
 
-// The value of a CUPTI counter as a number, whatever its type.
 double CounterValue(const ktt::KernelProfilingCounter& counter);
+double CounterKernelS(const CounterValues& counters);
 
-// What a power meter read over a measurement.
 struct MeterReading
 {
-    double powerW = std::numeric_limits<double>::quiet_NaN();       // mean power
-    double temperatureC = std::numeric_limits<double>::quiet_NaN(); // mean GPU temperature (NaN if unknown)
-    double smClockMHz = std::numeric_limits<double>::quiet_NaN();   // mean SM clock meanwhile (NaN if unknown)
+    double powerW = std::numeric_limits<double>::quiet_NaN();
+    double temperatureC = std::numeric_limits<double>::quiet_NaN();
+    double smClockMHz = std::numeric_limits<double>::quiet_NaN();
 };
 
-// A power meter for MeasurePower: start() begins a measurement, stop() ends it and returns what it read. baselineW
-// (optional): the power of the GPU awake without work at a temperature and SM clock (EnergyModel::BaselineW); with it the measured
-// energy charges the baseline over the kernel's time only and the power above it over the wall time, as the validation
-// does, so that gaps between launches (KTT's overhead, tens of microseconds) do not make a short kernel look cheaper.
 struct PowerMeter
 {
     std::function<void()> start;
     std::function<MeterReading()> stop;
     std::function<double(double temperatureC, double smClockMHz)> baselineW = {};
-    // How far below the baseline the GPU draws between two launches (W, 0 = at the baseline). Every launch through KTT
-    // waits for its NVML hook (a context synchronisation and a sampling thread, about 0.6 ms on an RTX 3090), and the
-    // GPU idles meanwhile at its context-idle power, about 6 W below the sleep baseline (2026-11-17).
     double gapBelowBaselineW = 0.0;
 };
 
-// The kernel's own GPU time per launch from the CUPTI counter gpu__time_duration.sum (counter pass), NaN without it.
-// KTT's launch time also covers its NVML hook (PowerMeter::gapBelowBaselineW), which made a 0.2 ms kernel 0.8 ms.
-double CounterKernelS(const CounterValues& counters);
-
-// One configuration of a kernel: its time and counters, the model's prediction, and NVML's measurement if one was made.
 struct TunedConfiguration
 {
     std::string kernel;
-    std::string configuration;                // "NAME=VALUE NAME=VALUE ..."
-    ktt::KernelConfiguration kttConfiguration; // to run it again
-    double kernelS = std::numeric_limits<double>::quiet_NaN();       // GPU time per launch (CounterKernelS, else the
-                                                                      // timing pass)
-    double kttKernelS = std::numeric_limits<double>::quiet_NaN();    // KTT's time per launch (timing pass)
-    double temperatureC = std::numeric_limits<double>::quiet_NaN();  // KTT reads both from NVML when built with
-    double smClockMHz = std::numeric_limits<double>::quiet_NaN();    // --power-usage
-    CounterValues counters;                   // per launch (counter pass)
+    std::string configuration;
+    ktt::KernelConfiguration kttConfiguration;
+    double kernelS = std::numeric_limits<double>::quiet_NaN();
+    double kttKernelS = std::numeric_limits<double>::quiet_NaN();
+    double temperatureC = std::numeric_limits<double>::quiet_NaN();
+    double smClockMHz = std::numeric_limits<double>::quiet_NaN();
+    double tuneClockMHz = std::numeric_limits<double>::quiet_NaN();  // --tune-clocks: the clock set for this row
+    // computations (AddComputation): one entry per kernel definition launched, with the counters and time of one launch;
+    // kernelS is then the kernels' time and computationWallS the host's wall time of one computation
+    std::vector<ComputationLaunch> launches;
+    std::vector<ktt::KernelDefinitionId> launchDefinitions;  // the definition of each entry of launches
+    double computationWallS = std::numeric_limits<double>::quiet_NaN();
+    CounterValues counters;
     std::string note;
     bool predicted = false;
     EnergyPrediction prediction;
-    double measuredPowerW = std::numeric_limits<double>::quiet_NaN(); // MeasurePower: NVML power over the launches
-    double measuredS = std::numeric_limits<double>::quiet_NaN();      // and the kernel's time in those launches
-    double measuredKttS = std::numeric_limits<double>::quiet_NaN();   // (CounterKernelS, else KTT's time; KTT's here)
-    double measuredJ = std::numeric_limits<double>::quiet_NaN();      // energy per launch: with the meter's baseline,
-                                                                      // baseline x kernel time + (power - baseline) x
-                                                                      // wall time + gapBelowBaselineW x (wall - kernel
-                                                                      // time) per launch; without, power x wall time
-    double measuredWallS = std::numeric_limits<double>::quiet_NaN();  // wall time per launch in those launches
-    double busy = std::numeric_limits<double>::quiet_NaN();           // measuredS / measuredWallS (note below 0.95)
-    double measuredTemperatureC = std::numeric_limits<double>::quiet_NaN(); // the GPU's temperature meanwhile
-    double measuredSmClockMHz = std::numeric_limits<double>::quiet_NaN();   // the SM clock meanwhile (NaN if unknown)
-    double scaledPredictedJ = std::numeric_limits<double>::quiet_NaN();     // with the kernel's measured scale
+    double measuredPowerW = std::numeric_limits<double>::quiet_NaN();
+    double measuredS = std::numeric_limits<double>::quiet_NaN();
+    double measuredKttS = std::numeric_limits<double>::quiet_NaN();
+    double measuredJ = std::numeric_limits<double>::quiet_NaN();
+    double measuredWallS = std::numeric_limits<double>::quiet_NaN();
+    double busy = std::numeric_limits<double>::quiet_NaN();
+    double measuredTemperatureC = std::numeric_limits<double>::quiet_NaN();
+    double measuredSmClockMHz = std::numeric_limits<double>::quiet_NaN();
+    double scaledPredictedJ = std::numeric_limits<double>::quiet_NaN();
     std::string measuredChoice;
-    std::string measuredRole; // --tune: why it was measured besides being a candidate ("scale", "final")
+    std::string measuredRole;
 };
 
-// What CollectCounters may leave out: a configuration whose objective is sure, from its KTT time alone, to be above the
-// best one profiled so far by more than `margin`. The model's energy is at least the baseline over the kernel's time
-// (every event's price is >= 0), so such a configuration can be neither the model's choice nor a contender of
-// EnergyModel::Recommend at the z of ContenderMargin(model, z). Configurations are profiled fastest first (by KTT's
-// time), so the best is found early. Default: no pruning.
 struct CounterPruning
 {
-    const EnergyModel* model = nullptr; // with the accounting and kernel scales the choice uses; null = profile all
-    EnergyObjective objective = EnergyObjective::Energy; // Time: nothing is left out
-    double margin = std::numeric_limits<double>::quiet_NaN(); // ContenderMargin(); NaN = nothing is left out
-    double maxSlowdown = std::numeric_limits<double>::quiet_NaN(); // Recommend's limit: only configurations it admits
-                                                                     // set the best value
-    // KTT's time of a launch against the kernel's own (gpu__time_duration) on an RTX 3090 over 1,135 configurations of
-    // 23 kernels (AllMany2, KttMany1, 2026-11-17): up to 1.39 ms longer (its NVML hook) and up to 8.6 % shorter. The
-    // kernel's time is taken as at least TimeFactor x KTT's time - LaunchOverheadS.
+    const EnergyModel* model = nullptr;
+    EnergyObjective objective = EnergyObjective::Energy;
+    double margin = std::numeric_limits<double>::quiet_NaN();
+    double maxSlowdown = std::numeric_limits<double>::quiet_NaN();
+    // The same configurations timed at other clocks (TimeAtCurrentClock): a configuration is then left out only when
+    // its bound at every clock is above the best predicted value over all (configuration, clock) pairs.
+    const std::vector<TunedConfiguration>* otherClocks = nullptr;
+    // --prune power (default): a configuration's bound is also the lowest average power seen so far at its clock (predicted
+    // energy per launch time among the profiled), less powerDrop, times its time; NaN keeps the baseline bound alone
+    double powerDrop = std::numeric_limits<double>::quiet_NaN();
+    // --counter-budget: profile at most this many configurations per kernel, fastest first (0: no limit; the command
+    // line's default is 50)
+    uint64_t budget = 0;
     static constexpr double LaunchOverheadS = 1.5e-3;
     static constexpr double TimeFactor = 0.85;
 };
 
-// The tuner installs launchers that refer to this object: keep it alive as long as the ktt::Tuner may run its kernels.
 class EnergyTuner
 {
 public:
-    // Timed launches per configuration, after one untimed launch.
     static constexpr uint64_t TimedLaunches = 3;
 
-    // meter: for MeasurePower (empty = no power measurement).
     explicit EnergyTuner(ktt::Tuner& tuner, PowerMeter meter = {});
 
-    // Registers a simple kernel (one definition) under a name and installs its launcher. compilerOptions: the options
-    // the kernel compiles with (KTT's compiler options are per tuner, so they are switched for every pass).
     void AddKernel(const std::string& name, ktt::KernelId kernel, ktt::KernelDefinitionId definition,
         const std::string& compilerOptions = "");
 
-    // Timing pass: `count` configurations chosen by the kernel's searcher (set it with ktt::Tuner::SetSearcher).
+    // A whole computation: a KTT kernel (composite or not) with its own launcher, which may launch several definitions
+    // and move data. The tuner wraps the launcher: it times whole computations, profiles the first launch of each
+    // definition (KTT profiles one definition per run and one instance per definition, so each definition gets its own
+    // profiling runs, in which the launches after it are skipped; repeated launches of one definition must have the same
+    // sizes, and their counts are multiplied), and measures power over whole computations.
+    void AddComputation(const std::string& name, ktt::KernelId kernel, const std::vector<ktt::KernelDefinitionId>& definitions,
+        ktt::KernelLauncher launcher, const std::string& compilerOptions = "");
+    bool IsComputation(const std::string& name) const;
     void TimeConfigurations(const std::string& name, uint64_t count);
-
-    // Timing pass over given configurations (to count an earlier run's configurations again, --recount).
     void TimeConfigurations(const std::string& name, const std::vector<ktt::KernelConfiguration>& configurations);
 
-    // Counter pass over every timed configuration of every kernel, with these counters (EnergyModel::Counters()).
-    // resultPrefix: if not empty, the profiled results of each kernel go to PREFIX_<name>_counters.json (KTT's JSON,
-    // which tools/energy_predictor.py --ktt reads). Rows without a time or counters carry a note. pruning: leave out
-    // configurations that cannot be the model's choice (CounterPruning); their rows note it and have no counters.
     std::vector<TunedConfiguration> CollectCounters(const std::vector<std::string>& counterNames,
         const std::string& resultPrefix = "", const CounterPruning& pruning = {});
 
-    // The power of one configuration over back-to-back launches for `seconds`; fills the measured fields (a note if it
-    // fails). Needs the meter.
-    // PowerMeter::gapBelowBaselineW, once the power between launches is measured.
-    void SetGapBelowBaselineW(const double watts) { m_Meter.gapBelowBaselineW = watts; }
+    // The configurations of the timing pass again at the GPU's current clock, for the kernels named: KTT's timing for
+    // the temperature and the SM clock, then a profiling pass with the GPU's duration counter only for the time (KTT's
+    // launch time includes its NVML hook). The rows carry only that counter; their counts come from CollectCounters.
+    // fastest > 0: only that many configurations per kernel, the fastest in the timing pass (with a counter budget, the
+    // others get no counters anyway).
+    std::vector<TunedConfiguration> TimeAtCurrentClock(const std::vector<std::string>& names, uint64_t fastest = 0);
 
+    void SetGapBelowBaselineW(const double watts) { m_Meter.gapBelowBaselineW = watts; }
     void MeasurePower(TunedConfiguration& row, double seconds);
 
 private:
+    struct Launch
+    {
+        ktt::KernelDefinitionId definition;
+        ktt::DimensionVector globalSize;
+        ktt::DimensionVector localSize;
+    };
+
+    struct Timing
+    {
+        double wallS = std::numeric_limits<double>::quiet_NaN();
+        std::vector<Launch> launches;
+    };
+
     struct Kernel
     {
         ktt::KernelId kernel;
         ktt::KernelDefinitionId definition;
         std::string compilerOptions;
         std::vector<ktt::KernelResult> timed;
+        std::vector<ktt::KernelDefinitionId> definitions = {};
+        ktt::KernelLauncher launcher = {};
+        std::map<std::string, Timing> timings = {};      // the computation's last timing, by configuration
+        std::map<std::string, Timing> passTimings = {};  // the same from the timing pass (TimeConfigurations)
+        ktt::KernelDefinitionId profileTarget = 0;       // the one definition KTT profiles in a computation's run
     };
+
+    TunedConfiguration ComputationRow(const std::string& name, const ktt::KernelResult& result,
+        const std::map<std::string, Timing>& timings) const;
+    void ComputationCounters(Kernel& kernel, TunedConfiguration& row, std::vector<ktt::KernelResult>& profiled);
 
     ktt::Tuner& m_Tuner;
     PowerMeter m_Meter;
     std::vector<std::string> m_Order;
     std::map<std::string, Kernel> m_Kernels;
-    double m_MeasureS = 0.0; // what the launchers do: time (0), or measure power for this many seconds
+    double m_MeasureS = 0.0;
     std::optional<MeterReading> m_Reading;
-    double m_WallS = 0.0;     // the measured launches' wall time
-    uint64_t m_Launches = 0;  // and their number
+    double m_WallS = 0.0;
+    uint64_t m_Launches = 0;
 };

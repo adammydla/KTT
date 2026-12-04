@@ -2,7 +2,7 @@
 
 An event is something the model prices: a warp instruction of a pipe, a sector served by a cache level or by DRAM, a
 shared-memory wavefront, a nanosecond of DRAM kept awake. events() turns the counters of one row (a probe, or one launch
-of a kernel) into event counts; add_busy() adds the one event that needs the duration. energy_model.py fits an energy to
+of a kernel) into event counts; add_busy() adds the two events that need the duration. energy_model.py fits an energy to
 every event, energy_predictor.py prices a kernel with a model file. Both must count events the same way, so the
 definitions live here and nowhere else (EnergyModel.cpp, the C++ predictor, repeats them; tests/ compares the two).
 """
@@ -147,6 +147,7 @@ def events(row):
         "const request": counter(row, "idc__requests.sum"),
         "const L1 miss": counter(row, "idc__requests_lookup_miss_tag_miss.sum"),
         "DRAM busy ns": 0.0,  # add_busy(), which needs the duration
+        "DRAM row walk ns": 0.0,  # add_busy() too
     }
 
 
@@ -160,13 +161,35 @@ def events(row):
 BUSY_EVENT = "DRAM busy ns"
 BUSY_SCALE_GBS = 95.0
 
+# Threads that walk rows of their own from DRAM (one thread per matrix row: PolyBench gesummv and atax, the rows probes)
+# cost a power of their own while they run, on top of the bytes (2026-12-02). gesummv drew 4.3-5 W more than the model
+# predicted in every configuration, at 82 SMs or 4 and at 16 to 180 GB/s, and atax1 5.7 W; the rows probes at one warp
+# per block, the slowest, were the most under-predicted. A per-request price ("L2 sector miss request", 2026-12-01)
+# grows with the rate instead. A thread asks for its line's sectors one at a time, so every DRAM sector it reads comes
+# from a request of its own to a DRAM row of its own, while a coalesced stream reads a line per request and the rows of
+# a page one after another; holding many rows open would draw such a power (GA102 has no counter of row activations).
+# The event is the time weighted by the share of DRAM read sectors that such requests fetched (their sector misses per
+# DRAM read sector over 0.75, the value of a row walk: 1 for a walk, 0 for a stream), saturating with the DRAM read
+# rate at ROW_WALK_SCALE_GBS so that a kernel that hardly reads DRAM (syrk, 1 GB/s) has none.
+ROW_WALK_EVENT = "DRAM row walk ns"
+ROW_WALK_SCALE_GBS = 20.0
+ROW_WALK_SHARE = 0.75
+# The events that need the duration: model files store probe counts without them (they are set again from the time).
+TIME_EVENTS = (BUSY_EVENT, ROW_WALK_EVENT)
+
 
 def add_busy(counts, ns, scale_gbs=None):
-    """Set the DRAM busy event of `counts` (events of one access or one launch) for a duration of `ns` nanoseconds."""
+    """Set the DRAM busy and row-walk events of `counts` (events of one access or one launch) for a duration of `ns`
+    nanoseconds."""
     counts[BUSY_EVENT] = 0.0
+    counts[ROW_WALK_EVENT] = 0.0
     if ns > 0:
         rate = (counts["DRAM read sector"] + counts["DRAM write sector"]) * 32 / ns
         counts[BUSY_EVENT] = ns * -math.expm1(-rate / (scale_gbs or BUSY_SCALE_GBS))
+        read = counts["DRAM read sector"]
+        if read > 0:
+            share = min(counts.get("L2 sector miss request", 0.0) / read / ROW_WALK_SHARE, 1.0)
+            counts[ROW_WALK_EVENT] = ns * share * -math.expm1(-read * 32 / ns / ROW_WALK_SCALE_GBS)
     return counts
 
 

@@ -86,8 +86,6 @@ GENERATED += $(OBJDIR)/NvmlMonitor.o
 GENERATED += $(OBJDIR)/Options.o
 GENERATED += $(OBJDIR)/ProbeKernels.o
 GENERATED += $(OBJDIR)/ProbePlan.o
-GENERATED += $(OBJDIR)/ProbeRun.o
-GENERATED += $(OBJDIR)/Report.o
 GENERATED += $(OBJDIR)/Rows.o
 GENERATED += $(OBJDIR)/Tune.o
 GENERATED += $(OBJDIR)/Validation.o
@@ -104,8 +102,6 @@ OBJECTS += $(OBJDIR)/NvmlMonitor.o
 OBJECTS += $(OBJDIR)/Options.o
 OBJECTS += $(OBJDIR)/ProbeKernels.o
 OBJECTS += $(OBJDIR)/ProbePlan.o
-OBJECTS += $(OBJDIR)/ProbeRun.o
-OBJECTS += $(OBJDIR)/Report.o
 OBJECTS += $(OBJDIR)/Rows.o
 OBJECTS += $(OBJDIR)/Tune.o
 OBJECTS += $(OBJDIR)/Validation.o
@@ -207,12 +203,6 @@ $(OBJDIR)/ProbeKernels.o: ../Examples/EnergyProbes/ProbeKernels.cpp
 	@echo "$(notdir $<)"
 	$(SILENT) $(CXX) $(ALL_CXXFLAGS) $(FORCE_INCLUDE) -o "$@" -MF "$(@:%.o=%.d)" -c "$<"
 $(OBJDIR)/ProbePlan.o: ../Examples/EnergyProbes/ProbePlan.cpp
-	@echo "$(notdir $<)"
-	$(SILENT) $(CXX) $(ALL_CXXFLAGS) $(FORCE_INCLUDE) -o "$@" -MF "$(@:%.o=%.d)" -c "$<"
-$(OBJDIR)/ProbeRun.o: ../Examples/EnergyProbes/ProbeRun.cpp
-	@echo "$(notdir $<)"
-	$(SILENT) $(CXX) $(ALL_CXXFLAGS) $(FORCE_INCLUDE) -o "$@" -MF "$(@:%.o=%.d)" -c "$<"
-$(OBJDIR)/Report.o: ../Examples/EnergyProbes/Report.cpp
 	@echo "$(notdir $<)"
 	$(SILENT) $(CXX) $(ALL_CXXFLAGS) $(FORCE_INCLUDE) -o "$@" -MF "$(@:%.o=%.d)" -c "$<"
 $(OBJDIR)/Rows.o: ../Examples/EnergyProbes/Rows.cpp

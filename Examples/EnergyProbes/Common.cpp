@@ -1,10 +1,25 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <stdexcept>
 
 #include "Common.h"
+
+namespace
+{
+
+void StripCr(std::string& line)
+{
+    if (!line.empty() && line.back() == '\r')
+    {
+        line.pop_back();
+    }
+}
+
+} // namespace
 
 std::string ClockMismatch(const std::string& domain, const double expectedMHz, const double observedMHz,
     const std::vector<double>& supportedMHz, const double fallbackStepMHz)
@@ -29,14 +44,12 @@ std::string ClockMismatch(const std::string& domain, const double expectedMHz, c
         {
             step = std::min(step, *nearest - *(nearest - 1));
         }
-
         if (nearest + 1 != clocks.cend())
         {
             step = std::min(step, *(nearest + 1) - *nearest);
         }
     }
 
-    // Half a megahertz more for NVML's rounding of the reported clock.
     if (std::abs(observedMHz - expectedMHz) <= step + 0.5)
     {
         return "";
@@ -65,16 +78,16 @@ std::string OperationName(const uint64_t loadOp)
 
 std::string ComputeName(const uint64_t computeOp)
 {
-    const std::vector<std::string> names = {"loop", "ffma", "dfma", "imad", "hfma2", "hmma", "mufu", "ffma-static",
+    static const std::vector<std::string> names = {"loop", "ffma", "dfma", "imad", "hfma2", "hmma", "mufu", "ffma-static",
         "ffma-indexed", "ffma3", "shfl", "bar", "ffma-loop", "imma", "dmma", "hmma-sparse", "qmma-fp8", "opcode"};
     return computeOp < names.size() ? names[computeOp] : "?";
 }
 
 std::string OpcodeName(const uint64_t opcode)
 {
-    const std::vector<std::string> names = {"?", "fadd", "fmul", "ffma-rr", "dadd", "dmul", "dfma-rr", "iadd3", "lop3", "shf",
-        "mufu-ex2", "mufu-lg2", "mufu-sin", "mufu-rcp", "mufu-sqrt", "mufu-tanh", "i2f", "f2i", "popc", "f2f", "ffma-same",
-        "ffma-reuse1", "ffma-reuse2"};
+    static const std::vector<std::string> names = {"?", "fadd", "fmul", "ffma-rr", "dadd", "dmul", "dfma-rr", "iadd3", "lop3",
+        "shf", "mufu-ex2", "mufu-lg2", "mufu-sin", "mufu-rcp", "mufu-sqrt", "mufu-tanh", "i2f", "f2i", "popc", "f2f",
+        "ffma-same", "ffma-reuse1", "ffma-reuse2"};
     return opcode < names.size() ? names[opcode] : "?";
 }
 
@@ -86,24 +99,20 @@ bool IsPowerOfTwo(const uint64_t value)
 uint64_t FloorPowerOfTwo(const uint64_t value)
 {
     uint64_t result = 1;
-
     while (result * 2 <= value)
     {
         result *= 2;
     }
-
     return result;
 }
 
 uint64_t CeilPowerOfTwo(const uint64_t value)
 {
     uint64_t result = 1;
-
     while (result < value)
     {
         result *= 2;
     }
-
     return result;
 }
 
@@ -116,7 +125,6 @@ std::string FormatBytes(const uint64_t bytes)
             return std::to_string(bytes / unit) + name;
         }
     }
-
     return std::to_string(bytes) + " B";
 }
 
@@ -126,7 +134,6 @@ std::string Fixed(const double value, const int precision)
     {
         return "-";
     }
-
     std::ostringstream stream;
     stream << std::fixed << std::setprecision(precision) << value;
     return stream.str();
@@ -138,7 +145,6 @@ std::string CsvValue(const double value, const int precision)
     {
         return "";
     }
-
     std::ostringstream stream;
     stream << std::setprecision(precision) << value;
     return stream.str();
@@ -163,12 +169,10 @@ std::string SignedPercent(const double fraction)
 std::string JoinList(const std::vector<uint64_t>& values, const std::string& separator)
 {
     std::string result;
-
     for (const uint64_t value : values)
     {
         result += (result.empty() ? "" : separator) + std::to_string(value);
     }
-
     return result;
 }
 
@@ -193,43 +197,34 @@ bool PowerSettled(const std::vector<double>& timesS, const std::vector<double>& 
         {
             continue;
         }
-
         const size_t bin = std::min(static_cast<size_t>((timesS[i] - begin) / width), bins - 1);
         sums[bin] += powersW[i];
         ++counts[bin];
     }
 
     std::vector<double> means;
-
     for (size_t b = 0; b < bins; ++b)
     {
         if (counts[b] == 0)
         {
-            return false; // a gap in the samples: not judged settled
+            return false;
         }
-
         means.push_back(sums[b] / static_cast<double>(counts[b]));
     }
 
     double mean = 0.0;
-
     for (const double value : means)
     {
         mean += value / static_cast<double>(means.size());
     }
 
     double variance = 0.0;
-
     for (const double value : means)
     {
         variance += (value - mean) * (value - mean) / static_cast<double>(means.size() - 1);
     }
 
     const double sem = std::sqrt(variance / static_cast<double>(means.size()));
-    double first = 0.0;
-    double second = 0.0;
-
-    // The two halves: by the energy counter (average power over each) where it is there, else by the bin means.
     const auto energyAt = [&](const double t)
     {
         const auto it = std::lower_bound(timesS.cbegin(), timesS.cend(), t);
@@ -241,6 +236,8 @@ bool PowerSettled(const std::vector<double>& timesS, const std::vector<double>& 
     const auto [t1, e1] = energyAt(begin + tailS / 2.0);
     const auto [t2, e2] = energyAt(end);
 
+    double first = 0.0;
+    double second = 0.0;
     if (useEnergy && !std::isnan(e0) && !std::isnan(e1) && !std::isnan(e2) && t1 > t0 && t2 > t1)
     {
         first = (e1 - e0) / (t1 - t0);
@@ -249,7 +246,6 @@ bool PowerSettled(const std::vector<double>& timesS, const std::vector<double>& 
     else
     {
         const size_t half = means.size() / 2;
-
         for (size_t b = 0; b < means.size(); ++b)
         {
             (b < half ? first : second) += means[b] / static_cast<double>(b < half ? half : means.size() - half);
@@ -263,6 +259,33 @@ bool PowerSettled(const std::vector<double>& timesS, const std::vector<double>& 
 nlohmann::json ToJson(const double value)
 {
     return std::isnan(value) ? nlohmann::json() : nlohmann::json(value);
+}
+
+void WriteCompactJson(const nlohmann::json& table, const std::string& file)
+{
+    std::ofstream output(file);
+    std::string separator = "{\n";
+
+    for (const auto& [key, value] : table.items())
+    {
+        output << separator << " " << nlohmann::json(key).dump() << ": ";
+        separator = ",\n";
+
+        if (!value.is_array() || value.empty())
+        {
+            output << value.dump();
+            continue;
+        }
+
+        std::string inner = "[\n";
+        for (const auto& element : value)
+        {
+            output << inner << "  " << element.dump();
+            inner = ",\n";
+        }
+        output << "\n ]";
+    }
+    output << "\n}\n";
 }
 
 uint32_t FloatBits(const float value)
@@ -305,4 +328,95 @@ Line FitLine(const std::vector<std::pair<double, double>>& points)
     line.intercept = meanY - line.slope * meanX;
     line.r2 = points.size() >= 3 && syy > 0.0 ? sxy * sxy / (sxx * syy) : NaN;
     return line;
+}
+
+std::vector<std::string> SplitCsvLine(const std::string& line)
+{
+    std::vector<std::string> cells;
+    std::istringstream stream(line);
+    std::string cell;
+
+    while (std::getline(stream, cell, ','))
+    {
+        cells.push_back(cell);
+    }
+    if (!line.empty() && line.back() == ',')
+    {
+        cells.emplace_back();
+    }
+    return cells;
+}
+
+size_t CsvTable::ColumnIndex(const std::string& name) const
+{
+    const auto found = columns.find(name);
+    if (found == columns.cend())
+    {
+        throw std::runtime_error("the CSV has no column " + name);
+    }
+    return found->second;
+}
+
+std::string CsvTable::Cell(const std::vector<std::string>& row, const std::string& name) const
+{
+    const auto found = columns.find(name);
+    return found != columns.cend() && found->second < row.size() ? row[found->second] : "";
+}
+
+double CsvTable::Number(const std::vector<std::string>& row, const size_t index)
+{
+    if (index >= row.size() || row[index].empty())
+    {
+        return NaN;
+    }
+    try
+    {
+        return std::stod(row[index]);
+    }
+    catch (const std::exception&)
+    {
+        return NaN;
+    }
+}
+
+CsvTable ReadCsvTable(const std::string& file, const bool repairUnquotedNotes)
+{
+    std::ifstream input(file);
+    if (!input)
+    {
+        throw std::runtime_error("Unable to open " + file);
+    }
+
+    CsvTable table;
+    std::string line;
+    std::getline(input, line);
+    StripCr(line);
+    table.header = SplitCsvLine(line);
+
+    for (size_t i = 0; i < table.header.size(); ++i)
+    {
+        table.columns[table.header[i]] = i;
+    }
+
+    const bool canRepairNote = repairUnquotedNotes && table.HasColumn("note");
+    const size_t noteIndex = canRepairNote ? table.columns.at("note") : 0;
+
+    while (std::getline(input, line))
+    {
+        StripCr(line);
+        if (line.empty())
+        {
+            continue;
+        }
+
+        std::vector<std::string> cells = SplitCsvLine(line);
+        while (canRepairNote && cells.size() > table.header.size())
+        {
+            cells[noteIndex] += "," + cells[noteIndex + 1];
+            cells.erase(cells.begin() + static_cast<std::ptrdiff_t>(noteIndex) + 1);
+        }
+        table.rows.push_back(std::move(cells));
+    }
+
+    return table;
 }

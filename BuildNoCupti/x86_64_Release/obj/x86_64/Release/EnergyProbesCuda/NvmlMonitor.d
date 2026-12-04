@@ -171,12 +171,9 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/NvmlMonitor.o: \
  /usr/include/c++/9/tr1/modified_bessel_func.tcc \
  /usr/include/c++/9/tr1/poly_hermite.tcc \
  /usr/include/c++/9/tr1/poly_laguerre.tcc \
- /usr/include/c++/9/tr1/riemann_zeta.tcc /usr/include/c++/9/cstring \
- /usr/include/string.h /usr/include/strings.h \
- /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
- /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
- /usr/include/c++/9/fstream /usr/include/c++/9/istream \
- /usr/include/c++/9/ios /usr/include/c++/9/bits/ios_base.h \
+ /usr/include/c++/9/tr1/riemann_zeta.tcc /usr/include/c++/9/fstream \
+ /usr/include/c++/9/istream /usr/include/c++/9/ios \
+ /usr/include/c++/9/bits/ios_base.h \
  /usr/include/c++/9/bits/locale_classes.h \
  /usr/include/c++/9/bits/locale_classes.tcc \
  /usr/include/c++/9/system_error \
@@ -195,8 +192,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/NvmlMonitor.o: \
  /usr/include/x86_64-linux-gnu/c++/9/bits/basic_file.h \
  /usr/include/x86_64-linux-gnu/c++/9/bits/c++io.h \
  /usr/include/c++/9/bits/fstream.tcc /usr/include/c++/9/iostream \
- /usr/include/c++/9/map /usr/include/c++/9/bits/stl_tree.h \
- /usr/include/c++/9/bits/stl_map.h /usr/include/c++/9/bits/stl_multimap.h \
  /usr/local/cuda/include/cuda.h /usr/include/c++/9/stdlib.h \
  ../Examples/EnergyProbes/NvmlMonitor.h /usr/include/c++/9/atomic \
  /usr/include/c++/9/bits/atomic_base.h \
@@ -218,7 +213,9 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/NvmlMonitor.o: \
  /usr/include/c++/9/bits/stl_numeric.h \
  /usr/include/c++/9/pstl/glue_numeric_defs.h \
  /usr/include/c++/9/forward_list /usr/include/c++/9/bits/forward_list.h \
- /usr/include/c++/9/bits/forward_list.tcc /usr/include/c++/9/valarray \
+ /usr/include/c++/9/bits/forward_list.tcc /usr/include/c++/9/map \
+ /usr/include/c++/9/bits/stl_tree.h /usr/include/c++/9/bits/stl_map.h \
+ /usr/include/c++/9/bits/stl_multimap.h /usr/include/c++/9/valarray \
  /usr/include/c++/9/bits/valarray_array.h \
  /usr/include/c++/9/bits/valarray_array.tcc \
  /usr/include/c++/9/bits/valarray_before.h \
@@ -227,8 +224,12 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/NvmlMonitor.o: \
  /usr/include/c++/9/bits/gslice.h /usr/include/c++/9/bits/gslice_array.h \
  /usr/include/c++/9/bits/mask_array.h \
  /usr/include/c++/9/bits/indirect_array.h /usr/include/c++/9/cassert \
- /usr/include/assert.h ../Source/Ktt.h ../Source/Tuner.h \
- ../Source/KttPlatform.h ../Source/ComputeEngine/ComputeApi.h \
+ /usr/include/assert.h /usr/include/c++/9/cstring /usr/include/string.h \
+ /usr/include/strings.h \
+ /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
+ /usr/include/x86_64-linux-gnu/bits/string_fortified.h ../Source/Ktt.h \
+ ../Source/Tuner.h ../Source/KttPlatform.h \
+ ../Source/ComputeEngine/ComputeApi.h \
  ../Source/ComputeEngine/GlobalSizeType.h \
  ../Source/Kernel/ModifierAction.h ../Source/Kernel/ModifierDimension.h \
  ../Source/Kernel/ModifierType.h \
@@ -727,16 +728,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/NvmlMonitor.o: \
 
 /usr/include/c++/9/tr1/riemann_zeta.tcc:
 
-/usr/include/c++/9/cstring:
-
-/usr/include/string.h:
-
-/usr/include/strings.h:
-
-/usr/include/x86_64-linux-gnu/bits/strings_fortified.h:
-
-/usr/include/x86_64-linux-gnu/bits/string_fortified.h:
-
 /usr/include/c++/9/fstream:
 
 /usr/include/c++/9/istream:
@@ -792,14 +783,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/NvmlMonitor.o: \
 /usr/include/c++/9/bits/fstream.tcc:
 
 /usr/include/c++/9/iostream:
-
-/usr/include/c++/9/map:
-
-/usr/include/c++/9/bits/stl_tree.h:
-
-/usr/include/c++/9/bits/stl_map.h:
-
-/usr/include/c++/9/bits/stl_multimap.h:
 
 /usr/local/cuda/include/cuda.h:
 
@@ -863,6 +846,14 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/NvmlMonitor.o: \
 
 /usr/include/c++/9/bits/forward_list.tcc:
 
+/usr/include/c++/9/map:
+
+/usr/include/c++/9/bits/stl_tree.h:
+
+/usr/include/c++/9/bits/stl_map.h:
+
+/usr/include/c++/9/bits/stl_multimap.h:
+
 /usr/include/c++/9/valarray:
 
 /usr/include/c++/9/bits/valarray_array.h:
@@ -886,6 +877,16 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/NvmlMonitor.o: \
 /usr/include/c++/9/cassert:
 
 /usr/include/assert.h:
+
+/usr/include/c++/9/cstring:
+
+/usr/include/string.h:
+
+/usr/include/strings.h:
+
+/usr/include/x86_64-linux-gnu/bits/strings_fortified.h:
+
+/usr/include/x86_64-linux-gnu/bits/string_fortified.h:
 
 ../Source/Ktt.h:
 

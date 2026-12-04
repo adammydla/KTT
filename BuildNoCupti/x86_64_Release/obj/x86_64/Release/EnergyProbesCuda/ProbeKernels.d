@@ -201,9 +201,10 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/ProbeKernels.o: \
  /usr/include/c++/9/bits/stl_multiset.h /usr/include/c++/9/sstream \
  /usr/include/c++/9/bits/sstream.tcc /usr/local/cuda/include/cuda.h \
  /usr/include/c++/9/stdlib.h ../Examples/EnergyProbes/CounterTable.h \
- ../Examples/EnergyProbes/ProbeKernels.h /usr/include/c++/9/map \
- /usr/include/c++/9/bits/stl_map.h /usr/include/c++/9/bits/stl_multimap.h \
- ../Source/Ktt.h ../Source/Tuner.h /usr/include/c++/9/memory \
+ /usr/include/c++/9/map /usr/include/c++/9/bits/stl_map.h \
+ /usr/include/c++/9/bits/stl_multimap.h \
+ ../Examples/EnergyProbes/ProbeKernels.h ../Source/Ktt.h \
+ ../Source/Tuner.h /usr/include/c++/9/memory \
  /usr/include/c++/9/bits/stl_raw_storage_iter.h \
  /usr/include/c++/9/ext/concurrence.h \
  /usr/include/c++/9/bits/unique_ptr.h \
@@ -819,13 +820,13 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/ProbeKernels.o: \
 
 ../Examples/EnergyProbes/CounterTable.h:
 
-../Examples/EnergyProbes/ProbeKernels.h:
-
 /usr/include/c++/9/map:
 
 /usr/include/c++/9/bits/stl_map.h:
 
 /usr/include/c++/9/bits/stl_multimap.h:
+
+../Examples/EnergyProbes/ProbeKernels.h:
 
 ../Source/Ktt.h:
 

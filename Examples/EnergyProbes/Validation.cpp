@@ -6,7 +6,6 @@
 #include <map>
 #include <set>
 #include <sstream>
-#include <variant>
 
 #include <Ktt.h>
 
@@ -14,50 +13,39 @@
 #include "CounterTable.h"
 #include "EnergyTuner.h"
 #include "GpuSession.h"
+#include "Modes.h"
 #include "ProbeKernels.h"
-#include "Validation.h"
 #include "ValidationKernels.h"
 
 namespace
 {
 
-// Configurations of one kernel between two sleep baselines in a --validate sweep.
 constexpr size_t ValidationSleepEvery = 50;
 
-// The energy per launch of a measured configuration: the baseline over the kernel's time plus the power above it over
-// the wall time, plus what the GPU draws below the baseline between launches (gapBelowBaselineW) over that gap. Every
-// launch through KTT waits for its NVML hook (a context synchronisation and a sampling thread, about 0.6 ms on an RTX
-// 3090), and the GPU idles meanwhile at its context-idle power, about 6 W below the sleep baseline (measured with an
-// empty kernel in every run). The kernel time is the counter gpu__time_duration (CounterKernelS); KTT's own time per
-// launch, which includes the hook, is written as ktt_kernel_s. Before 2026-11-17 the kernel time was KTT's and the gap
-// was taken at the baseline: a 0.2 ms kernel counted 0.8 ms, and its energy above the baseline 6 W x 0.6 ms too little.
-// The busy fraction (kernel time / wall time) is written too. The baseline model is
-// written with every row (mean power, its temperature, slope; slope 0 = no temperature model), so that the tools can
-// move the baseline with another slope when this run's sleeps spanned too few degrees.
+std::vector<std::string> CollectCanonicalCounterNames(const std::vector<TunedConfiguration>& rows)
+{
+    std::set<std::string> names;
+    for (const auto& row : rows)
+    {
+        for (const auto& [counter, _] : row.counters)
+        {
+            names.insert(CanonicalCounter(counter));
+        }
+    }
+    return std::vector<std::string>(names.cbegin(), names.cend());
+}
+
 void WriteValidationCsv(const std::vector<TunedConfiguration>& rows, const std::vector<TraceSummary>& traces,
     const BaselineModel& baseline, const double gapBelowBaselineW, const std::string& file)
 {
-    std::set<std::string> counterNames;
-
-    for (const auto& row : rows)
-    {
-        for (const auto& counter : row.counters)
-        {
-            counterNames.insert(CanonicalCounter(counter.first));
-        }
-    }
-
+    const std::vector<std::string> counterNames = CollectCanonicalCounterNames(rows);
     std::ofstream output(file);
     output << "kernel,configuration,valid,wall_s,kernel_s,busy,power_w,sm_clock_mhz,memory_clock_mhz,temperature_c,fan_pct,"
         << "clock_limiters,baseline_w,baseline_mean_w,baseline_temperature_c,baseline_slope_w_per_c,dynamic_energy_j,"
         << "energy_j,ktt_kernel_s,gap_below_baseline_w,note";
-
-    for (const auto& name : counterNames)
-    {
-        output << "," << name;
-    }
-
+    WriteCounterHeader(output, counterNames);
     output << "\n";
+
     std::cout << "\nValidation kernels (per launch; baseline " << Fixed(baseline.meanW, 1) << " W at "
         << Fixed(baseline.meanTemperatureC, 1) << " C, " << Fixed(baseline.slopeWPerC, 2) << " W/C):\n  " << std::left
         << std::setw(14) << "kernel" << std::right << std::setw(10) << "t [ms]" << std::setw(7) << "busy" << std::setw(9)
@@ -87,20 +75,9 @@ void WriteValidationCsv(const std::vector<TunedConfiguration>& rows, const std::
             << "," << CsvValue(baseline.meanTemperatureC) << "," << CsvValue(baseline.temperatureModel ? baseline.slopeWPerC : 0.0)
             << "," << CsvValue(dynamicJ) << "," << CsvValue(energyJ) << "," << CsvValue(row.measuredKttS) << ","
             << CsvValue(gapBelowBaselineW) << "," << CsvText(note);
-
-        for (const auto& name : counterNames)
-        {
-            double value = NaN;
-
-            for (const auto& counter : row.counters)
-            {
-                value = CanonicalCounter(counter.first) == name ? counter.second : value;
-            }
-
-            output << "," << CsvValue(value);
-        }
-
+        WriteCounterCells(output, counterNames, CanonicalizeCounters(row.counters));
         output << "\n";
+
         std::cout << "  " << std::left << std::setw(14) << row.kernel << std::right << std::setw(10)
             << Fixed(row.measuredS * 1e3, 2) << std::setw(6) << Fixed(100.0 * row.busy, 0) << "%" << std::setw(9)
             << Fixed(row.measuredPowerW, 1) << std::setw(9) << Fixed(row.measuredPowerW - baselineW, 1) << std::setw(10)
@@ -109,8 +86,6 @@ void WriteValidationCsv(const std::vector<TunedConfiguration>& rows, const std::
     }
 }
 
-// A configuration of `kernel` from its text "NAME=VALUE NAME=VALUE ..." (TunedConfiguration::configuration). KTT wants
-// each value in the type of its parameter, which the text does not say: the types are tried in turn.
 ktt::KernelConfiguration ParseConfiguration(ktt::Tuner& tuner, const ktt::KernelId kernel, const std::string& text)
 {
     ktt::ParameterInput input;
@@ -120,7 +95,6 @@ ktt::KernelConfiguration ParseConfiguration(ktt::Tuner& tuner, const ktt::Kernel
     while (stream >> pair)
     {
         const size_t equals = pair.find('=');
-
         if (equals == std::string::npos)
         {
             throw std::runtime_error("not a configuration: " + text);
@@ -129,32 +103,24 @@ ktt::KernelConfiguration ParseConfiguration(ktt::Tuner& tuner, const ktt::Kernel
         const std::string name = pair.substr(0, equals);
         const std::string value = pair.substr(equals + 1);
         std::vector<ktt::ParameterValue> candidates;
-
         try
         {
             candidates.emplace_back(static_cast<uint64_t>(std::stoull(value)));
             candidates.emplace_back(static_cast<int64_t>(std::stoll(value)));
         }
-        catch (const std::exception&)
-        {
-        }
-
+        catch (const std::exception&) {}
         try
         {
             candidates.emplace_back(std::stod(value));
         }
-        catch (const std::exception&)
-        {
-        }
-
+        catch (const std::exception&) {}
         if (value == "true" || value == "false")
         {
             candidates.emplace_back(value == "true");
         }
-
         candidates.emplace_back(value);
-        bool found = false;
 
+        bool found = false;
         for (const auto& candidate : candidates)
         {
             try
@@ -164,43 +130,20 @@ ktt::KernelConfiguration ParseConfiguration(ktt::Tuner& tuner, const ktt::Kernel
                 found = true;
                 break;
             }
-            catch (const std::exception&)
-            {
-            }
+            catch (const std::exception&) {}
         }
-
         if (!found)
         {
             throw std::runtime_error("no value of parameter " + name + " fits " + value);
         }
     }
-
     return tuner.CreateConfiguration(kernel, input);
 }
 
-} // namespace
-
-// The kernels and configurations of an earlier --validate run (its PREFIX_validation.csv), in its order: valid rows, the
-// first measurement of each (--recount, --validate-from).
-static std::pair<std::vector<std::string>, std::map<std::string, std::vector<std::string>>> RunConfigurations(
-    const std::string& file)
+std::pair<std::vector<std::string>, std::map<std::string, std::vector<std::string>>> RunConfigurations(const std::string& file)
 {
-    std::ifstream input(file);
-
-    if (!input)
-    {
-        throw std::runtime_error("Unable to open " + file);
-    }
-
-    std::string line;
-    std::getline(input, line);
-
-    if (!line.empty() && line.back() == '\r') // a CSV with Windows line ends
-    {
-        line.pop_back();
-    }
-
-    if (line.rfind("kernel,configuration,valid,", 0) != 0)
+    const CsvTable table = ReadCsvTable(file, false);
+    if (table.header.size() < 4 || table.header[0] != "kernel" || table.header[1] != "configuration" || table.header[2] != "valid")
     {
         throw std::runtime_error(file + " is not the CSV of a --validate run");
     }
@@ -208,41 +151,26 @@ static std::pair<std::vector<std::string>, std::map<std::string, std::vector<std
     std::vector<std::string> kernels;
     std::map<std::string, std::vector<std::string>> configurations;
 
-    while (std::getline(input, line))
+    for (const auto& cells : table.rows)
     {
-        if (!line.empty() && line.back() == '\r')
-        {
-            line.pop_back();
-        }
-
-        std::istringstream cells(line);
-        std::string kernel;
-        std::string configuration;
-        std::string valid;
-        std::getline(cells, kernel, ',');
-        std::getline(cells, configuration, ',');
-        std::getline(cells, valid, ',');
-
-        if (valid != "1" || kernel.empty())
+        if (cells.size() < 3 || cells[2] != "1" || cells[0].empty())
         {
             continue;
         }
-
-        auto& list = configurations[kernel];
-
+        auto& list = configurations[cells[0]];
         if (list.empty())
         {
-            kernels.push_back(kernel);
+            kernels.push_back(cells[0]);
         }
-
-        if (std::find(list.cbegin(), list.cend(), configuration) == list.cend())
+        if (std::find(list.cbegin(), list.cend(), cells[1]) == list.cend())
         {
-            list.push_back(configuration);
+            list.push_back(cells[1]);
         }
     }
-
     return {kernels, configurations};
 }
+
+} // namespace
 
 int RunRecount(const Options& options)
 {
@@ -258,57 +186,30 @@ int RunRecount(const Options& options)
         const ValidationKernel kernel = AddValidationKernel(tuner, name, kernelPrefix + "../Examples/");
         energy.AddKernel(name, kernel.kernel, kernel.definition, kernel.compilerOptions);
         std::vector<ktt::KernelConfiguration> parsed;
-
         for (const auto& text : configurations.at(name))
         {
             parsed.push_back(ParseConfiguration(tuner, kernel.kernel, text));
         }
-
         std::cout << "  " << name << ": " << parsed.size() << " configurations" << std::endl;
         energy.TimeConfigurations(name, parsed);
     }
 
     const std::vector<TunedConfiguration> rows = energy.CollectCounters(ModelCounters(options.counterTable,
         session.GetHardware().ComputeCapability()), options.outputPrefix);
-    std::set<std::string> counterNames;
-
-    for (const auto& row : rows)
-    {
-        for (const auto& counter : row.counters)
-        {
-            counterNames.insert(CanonicalCounter(counter.first));
-        }
-    }
+    const std::vector<std::string> counterNames = CollectCanonicalCounterNames(rows);
 
     const std::string file = options.outputPrefix + "_recount.csv";
     std::ofstream output(file);
     output << "kernel,configuration,kernel_s,ktt_kernel_s,note";
-
-    for (const auto& name : counterNames)
-    {
-        output << "," << name;
-    }
-
+    WriteCounterHeader(output, counterNames);
     output << "\n";
-    size_t counted = 0;
 
+    size_t counted = 0;
     for (const auto& row : rows)
     {
         output << CsvText(row.kernel) << "," << CsvText(row.configuration) << "," << CsvValue(row.kernelS) << ","
             << CsvValue(row.kttKernelS) << "," << CsvText(row.note);
-
-        for (const auto& name : counterNames)
-        {
-            double value = NaN;
-
-            for (const auto& counter : row.counters)
-            {
-                value = CanonicalCounter(counter.first) == name ? counter.second : value;
-            }
-
-            output << "," << CsvValue(value);
-        }
-
+        WriteCounterCells(output, counterNames, CanonicalizeCounters(row.counters));
         output << "\n";
         counted += row.counters.empty() ? 0 : 1;
     }
@@ -317,38 +218,20 @@ int RunRecount(const Options& options)
     return counted == rows.size() ? 0 : 1;
 }
 
-// The passes are EnergyTuner's (the time and the CUPTI counters of random configurations, then NVML's power of each over
-// back-to-back launches), with a sleep baseline before the first kernel's power measurements, after every kernel's, and
-// every ValidationSleepEvery configurations within a kernel.
-// The counters come first: profiling replays the kernel and raises power, so it must not run between the power
-// measurements of a kernel and their baseline.
 int RunValidation(const Options& options)
 {
     GpuSession session(options);
     session.OpenMonitor();
     NvmlMonitor* const monitor = session.GetMonitor();
-
-    if (monitor == nullptr)
-    {
-        throw std::runtime_error("--validate needs the NVML monitor");
-    }
-
-    if (options.powerReading == "buffer" && !monitor->HasSampleBuffer())
-    {
-        std::cout << "WARNING: this GPU keeps no NVML power sample buffer; the measurements use nvmlDeviceGetPowerUsage\n";
-    }
-
-    const bool buffer = UseSampleBuffer(options, false, monitor->HasSampleBuffer());
-    const uint64_t measureMs = MeasureMs(options, false, buffer);
+    const auto [buffer, measureMs] = PreparePowerMeasurement(options, monitor, false, "--validate");
     const double measureS = static_cast<double>(measureMs) * 1e-3;
+
     std::cout << "Validation: " << (options.validateFromCsv.empty() ? std::to_string(options.validateConfigs) + " random"
         : "the earlier run's") << " configurations each of";
-
     for (const auto& name : options.validate)
     {
         std::cout << " " << name;
     }
-
     std::cout << ": time and CUPTI counters, then " << measureMs << " ms of power measurement per configuration ("
         << (buffer ? "NVML's sample buffer" : "nvmlDeviceGetPowerUsage") << "), with a sleep baseline before and after "
         << "every kernel (and every " << ValidationSleepEvery << " configurations within one)\n";
@@ -359,7 +242,6 @@ int RunValidation(const Options& options)
     const ktt::KernelId warmup = session.CreateKernel("warmup", baseline.spin, Configure{}, false, baseline.counts);
     SleepBaselines sleeps(session, baseline.sleep, baseline.counts, options.validate.size() + 1);
 
-    // The meter keeps the whole trace summary of the last measurement (clocks, fan, limiters) for the CSV.
     std::string label;
     TraceSummary trace;
     PowerMeter meter;
@@ -372,15 +254,12 @@ int RunValidation(const Options& options)
     EnergyTuner energy(tuner, meter);
 
     SetValidationData(options.validateData);
-
     if (options.validateData != "example")
     {
         std::cout << "Input data of the kernels: " << options.validateData << "\n";
     }
 
-    // --validate-from: the configurations of an earlier run, instead of random ones.
     std::map<std::string, std::vector<std::string>> replay;
-
     if (!options.validateFromCsv.empty())
     {
         replay = RunConfigurations(options.validateFromCsv).second;
@@ -388,14 +267,12 @@ int RunValidation(const Options& options)
     }
 
     std::map<std::string, ktt::KernelId> kernelIds;
-
     for (const auto& name : options.validate)
     {
         const ValidationKernel kernel = AddValidationKernel(tuner, name, kernelPrefix + "../Examples/");
         energy.AddKernel(name, kernel.kernel, kernel.definition, kernel.compilerOptions);
         tuner.SetSearcher(kernel.kernel, std::make_unique<ktt::RandomSearcher>());
         kernelIds[name] = kernel.kernel;
-
         if (!options.validateFromCsv.empty() && replay[name].empty())
         {
             throw std::runtime_error(options.validateFromCsv + " has no valid configuration of " + name);
@@ -410,20 +287,16 @@ int RunValidation(const Options& options)
     for (const auto& name : options.validate)
     {
         std::cout << "\n=== Validation kernel " << name << ": time ===" << std::endl;
-
         if (options.validateFromCsv.empty())
         {
             energy.TimeConfigurations(name, options.validateConfigs);
             continue;
         }
-
         std::vector<ktt::KernelConfiguration> parsed;
-
         for (const auto& text : replay.at(name))
         {
             parsed.push_back(ParseConfiguration(tuner, kernelIds.at(name), text));
         }
-
         std::cout << "  " << parsed.size() << " configurations from " << options.validateFromCsv << std::endl;
         energy.TimeConfigurations(name, parsed);
     }
@@ -435,11 +308,9 @@ int RunValidation(const Options& options)
     session.WarmUp(warmup);
     sleeps.RunNext();
 
-    // The power between launches: the empty kernel, right after the first baseline.
     const auto gapRow = std::find_if(rows.begin(), rows.end(), [](const TunedConfiguration& r) { return r.kernel == LaunchGapKernel; });
     double gapPowerW = NaN;
     double gapTemperatureC = NaN;
-
     if (gapRow != rows.end() && gapRow->kttKernelS > 0.0)
     {
         std::cout << "\n=== Power between launches (empty kernel) ===" << std::endl;
@@ -448,7 +319,6 @@ int RunValidation(const Options& options)
         gapPowerW = gapRow->measuredPowerW;
         gapTemperatureC = gapRow->measuredTemperatureC;
     }
-
     if (gapRow != rows.end())
     {
         traces.erase(traces.begin() + (gapRow - rows.begin()));
@@ -458,7 +328,7 @@ int RunValidation(const Options& options)
     for (const auto& name : options.validate)
     {
         std::cout << "\n=== Validation kernel " << name << ": power ===" << std::endl;
-        const size_t total = static_cast<size_t>(std::count_if(rows.cbegin(), rows.cend(),
+        const auto total = static_cast<size_t>(std::count_if(rows.cbegin(), rows.cend(),
             [&name](const auto& row) { return row.kernel == name && row.kernelS > 0.0; }));
         size_t measured = 0;
 
@@ -470,17 +340,12 @@ int RunValidation(const Options& options)
                 energy.MeasurePower(rows[i], measureS);
                 traces[i] = trace;
                 ++measured;
-
-                // A long sweep of one kernel gets a sleep baseline every ValidationSleepEvery configurations, so that
-                // the baseline follows the temperature and fans over it (2026-11-27: a 250-configuration sweep had two
-                // sleeps, too few for a slope, while its fans went from 61 to 75 %).
                 if (measured % ValidationSleepEvery == 0 && measured < total)
                 {
                     sleeps.RunNext();
                 }
             }
         }
-
         sleeps.RunNext();
     }
 
@@ -496,10 +361,7 @@ int RunValidation(const Options& options)
         return 1;
     }
 
-    // How far below the baseline the GPU draws between launches; 0 (the gap at the baseline, as before 2026-11-17) when
-    // the empty kernel could not be measured.
     double gapBelowBaselineW = model.At(gapTemperatureC) - gapPowerW;
-
     if (std::isnan(gapBelowBaselineW))
     {
         std::cout << "WARNING: the power between launches was not measured; it is taken at the baseline.\n";

@@ -147,9 +147,35 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Analysis.o: \
  /usr/include/c++/9/bits/stl_uninitialized.h \
  /usr/include/c++/9/bits/stl_vector.h \
  /usr/include/c++/9/bits/stl_bvector.h /usr/include/c++/9/bits/vector.tcc \
- /usr/include/c++/9/pstl/execution_defs.h /usr/include/c++/9/map \
- /usr/include/c++/9/bits/stl_tree.h /usr/include/c++/9/bits/stl_map.h \
- /usr/include/c++/9/bits/stl_multimap.h \
+ /usr/include/c++/9/pstl/execution_defs.h /usr/include/c++/9/iomanip \
+ /usr/include/c++/9/bits/ios_base.h \
+ /usr/include/c++/9/bits/locale_classes.h \
+ /usr/include/c++/9/bits/locale_classes.tcc \
+ /usr/include/c++/9/system_error \
+ /usr/include/x86_64-linux-gnu/c++/9/bits/error_constants.h \
+ /usr/include/c++/9/locale /usr/include/c++/9/bits/locale_facets.h \
+ /usr/include/c++/9/cwctype /usr/include/wctype.h \
+ /usr/include/x86_64-linux-gnu/bits/wctype-wchar.h \
+ /usr/include/x86_64-linux-gnu/c++/9/bits/ctype_base.h \
+ /usr/include/c++/9/streambuf /usr/include/c++/9/bits/streambuf.tcc \
+ /usr/include/c++/9/bits/streambuf_iterator.h \
+ /usr/include/x86_64-linux-gnu/c++/9/bits/ctype_inline.h \
+ /usr/include/c++/9/bits/locale_facets.tcc \
+ /usr/include/c++/9/bits/locale_facets_nonio.h /usr/include/c++/9/ctime \
+ /usr/include/x86_64-linux-gnu/c++/9/bits/time_members.h \
+ /usr/include/x86_64-linux-gnu/c++/9/bits/messages_members.h \
+ /usr/include/libintl.h /usr/include/c++/9/bits/codecvt.h \
+ /usr/include/c++/9/bits/locale_facets_nonio.tcc \
+ /usr/include/c++/9/bits/locale_conv.h \
+ /usr/include/c++/9/bits/unique_ptr.h \
+ /usr/include/c++/9/bits/quoted_string.h /usr/include/c++/9/sstream \
+ /usr/include/c++/9/istream /usr/include/c++/9/ios \
+ /usr/include/c++/9/bits/basic_ios.h \
+ /usr/include/c++/9/bits/basic_ios.tcc /usr/include/c++/9/ostream \
+ /usr/include/c++/9/bits/ostream.tcc /usr/include/c++/9/bits/istream.tcc \
+ /usr/include/c++/9/bits/sstream.tcc /usr/include/c++/9/iostream \
+ /usr/include/c++/9/map /usr/include/c++/9/bits/stl_tree.h \
+ /usr/include/c++/9/bits/stl_map.h /usr/include/c++/9/bits/stl_multimap.h \
  ../Examples/EnergyProbes/Analysis.h /usr/include/c++/9/cmath \
  /usr/include/math.h /usr/include/x86_64-linux-gnu/bits/math-vector.h \
  /usr/include/x86_64-linux-gnu/bits/libm-simd-decl-stubs.h \
@@ -175,27 +201,9 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Analysis.o: \
  /usr/include/c++/9/tr1/riemann_zeta.tcc \
  ../Examples/EnergyProbes/Common.h ../Libraries/Json-3.9.1/json.hpp \
  /usr/include/c++/9/cstddef /usr/include/c++/9/iterator \
- /usr/include/c++/9/ostream /usr/include/c++/9/ios \
- /usr/include/c++/9/bits/ios_base.h \
- /usr/include/c++/9/bits/locale_classes.h \
- /usr/include/c++/9/bits/locale_classes.tcc \
- /usr/include/c++/9/system_error \
- /usr/include/x86_64-linux-gnu/c++/9/bits/error_constants.h \
- /usr/include/c++/9/streambuf /usr/include/c++/9/bits/streambuf.tcc \
- /usr/include/c++/9/bits/basic_ios.h \
- /usr/include/c++/9/bits/locale_facets.h /usr/include/c++/9/cwctype \
- /usr/include/wctype.h /usr/include/x86_64-linux-gnu/bits/wctype-wchar.h \
- /usr/include/x86_64-linux-gnu/c++/9/bits/ctype_base.h \
- /usr/include/c++/9/bits/streambuf_iterator.h \
- /usr/include/x86_64-linux-gnu/c++/9/bits/ctype_inline.h \
- /usr/include/c++/9/bits/locale_facets.tcc \
- /usr/include/c++/9/bits/basic_ios.tcc \
- /usr/include/c++/9/bits/ostream.tcc /usr/include/c++/9/istream \
- /usr/include/c++/9/bits/istream.tcc \
  /usr/include/c++/9/bits/stream_iterator.h /usr/include/c++/9/memory \
  /usr/include/c++/9/bits/stl_raw_storage_iter.h \
  /usr/include/c++/9/ext/concurrence.h \
- /usr/include/c++/9/bits/unique_ptr.h \
  /usr/include/c++/9/bits/shared_ptr.h \
  /usr/include/c++/9/bits/shared_ptr_base.h \
  /usr/include/c++/9/bits/allocated_ptr.h \
@@ -220,14 +228,9 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Analysis.o: \
  /usr/include/strings.h \
  /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
  /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
- ../Examples/EnergyProbes/Rows.h ../Examples/EnergyProbes/NvmlMonitor.h \
- /usr/include/c++/9/atomic /usr/include/c++/9/mutex \
- /usr/include/c++/9/chrono /usr/include/c++/9/ratio \
- /usr/include/c++/9/ctime /usr/include/c++/9/bits/parse_numbers.h \
- /usr/include/c++/9/bits/std_mutex.h \
- /usr/include/c++/9/bits/unique_lock.h /usr/include/c++/9/thread \
- /usr/local/cuda/include/nvml.h ../Source/Ktt.h ../Source/Tuner.h \
- ../Source/KttPlatform.h ../Source/ComputeEngine/ComputeApi.h \
+ ../Examples/EnergyProbes/Hardware.h ../Examples/EnergyProbes/Options.h \
+ ../Source/Ktt.h ../Source/Tuner.h ../Source/KttPlatform.h \
+ ../Source/ComputeEngine/ComputeApi.h \
  ../Source/ComputeEngine/GlobalSizeType.h \
  ../Source/Kernel/ModifierAction.h ../Source/Kernel/ModifierDimension.h \
  ../Source/Kernel/ModifierType.h \
@@ -241,6 +244,7 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Analysis.o: \
  ../Source/Output/TimeConfiguration/TimeUnit.h \
  ../Source/Output/OutputFormat.h ../Source/Utility/Logger/LoggingLevel.h \
  ../Source/KttTypes.h /usr/include/c++/9/variant \
+ /usr/include/c++/9/bits/parse_numbers.h \
  ../Source/Api/Configuration/DimensionVector.h \
  ../Source/Api/Configuration/PreciseMeasurementParameters.h \
  ../Source/Api/Configuration/KernelConfiguration.h \
@@ -283,11 +287,15 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Analysis.o: \
  ../Source/Api/StopCondition/ConfigurationCount.h \
  ../Source/Api/StopCondition/ConfigurationDuration.h \
  ../Source/Api/StopCondition/ConfigurationFraction.h \
- ../Source/Api/StopCondition/TuningDuration.h \
- ../Source/Api/StopCondition/UnionCondition.h \
+ ../Source/Api/StopCondition/TuningDuration.h /usr/include/c++/9/chrono \
+ /usr/include/c++/9/ratio ../Source/Api/StopCondition/UnionCondition.h \
  ../Source/Api/StopCondition/FailureCount.h \
  ../Source/Api/StopCondition/FailureFraction.h \
- ../Source/Api/ComputeInterface.h ../Source/KernelRunner/KernelRunMode.h
+ ../Source/Api/ComputeInterface.h ../Source/KernelRunner/KernelRunMode.h \
+ ../Examples/EnergyProbes/NvmlMonitor.h /usr/include/c++/9/atomic \
+ /usr/include/c++/9/mutex /usr/include/c++/9/bits/std_mutex.h \
+ /usr/include/c++/9/bits/unique_lock.h /usr/include/c++/9/thread \
+ /usr/local/cuda/include/nvml.h ../Examples/EnergyProbes/Rows.h
 
 /usr/include/stdc-predef.h:
 
@@ -667,6 +675,80 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Analysis.o: \
 
 /usr/include/c++/9/pstl/execution_defs.h:
 
+/usr/include/c++/9/iomanip:
+
+/usr/include/c++/9/bits/ios_base.h:
+
+/usr/include/c++/9/bits/locale_classes.h:
+
+/usr/include/c++/9/bits/locale_classes.tcc:
+
+/usr/include/c++/9/system_error:
+
+/usr/include/x86_64-linux-gnu/c++/9/bits/error_constants.h:
+
+/usr/include/c++/9/locale:
+
+/usr/include/c++/9/bits/locale_facets.h:
+
+/usr/include/c++/9/cwctype:
+
+/usr/include/wctype.h:
+
+/usr/include/x86_64-linux-gnu/bits/wctype-wchar.h:
+
+/usr/include/x86_64-linux-gnu/c++/9/bits/ctype_base.h:
+
+/usr/include/c++/9/streambuf:
+
+/usr/include/c++/9/bits/streambuf.tcc:
+
+/usr/include/c++/9/bits/streambuf_iterator.h:
+
+/usr/include/x86_64-linux-gnu/c++/9/bits/ctype_inline.h:
+
+/usr/include/c++/9/bits/locale_facets.tcc:
+
+/usr/include/c++/9/bits/locale_facets_nonio.h:
+
+/usr/include/c++/9/ctime:
+
+/usr/include/x86_64-linux-gnu/c++/9/bits/time_members.h:
+
+/usr/include/x86_64-linux-gnu/c++/9/bits/messages_members.h:
+
+/usr/include/libintl.h:
+
+/usr/include/c++/9/bits/codecvt.h:
+
+/usr/include/c++/9/bits/locale_facets_nonio.tcc:
+
+/usr/include/c++/9/bits/locale_conv.h:
+
+/usr/include/c++/9/bits/unique_ptr.h:
+
+/usr/include/c++/9/bits/quoted_string.h:
+
+/usr/include/c++/9/sstream:
+
+/usr/include/c++/9/istream:
+
+/usr/include/c++/9/ios:
+
+/usr/include/c++/9/bits/basic_ios.h:
+
+/usr/include/c++/9/bits/basic_ios.tcc:
+
+/usr/include/c++/9/ostream:
+
+/usr/include/c++/9/bits/ostream.tcc:
+
+/usr/include/c++/9/bits/istream.tcc:
+
+/usr/include/c++/9/bits/sstream.tcc:
+
+/usr/include/c++/9/iostream:
+
 /usr/include/c++/9/map:
 
 /usr/include/c++/9/bits/stl_tree.h:
@@ -735,50 +817,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Analysis.o: \
 
 /usr/include/c++/9/iterator:
 
-/usr/include/c++/9/ostream:
-
-/usr/include/c++/9/ios:
-
-/usr/include/c++/9/bits/ios_base.h:
-
-/usr/include/c++/9/bits/locale_classes.h:
-
-/usr/include/c++/9/bits/locale_classes.tcc:
-
-/usr/include/c++/9/system_error:
-
-/usr/include/x86_64-linux-gnu/c++/9/bits/error_constants.h:
-
-/usr/include/c++/9/streambuf:
-
-/usr/include/c++/9/bits/streambuf.tcc:
-
-/usr/include/c++/9/bits/basic_ios.h:
-
-/usr/include/c++/9/bits/locale_facets.h:
-
-/usr/include/c++/9/cwctype:
-
-/usr/include/wctype.h:
-
-/usr/include/x86_64-linux-gnu/bits/wctype-wchar.h:
-
-/usr/include/x86_64-linux-gnu/c++/9/bits/ctype_base.h:
-
-/usr/include/c++/9/bits/streambuf_iterator.h:
-
-/usr/include/x86_64-linux-gnu/c++/9/bits/ctype_inline.h:
-
-/usr/include/c++/9/bits/locale_facets.tcc:
-
-/usr/include/c++/9/bits/basic_ios.tcc:
-
-/usr/include/c++/9/bits/ostream.tcc:
-
-/usr/include/c++/9/istream:
-
-/usr/include/c++/9/bits/istream.tcc:
-
 /usr/include/c++/9/bits/stream_iterator.h:
 
 /usr/include/c++/9/memory:
@@ -786,8 +824,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Analysis.o: \
 /usr/include/c++/9/bits/stl_raw_storage_iter.h:
 
 /usr/include/c++/9/ext/concurrence.h:
-
-/usr/include/c++/9/bits/unique_ptr.h:
 
 /usr/include/c++/9/bits/shared_ptr.h:
 
@@ -851,29 +887,9 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Analysis.o: \
 
 /usr/include/x86_64-linux-gnu/bits/string_fortified.h:
 
-../Examples/EnergyProbes/Rows.h:
+../Examples/EnergyProbes/Hardware.h:
 
-../Examples/EnergyProbes/NvmlMonitor.h:
-
-/usr/include/c++/9/atomic:
-
-/usr/include/c++/9/mutex:
-
-/usr/include/c++/9/chrono:
-
-/usr/include/c++/9/ratio:
-
-/usr/include/c++/9/ctime:
-
-/usr/include/c++/9/bits/parse_numbers.h:
-
-/usr/include/c++/9/bits/std_mutex.h:
-
-/usr/include/c++/9/bits/unique_lock.h:
-
-/usr/include/c++/9/thread:
-
-/usr/local/cuda/include/nvml.h:
+../Examples/EnergyProbes/Options.h:
 
 ../Source/Ktt.h:
 
@@ -916,6 +932,8 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Analysis.o: \
 ../Source/KttTypes.h:
 
 /usr/include/c++/9/variant:
+
+/usr/include/c++/9/bits/parse_numbers.h:
 
 ../Source/Api/Configuration/DimensionVector.h:
 
@@ -1023,6 +1041,10 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Analysis.o: \
 
 ../Source/Api/StopCondition/TuningDuration.h:
 
+/usr/include/c++/9/chrono:
+
+/usr/include/c++/9/ratio:
+
 ../Source/Api/StopCondition/UnionCondition.h:
 
 ../Source/Api/StopCondition/FailureCount.h:
@@ -1032,3 +1054,19 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Analysis.o: \
 ../Source/Api/ComputeInterface.h:
 
 ../Source/KernelRunner/KernelRunMode.h:
+
+../Examples/EnergyProbes/NvmlMonitor.h:
+
+/usr/include/c++/9/atomic:
+
+/usr/include/c++/9/mutex:
+
+/usr/include/c++/9/bits/std_mutex.h:
+
+/usr/include/c++/9/bits/unique_lock.h:
+
+/usr/include/c++/9/thread:
+
+/usr/local/cuda/include/nvml.h:
+
+../Examples/EnergyProbes/Rows.h:

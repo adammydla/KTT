@@ -147,7 +147,9 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Tune.o: \
  /usr/include/c++/9/bits/stl_uninitialized.h \
  /usr/include/c++/9/bits/stl_vector.h \
  /usr/include/c++/9/bits/stl_bvector.h /usr/include/c++/9/bits/vector.tcc \
- /usr/include/c++/9/pstl/execution_defs.h /usr/include/c++/9/cmath \
+ /usr/include/c++/9/pstl/execution_defs.h /usr/include/c++/9/chrono \
+ /usr/include/c++/9/ratio /usr/include/c++/9/ctime \
+ /usr/include/c++/9/bits/parse_numbers.h /usr/include/c++/9/cmath \
  /usr/include/math.h /usr/include/x86_64-linux-gnu/bits/math-vector.h \
  /usr/include/x86_64-linux-gnu/bits/libm-simd-decl-stubs.h \
  /usr/include/x86_64-linux-gnu/bits/flt-eval-method.h \
@@ -169,9 +171,7 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Tune.o: \
  /usr/include/c++/9/tr1/modified_bessel_func.tcc \
  /usr/include/c++/9/tr1/poly_hermite.tcc \
  /usr/include/c++/9/tr1/poly_laguerre.tcc \
- /usr/include/c++/9/tr1/riemann_zeta.tcc /usr/include/c++/9/chrono \
- /usr/include/c++/9/ratio /usr/include/c++/9/ctime \
- /usr/include/c++/9/bits/parse_numbers.h /usr/include/c++/9/fstream \
+ /usr/include/c++/9/tr1/riemann_zeta.tcc /usr/include/c++/9/fstream \
  /usr/include/c++/9/istream /usr/include/c++/9/ios \
  /usr/include/c++/9/bits/ios_base.h \
  /usr/include/c++/9/bits/locale_classes.h \
@@ -200,8 +200,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Tune.o: \
  /usr/include/c++/9/bits/unique_ptr.h \
  /usr/include/c++/9/bits/quoted_string.h /usr/include/c++/9/sstream \
  /usr/include/c++/9/bits/sstream.tcc /usr/include/c++/9/iostream \
- /usr/include/c++/9/map /usr/include/c++/9/bits/stl_tree.h \
- /usr/include/c++/9/bits/stl_map.h /usr/include/c++/9/bits/stl_multimap.h \
  /usr/include/c++/9/memory /usr/include/c++/9/bits/stl_raw_storage_iter.h \
  /usr/include/c++/9/ext/concurrence.h \
  /usr/include/c++/9/bits/shared_ptr.h \
@@ -213,8 +211,10 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Tune.o: \
  /usr/include/c++/9/backward/auto_ptr.h \
  /usr/include/c++/9/pstl/glue_memory_defs.h /usr/include/c++/9/numeric \
  /usr/include/c++/9/bits/stl_numeric.h \
- /usr/include/c++/9/pstl/glue_numeric_defs.h ../Source/Ktt.h \
- ../Source/Tuner.h ../Source/KttPlatform.h \
+ /usr/include/c++/9/pstl/glue_numeric_defs.h /usr/include/c++/9/set \
+ /usr/include/c++/9/bits/stl_tree.h /usr/include/c++/9/bits/stl_set.h \
+ /usr/include/c++/9/bits/stl_multiset.h /usr/include/c++/9/thread \
+ ../Source/Ktt.h ../Source/Tuner.h ../Source/KttPlatform.h \
  ../Source/ComputeEngine/ComputeApi.h \
  ../Source/ComputeEngine/GlobalSizeType.h \
  ../Source/Kernel/ModifierAction.h ../Source/Kernel/ModifierDimension.h \
@@ -228,8 +228,10 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Tune.o: \
  ../Source/KernelRunner/ValidationMode.h ../Source/Utility/BitfieldEnum.h \
  ../Source/Output/TimeConfiguration/TimeUnit.h \
  ../Source/Output/OutputFormat.h ../Source/Utility/Logger/LoggingLevel.h \
- ../Source/KttTypes.h /usr/include/c++/9/variant \
- ../Source/Api/Configuration/DimensionVector.h /usr/include/c++/9/cstddef \
+ ../Source/KttTypes.h /usr/include/c++/9/map \
+ /usr/include/c++/9/bits/stl_map.h /usr/include/c++/9/bits/stl_multimap.h \
+ /usr/include/c++/9/variant ../Source/Api/Configuration/DimensionVector.h \
+ /usr/include/c++/9/cstddef \
  ../Source/Api/Configuration/PreciseMeasurementParameters.h \
  ../Source/Api/Configuration/KernelConfiguration.h \
  ../Source/Api/Configuration/ParameterPair.h \
@@ -246,8 +248,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Tune.o: \
  ../Source/Api/Output/KernelProfilingCounter.h \
  ../Source/Api/Output/ProfilingCounterType.h \
  ../Source/Api/Output/ResultStatus.h ../Source/Api/Searcher/Searcher.h \
- /usr/include/c++/9/set /usr/include/c++/9/bits/stl_set.h \
- /usr/include/c++/9/bits/stl_multiset.h \
  ../Source/Api/StopCondition/StopCondition.h \
  ../Source/Api/ComputeApiInitializer.h \
  ../Source/Utility/External/half.hpp /usr/include/c++/9/climits \
@@ -293,11 +293,14 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Tune.o: \
  /usr/include/c++/9/bits/indirect_array.h /usr/include/c++/9/cassert \
  /usr/include/assert.h ../Examples/EnergyProbes/EnergyModel.h \
  ../Examples/EnergyProbes/EnergyTuner.h \
+ ../Examples/EnergyProbes/GpuSession.h \
+ ../Examples/EnergyProbes/Hardware.h ../Examples/EnergyProbes/Options.h \
  ../Examples/EnergyProbes/NvmlMonitor.h /usr/include/c++/9/atomic \
  /usr/include/c++/9/mutex /usr/include/c++/9/bits/std_mutex.h \
- /usr/include/c++/9/bits/unique_lock.h /usr/include/c++/9/thread \
- /usr/local/cuda/include/nvml.h ../Examples/EnergyProbes/Options.h \
- ../Examples/EnergyProbes/Tune.h \
+ /usr/include/c++/9/bits/unique_lock.h /usr/local/cuda/include/nvml.h \
+ ../Examples/EnergyProbes/ProbeKernels.h \
+ ../Examples/EnergyProbes/ProbePlan.h ../Examples/EnergyProbes/Rows.h \
+ ../Examples/EnergyProbes/Modes.h \
  ../Examples/EnergyProbes/ValidationKernels.h
 
 /usr/include/stdc-predef.h:
@@ -678,6 +681,14 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Tune.o: \
 
 /usr/include/c++/9/pstl/execution_defs.h:
 
+/usr/include/c++/9/chrono:
+
+/usr/include/c++/9/ratio:
+
+/usr/include/c++/9/ctime:
+
+/usr/include/c++/9/bits/parse_numbers.h:
+
 /usr/include/c++/9/cmath:
 
 /usr/include/math.h:
@@ -727,14 +738,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Tune.o: \
 /usr/include/c++/9/tr1/poly_laguerre.tcc:
 
 /usr/include/c++/9/tr1/riemann_zeta.tcc:
-
-/usr/include/c++/9/chrono:
-
-/usr/include/c++/9/ratio:
-
-/usr/include/c++/9/ctime:
-
-/usr/include/c++/9/bits/parse_numbers.h:
 
 /usr/include/c++/9/fstream:
 
@@ -816,14 +819,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Tune.o: \
 
 /usr/include/c++/9/iostream:
 
-/usr/include/c++/9/map:
-
-/usr/include/c++/9/bits/stl_tree.h:
-
-/usr/include/c++/9/bits/stl_map.h:
-
-/usr/include/c++/9/bits/stl_multimap.h:
-
 /usr/include/c++/9/memory:
 
 /usr/include/c++/9/bits/stl_raw_storage_iter.h:
@@ -851,6 +846,16 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Tune.o: \
 /usr/include/c++/9/bits/stl_numeric.h:
 
 /usr/include/c++/9/pstl/glue_numeric_defs.h:
+
+/usr/include/c++/9/set:
+
+/usr/include/c++/9/bits/stl_tree.h:
+
+/usr/include/c++/9/bits/stl_set.h:
+
+/usr/include/c++/9/bits/stl_multiset.h:
+
+/usr/include/c++/9/thread:
 
 ../Source/Ktt.h:
 
@@ -891,6 +896,12 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Tune.o: \
 ../Source/Utility/Logger/LoggingLevel.h:
 
 ../Source/KttTypes.h:
+
+/usr/include/c++/9/map:
+
+/usr/include/c++/9/bits/stl_map.h:
+
+/usr/include/c++/9/bits/stl_multimap.h:
 
 /usr/include/c++/9/variant:
 
@@ -935,12 +946,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Tune.o: \
 ../Source/Api/Output/ResultStatus.h:
 
 ../Source/Api/Searcher/Searcher.h:
-
-/usr/include/c++/9/set:
-
-/usr/include/c++/9/bits/stl_set.h:
-
-/usr/include/c++/9/bits/stl_multiset.h:
 
 ../Source/Api/StopCondition/StopCondition.h:
 
@@ -1064,6 +1069,12 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Tune.o: \
 
 ../Examples/EnergyProbes/EnergyTuner.h:
 
+../Examples/EnergyProbes/GpuSession.h:
+
+../Examples/EnergyProbes/Hardware.h:
+
+../Examples/EnergyProbes/Options.h:
+
 ../Examples/EnergyProbes/NvmlMonitor.h:
 
 /usr/include/c++/9/atomic:
@@ -1074,12 +1085,14 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Tune.o: \
 
 /usr/include/c++/9/bits/unique_lock.h:
 
-/usr/include/c++/9/thread:
-
 /usr/local/cuda/include/nvml.h:
 
-../Examples/EnergyProbes/Options.h:
+../Examples/EnergyProbes/ProbeKernels.h:
 
-../Examples/EnergyProbes/Tune.h:
+../Examples/EnergyProbes/ProbePlan.h:
+
+../Examples/EnergyProbes/Rows.h:
+
+../Examples/EnergyProbes/Modes.h:
 
 ../Examples/EnergyProbes/ValidationKernels.h:

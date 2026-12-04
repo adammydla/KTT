@@ -202,10 +202,8 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Validation.o: \
  /usr/include/c++/9/map /usr/include/c++/9/bits/stl_tree.h \
  /usr/include/c++/9/bits/stl_map.h /usr/include/c++/9/bits/stl_multimap.h \
  /usr/include/c++/9/set /usr/include/c++/9/bits/stl_set.h \
- /usr/include/c++/9/bits/stl_multiset.h /usr/include/c++/9/variant \
- /usr/include/c++/9/bits/parse_numbers.h ../Source/Ktt.h \
- ../Source/Tuner.h /usr/include/c++/9/memory \
- /usr/include/c++/9/bits/stl_raw_storage_iter.h \
+ /usr/include/c++/9/bits/stl_multiset.h ../Source/Ktt.h ../Source/Tuner.h \
+ /usr/include/c++/9/memory /usr/include/c++/9/bits/stl_raw_storage_iter.h \
  /usr/include/c++/9/ext/concurrence.h \
  /usr/include/c++/9/bits/shared_ptr.h \
  /usr/include/c++/9/bits/shared_ptr_base.h \
@@ -228,8 +226,9 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Validation.o: \
  ../Source/KernelRunner/ValidationMode.h ../Source/Utility/BitfieldEnum.h \
  ../Source/Output/TimeConfiguration/TimeUnit.h \
  ../Source/Output/OutputFormat.h ../Source/Utility/Logger/LoggingLevel.h \
- ../Source/KttTypes.h ../Source/Api/Configuration/DimensionVector.h \
- /usr/include/c++/9/cstddef \
+ ../Source/KttTypes.h /usr/include/c++/9/variant \
+ /usr/include/c++/9/bits/parse_numbers.h \
+ ../Source/Api/Configuration/DimensionVector.h /usr/include/c++/9/cstddef \
  ../Source/Api/Configuration/PreciseMeasurementParameters.h \
  ../Source/Api/Configuration/KernelConfiguration.h \
  ../Source/Api/Configuration/ParameterPair.h \
@@ -292,18 +291,18 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Validation.o: \
  /usr/include/c++/9/bits/gslice.h /usr/include/c++/9/bits/gslice_array.h \
  /usr/include/c++/9/bits/mask_array.h \
  /usr/include/c++/9/bits/indirect_array.h /usr/include/c++/9/cassert \
- /usr/include/assert.h ../Examples/EnergyProbes/Rows.h \
+ /usr/include/assert.h ../Examples/EnergyProbes/Hardware.h \
+ ../Examples/EnergyProbes/Options.h \
  ../Examples/EnergyProbes/NvmlMonitor.h /usr/include/c++/9/atomic \
  /usr/include/c++/9/mutex /usr/include/c++/9/bits/std_mutex.h \
  /usr/include/c++/9/bits/unique_lock.h /usr/include/c++/9/thread \
- /usr/local/cuda/include/nvml.h ../Examples/EnergyProbes/CounterTable.h \
+ /usr/local/cuda/include/nvml.h ../Examples/EnergyProbes/Rows.h \
+ ../Examples/EnergyProbes/CounterTable.h \
  ../Examples/EnergyProbes/EnergyTuner.h \
  ../Examples/EnergyProbes/EnergyModel.h \
  ../Examples/EnergyProbes/GpuSession.h \
- ../Examples/EnergyProbes/Hardware.h ../Examples/EnergyProbes/Options.h \
  ../Examples/EnergyProbes/ProbeKernels.h \
- ../Examples/EnergyProbes/ProbePlan.h \
- ../Examples/EnergyProbes/Validation.h \
+ ../Examples/EnergyProbes/ProbePlan.h ../Examples/EnergyProbes/Modes.h \
  ../Examples/EnergyProbes/ValidationKernels.h
 
 /usr/include/stdc-predef.h:
@@ -830,10 +829,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Validation.o: \
 
 /usr/include/c++/9/bits/stl_multiset.h:
 
-/usr/include/c++/9/variant:
-
-/usr/include/c++/9/bits/parse_numbers.h:
-
 ../Source/Ktt.h:
 
 ../Source/Tuner.h:
@@ -895,6 +890,10 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Validation.o: \
 ../Source/Utility/Logger/LoggingLevel.h:
 
 ../Source/KttTypes.h:
+
+/usr/include/c++/9/variant:
+
+/usr/include/c++/9/bits/parse_numbers.h:
 
 ../Source/Api/Configuration/DimensionVector.h:
 
@@ -1068,7 +1067,9 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Validation.o: \
 
 /usr/include/assert.h:
 
-../Examples/EnergyProbes/Rows.h:
+../Examples/EnergyProbes/Hardware.h:
+
+../Examples/EnergyProbes/Options.h:
 
 ../Examples/EnergyProbes/NvmlMonitor.h:
 
@@ -1084,6 +1085,8 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Validation.o: \
 
 /usr/local/cuda/include/nvml.h:
 
+../Examples/EnergyProbes/Rows.h:
+
 ../Examples/EnergyProbes/CounterTable.h:
 
 ../Examples/EnergyProbes/EnergyTuner.h:
@@ -1092,14 +1095,10 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/Validation.o: \
 
 ../Examples/EnergyProbes/GpuSession.h:
 
-../Examples/EnergyProbes/Hardware.h:
-
-../Examples/EnergyProbes/Options.h:
-
 ../Examples/EnergyProbes/ProbeKernels.h:
 
 ../Examples/EnergyProbes/ProbePlan.h:
 
-../Examples/EnergyProbes/Validation.h:
+../Examples/EnergyProbes/Modes.h:
 
 ../Examples/EnergyProbes/ValidationKernels.h:
