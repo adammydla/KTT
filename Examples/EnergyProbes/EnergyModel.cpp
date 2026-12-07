@@ -14,6 +14,13 @@ namespace
 
 constexpr int ModelVersion = 1;
 constexpr double ClockTolerance = 0.05;
+// A clock within 1 % of an entry is priced with it; between entries the scales and baselines are interpolated.
+constexpr double ExactClock = 0.01;
+
+int ClockDomain(const std::string& event)
+{
+    return event.rfind("DRAM", 0) == 0 ? 2 : event.rfind("L2", 0) == 0 ? 1 : 0;
+}
 constexpr double UnpricedShare = 0.01;
 constexpr double RowWalkShare = 0.75;
 constexpr double RowWalkScaleGbs = 20.0;
@@ -123,6 +130,7 @@ void EnergyModel::Load(const nlohmann::json& root)
     m_Device = device.value("name", std::string());
     m_PowerProfiles = device.contains("power_profiles") ? device.at("power_profiles") : nlohmann::json();
     m_ClockMHz = NumberOr(device, "sm_clock_mhz", NotANumber);
+    m_MemoryClockMHz = NumberOr(device, "memory_clock_mhz", NotANumber);
     m_FilePowerLimitW = NumberOr(device, "power_limit_w", NotANumber);
 
     for (const auto& [name, _] : Events(CounterValues{}, 0.0))
@@ -215,27 +223,34 @@ void EnergyModel::Load(const nlohmann::json& root)
 
             AddedClock clock;
             clock.mhz = entry.contains("sm_clock_mhz") ? entry.at("sm_clock_mhz").get<double>() : std::stod(item.key());
+            clock.memoryMHz = entry.contains("memory_clock_mhz") && !entry.at("memory_clock_mhz").is_null()
+                ? entry.at("memory_clock_mhz").get<double>() : NotANumber;
             const auto& scales = entry.at("scales");
             const double sm = scales.at("SM").get<double>();
             const double l2 = scales.at("L2").get<double>();
             const double dram = scales.at("DRAM").get<double>();
 
-            if (!PositiveFinite(clock.mhz) || !PositiveFinite(sm) || !PositiveFinite(l2) || !PositiveFinite(dram))
+            if (!PositiveFinite(clock.mhz) || !PositiveFinite(sm) || !PositiveFinite(l2) || !PositiveFinite(dram)
+                || !(std::isnan(clock.memoryMHz) || PositiveFinite(clock.memoryMHz)))
             {
-                throw std::runtime_error(where + ": the clock and the scales must be positive numbers");
+                throw std::runtime_error(where + ": the clocks and the scales must be positive numbers");
             }
+            clock.scales[0] = sm;
+            clock.scales[1] = l2;
+            clock.scales[2] = dram;
 
             for (const auto& [name, energy] : m_Energies)
             {
-                const double scale = name.rfind("DRAM", 0) == 0 ? dram : name.rfind("L2", 0) == 0 ? l2 : sm;
-                clock.energies.emplace_back(name, energy * scale);
+                clock.energies.emplace_back(name, energy * clock.scales[ClockDomain(name)]);
             }
 
             const auto& clockBaseline = entry.at("baseline");
             clock.baselineW = clockBaseline.at("mean_w").get<double>();
             clock.baselineTemperatureC = clockBaseline.at("mean_temperature_c").get<double>();
             clock.baselineSlope = clockBaseline.at("slope_w_per_c").get<double>();
-            m_Clocks.push_back(std::move(clock));
+            const bool otherMemory = !std::isnan(clock.memoryMHz) && !std::isnan(m_MemoryClockMHz)
+                && std::abs(clock.memoryMHz / m_MemoryClockMHz - 1.0) > ExactClock;
+            (otherMemory ? m_MemoryClocks : m_Clocks).push_back(std::move(clock));
         }
     }
 }
@@ -275,6 +290,135 @@ double EnergyModel::PricedClockMHz(const double smClockMHz) const
 {
     const AddedClock* clock = ClockFor(smClockMHz);
     return clock != nullptr ? clock->mhz : m_ClockMHz;
+}
+
+std::vector<double> EnergyModel::AddedMemoryClocksMHz() const
+{
+    std::vector<double> clocks;
+    for (const auto& clock : m_MemoryClocks)
+    {
+        if (std::find(clocks.cbegin(), clocks.cend(), clock.memoryMHz) == clocks.cend())
+        {
+            clocks.push_back(clock.memoryMHz);
+        }
+    }
+    std::sort(clocks.begin(), clocks.end());
+    return clocks;
+}
+
+bool EnergyModel::PricesMemoryClock(const double memoryClockMHz) const
+{
+    if (!(memoryClockMHz > 0.0) || std::isnan(m_MemoryClockMHz)
+        || std::abs(memoryClockMHz / m_MemoryClockMHz - 1.0) <= ExactClock)
+    {
+        return true;
+    }
+    return std::any_of(m_MemoryClocks.cbegin(), m_MemoryClocks.cend(), [memoryClockMHz](const AddedClock& c)
+        { return std::abs(memoryClockMHz / c.memoryMHz - 1.0) <= ExactClock; });
+}
+
+// The prices at an SM clock and the calibration's memory clock: an entry within 1 %; between two entries, linear
+// interpolation (a power-capped or unlocked run); outside them, the nearest end entry, not priced beyond 5 % of it (as
+// tools/energy_predictor.py Model._sm_point).
+EnergyModel::Pricing EnergyModel::SmPoint(const double smClockMHz) const
+{
+    Pricing own;
+    own.baselineW = m_BaselineW;
+    own.baselineTemperatureC = m_BaselineTemperatureC;
+    own.baselineSlope = m_BaselineSlope;
+    if (std::isnan(smClockMHz) || !(smClockMHz > 0.0) || m_Clocks.empty())
+    {
+        return own;
+    }
+
+    std::vector<std::pair<double, Pricing>> points;
+    if (!std::isnan(m_ClockMHz))
+    {
+        points.emplace_back(m_ClockMHz, own);
+    }
+    for (const auto& clock : m_Clocks)
+    {
+        Pricing p;
+        std::copy(std::begin(clock.scales), std::end(clock.scales), std::begin(p.scales));
+        p.baselineW = clock.baselineW;
+        p.baselineTemperatureC = clock.baselineTemperatureC;
+        p.baselineSlope = clock.baselineSlope;
+        points.emplace_back(clock.mhz, p);
+    }
+    std::stable_sort(points.begin(), points.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    const auto nearest = std::min_element(points.cbegin(), points.cend(), [smClockMHz](const auto& a, const auto& b)
+        { return std::abs(a.first - smClockMHz) < std::abs(b.first - smClockMHz); });
+    if (std::abs(smClockMHz / nearest->first - 1.0) <= ExactClock)
+    {
+        return nearest->second;
+    }
+
+    const auto above = std::find_if(points.cbegin(), points.cend(), [smClockMHz](const auto& p) { return p.first > smClockMHz; });
+    if (above != points.cbegin() && above != points.cend())
+    {
+        const auto& low = *(above - 1);
+        const auto& high = *above;
+        const double w = (smClockMHz - low.first) / (high.first - low.first);
+        Pricing p;
+        for (int d = 0; d < 3; ++d)
+        {
+            p.scales[d] = low.second.scales[d] + w * (high.second.scales[d] - low.second.scales[d]);
+        }
+        p.baselineW = low.second.baselineW + w * (high.second.baselineW - low.second.baselineW);
+        p.baselineTemperatureC = low.second.baselineTemperatureC
+            + w * (high.second.baselineTemperatureC - low.second.baselineTemperatureC);
+        p.baselineSlope = low.second.baselineSlope + w * (high.second.baselineSlope - low.second.baselineSlope);
+        return p;
+    }
+    // outside the entries: the nearest end entry, not priced beyond 5 % of it (below the lowest entry the GPU is at its
+    // lowest voltage, so its prices are the closer guess)
+    Pricing end = nearest->second;
+    end.smPriced = std::abs(smClockMHz / nearest->first - 1.0) <= ClockTolerance;
+    return end;
+}
+
+// At another memory clock: its entry at this SM clock if the file has one, else the SM clock's prices times that memory
+// clock's change at its own SM clock (scales multiply, the baseline adds); an unknown memory clock keeps the
+// calibration's (memoryMHz NaN).
+EnergyModel::Pricing EnergyModel::PriceAt(const double smClockMHz, const double memoryClockMHz) const
+{
+    Pricing p = SmPoint(smClockMHz);
+    p.memoryMHz = m_MemoryClockMHz;
+    if (std::isnan(memoryClockMHz) || std::isnan(m_MemoryClockMHz) || std::abs(memoryClockMHz / m_MemoryClockMHz - 1.0) <= ExactClock)
+    {
+        return p;
+    }
+    const double sm = !std::isnan(smClockMHz) && smClockMHz > 0.0 ? smClockMHz : m_ClockMHz;
+    const AddedClock* entry = nullptr;
+    for (const auto& clock : m_MemoryClocks)
+    {
+        if (std::abs(memoryClockMHz / clock.memoryMHz - 1.0) <= ExactClock
+            && (entry == nullptr || std::abs(clock.mhz - sm) < std::abs(entry->mhz - sm)))
+        {
+            entry = &clock;
+        }
+    }
+    p.memoryMHz = NotANumber;
+    if (entry == nullptr)
+    {
+        return p;
+    }
+    p.memoryMHz = entry->memoryMHz;
+    if (std::abs(sm / entry->mhz - 1.0) <= ExactClock)
+    {
+        std::copy(std::begin(entry->scales), std::end(entry->scales), std::begin(p.scales));
+        p.baselineW = entry->baselineW;
+        p.baselineTemperatureC = entry->baselineTemperatureC;
+        p.baselineSlope = entry->baselineSlope;
+        return p;
+    }
+    const Pricing at = SmPoint(entry->mhz);
+    for (int d = 0; d < 3; ++d)
+    {
+        p.scales[d] *= entry->scales[d] / at.scales[d];
+    }
+    p.baselineW += entry->baselineW - (at.baselineW + at.baselineSlope * (entry->baselineTemperatureC - at.baselineTemperatureC));
+    return p;
 }
 
 bool EnergyModel::PricesClock(const double smClockMHz) const
@@ -403,13 +547,10 @@ std::vector<std::string> EnergyModel::MissingCounters(const CounterValues& count
     return missing;
 }
 
-double EnergyModel::BaselineW(const double temperatureC, const double smClockMHz) const
+double EnergyModel::BaselineW(const double temperatureC, const double smClockMHz, const double memoryClockMHz) const
 {
-    const AddedClock* clock = ClockFor(smClockMHz);
-    const double base = clock != nullptr ? clock->baselineW : m_BaselineW;
-    const double slope = clock != nullptr ? clock->baselineSlope : m_BaselineSlope;
-    const double reference = clock != nullptr ? clock->baselineTemperatureC : m_BaselineTemperatureC;
-    return std::isnan(temperatureC) ? base : base + slope * (temperatureC - reference);
+    const Pricing p = PriceAt(smClockMHz, memoryClockMHz);
+    return std::isnan(temperatureC) ? p.baselineW : p.baselineW + p.baselineSlope * (temperatureC - p.baselineTemperatureC);
 }
 
 std::vector<std::pair<std::string, double>> EnergyModel::Events(const CounterValues& c, const double kernelS) const
@@ -523,7 +664,8 @@ std::vector<std::pair<std::string, double>> EnergyModel::Events(const CounterVal
 }
 
 EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double kernelS, const double temperatureC,
-    const double smClockMHz, const bool strict, const std::string& group) const
+    const double smClockMHz, const bool strict, const std::string& group, const double memoryClockMHz,
+    const double powerLimitW) const
 {
     if (!(kernelS > 0.0) || std::isinf(kernelS))
     {
@@ -604,14 +746,15 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
     const auto scaleEntry = m_KernelScales.find(group);
     const double scale = scaleEntry != m_KernelScales.cend() ? scaleEntry->second.first : 1.0;
     const AddedClock* clock = ClockFor(smClockMHz);
-    const auto& energies = clock != nullptr ? clock->energies : m_Energies;
     const double pricedClockMHz = clock != nullptr ? clock->mhz : m_ClockMHz;
+    const Pricing pricing = PriceAt(smClockMHz, memoryClockMHz);
 
     for (size_t i = 0; i < prediction.events.size(); ++i)
     {
         const auto& [name, count] = prediction.events[i];
-        prediction.unscaledDynamicJ += count * energies[i].second * 1e-12;
-        prediction.dynamicJ += count * energies[i].second * 1e-12 * scale;
+        const double pj = m_Energies[i].second * pricing.scales[ClockDomain(name)];
+        prediction.unscaledDynamicJ += count * pj * 1e-12;
+        prediction.dynamicJ += count * pj * 1e-12 * scale;
 
         if (count > 0.0 && std::find(m_Unpriced.cbegin(), m_Unpriced.cend(), name) != m_Unpriced.cend())
         {
@@ -636,7 +779,19 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
             "memory on the host, zero-copy, C2C): no event prices that traffic");
     }
 
-    if (!std::isnan(smClockMHz) && !std::isnan(pricedClockMHz) && std::abs(smClockMHz / pricedClockMHz - 1.0) > ClockTolerance)
+    if (!std::isnan(memoryClockMHz) && !std::isnan(m_MemoryClockMHz) && std::isnan(pricing.memoryMHz))
+    {
+        std::string known;
+        for (const double mhz : AddedMemoryClocksMHz())
+        {
+            known += (known.empty() ? "" : ", ") + std::to_string(std::lround(mhz));
+        }
+        prediction.warnings.push_back("memory clock " + std::to_string(std::lround(memoryClockMHz)) + " MHz has no entry in the "
+            "model (calibrated at " + std::to_string(std::lround(m_MemoryClockMHz)) + " MHz; added: "
+            + (known.empty() ? std::string("none") : known) + "): priced at the calibration memory clock (tools/add_clock.py "
+            "prices another memory clock)");
+    }
+    if (!std::isnan(smClockMHz) && !std::isnan(pricedClockMHz) && !pricing.smPriced)
     {
         std::string added;
         for (const double mhz : AddedClocksMHz())
@@ -649,8 +804,9 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
     }
 
     prediction.pricedClockMHz = pricedClockMHz;
+    prediction.pricedMemoryClockMHz = pricing.memoryMHz;
     prediction.temperatureKnown = !std::isnan(temperatureC);
-    const double awakeJ = BaselineW(temperatureC, smClockMHz) * kernelS;
+    const double awakeJ = BaselineW(temperatureC, smClockMHz, memoryClockMHz) * kernelS;
     double baselineSd = m_BaselineSdW * kernelS;
     if (std::isnan(temperatureC))
     {
@@ -658,13 +814,15 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
     }
     prediction.dynamicSdJ = m_RelativeSd * prediction.dynamicJ;
 
-    if (!std::isnan(m_PowerLimitW) && awakeJ + prediction.dynamicJ > m_PowerLimitW * kernelS)
+    const double limitW = !(powerLimitW > 0.0) ? m_PowerLimitW
+        : std::isnan(m_PowerLimitW) ? powerLimitW : std::min(m_PowerLimitW, powerLimitW);
+    if (!std::isnan(limitW) && awakeJ + prediction.dynamicJ > limitW * kernelS)
     {
         prediction.warnings.push_back("predicted power " + std::to_string(std::lround((awakeJ + prediction.dynamicJ) / kernelS))
-            + " W is above the GPU's limit of " + std::to_string(std::lround(m_PowerLimitW))
+            + " W is above the GPU's limit of " + std::to_string(std::lround(limitW))
             + " W: the GPU will lower its clock; energy taken as the limit times the time");
-        prediction.dynamicJ = std::max(m_PowerLimitW * kernelS - awakeJ, 0.0);
-        prediction.dynamicSdJ = LimitRelativeSd * m_PowerLimitW * kernelS;
+        prediction.dynamicJ = std::max(limitW * kernelS - awakeJ, 0.0);
+        prediction.dynamicSdJ = LimitRelativeSd * limitW * kernelS;
         prediction.clamped = true;
     }
 
@@ -679,7 +837,7 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
 
 EnergyPrediction EnergyModel::PredictComputation(const std::vector<ComputationLaunch>& launches, const double wallS,
     const double temperatureC, const double smClockMHz, const double gapBelowBaselineW, const bool strict,
-    const std::string& group) const
+    const std::string& group, const double memoryClockMHz, const double powerLimitW) const
 {
     if (launches.empty())
     {
@@ -690,7 +848,8 @@ EnergyPrediction EnergyModel::PredictComputation(const std::vector<ComputationLa
     total.group = group;
     for (const auto& launch : launches)
     {
-        const EnergyPrediction p = Predict(launch.counters, launch.kernelS, temperatureC, smClockMHz, strict, group);
+        const EnergyPrediction p = Predict(launch.counters, launch.kernelS, temperatureC, smClockMHz, strict, group,
+            memoryClockMHz, powerLimitW);
         const double count = launch.count;
         total.dynamicJ += count * p.dynamicJ;
         total.unscaledDynamicJ += count * p.unscaledDynamicJ;
@@ -699,6 +858,7 @@ EnergyPrediction EnergyModel::PredictComputation(const std::vector<ComputationLa
         total.busyS += count * launch.kernelS;
         total.clamped = total.clamped || p.clamped;
         total.pricedClockMHz = p.pricedClockMHz;
+        total.pricedMemoryClockMHz = p.pricedMemoryClockMHz;
         total.temperatureKnown = p.temperatureKnown;
         total.launchJ.emplace_back(launch.name, count * p.energyJ);
 
@@ -732,7 +892,8 @@ EnergyPrediction EnergyModel::PredictComputation(const std::vector<ComputationLa
             "launches is taken as 0");
     }
     const double gapS = std::max(wallS - total.busyS, 0.0);
-    const double gapW = BaselineW(temperatureC, smClockMHz) - (std::isnan(gapBelowBaselineW) ? 0.0 : gapBelowBaselineW);
+    const double gapW = BaselineW(temperatureC, smClockMHz, memoryClockMHz)
+        - (std::isnan(gapBelowBaselineW) ? 0.0 : gapBelowBaselineW);
     total.gapJ = m_Accounting == EnergyAccounting::Awake ? gapW * gapS
         : m_Accounting == EnergyAccounting::AboveIdle ? std::max(gapW - IdlePowerW(), 0.0) * gapS : 0.0;
     total.baselineJ += total.gapJ;
@@ -771,7 +932,9 @@ double EnergyModel::PairSd(const EnergyPrediction& a, const EnergyPrediction& b,
     const double baselineSd = std::hypot(m_BaselineSdW, unknown ? m_UnknownTemperatureSdW : 0.0);
     const double ta = a.baselineWeight * a.kernelS * scaleA;
     const double tb = b.baselineWeight * b.kernelS * scaleB;
-    const bool apart = !std::isnan(a.pricedClockMHz) && !std::isnan(b.pricedClockMHz) && a.pricedClockMHz != b.pricedClockMHz;
+    const bool apart = (!std::isnan(a.pricedClockMHz) && !std::isnan(b.pricedClockMHz) && a.pricedClockMHz != b.pricedClockMHz)
+        || (!std::isnan(a.pricedMemoryClockMHz) && !std::isnan(b.pricedMemoryClockMHz)
+            && a.pricedMemoryClockMHz != b.pricedMemoryClockMHz);
     const double baselineTerm = apart ? std::pow(baselineSd * ta, 2) + std::pow(baselineSd * tb, 2)
         : std::pow(baselineSd * (ta - tb), 2);
     return std::sqrt(std::pow(IndependentSd(a, b) * scaleA, 2) + std::pow(IndependentSd(b, a) * scaleB, 2) + baselineTerm);

@@ -659,6 +659,128 @@ ValidationKernel AddAtfConvolution(ktt::Tuner& tuner, const std::string& directo
     return b.Build("atfconv");
 }
 
+// The final frozen test (heldout6, 2026-12-04): kernels no model, probe or tuning rule has seen. ATF's GEMM generator
+// (AtfSamples/Gemm1.cu) as one kernel: no second reduction kernel (NUM_WG_R_1 = 1), one tile per block, rows on y,
+// columns on x and the reduction on z (the sample's space has every order and tiling, far too many to generate).
+ValidationKernel AddAtfGemm(ktt::Tuner& tuner, const std::string& directory)
+{
+    const uint64_t size = 1024;
+    const size_t elements = static_cast<size_t>(size) * size;
+    KernelBuilder b(tuner, "gemm_1", directory + "AtfSamples/Gemm1.cu", "AtfGemm", ktt::DimensionVector(1, 1, 1),
+        ktt::DimensionVector(1, 1, 1));
+    std::vector<float> a(elements);
+    std::vector<float> c(elements);
+    for (size_t i = 0; i < elements; ++i)
+    {
+        a[i] = static_cast<float>((i % 100) + 1);
+        c[i] = static_cast<float>(((i * 7) % 100) + 1);
+    }
+    b.Args({b.In(InputFloats(std::move(a), 1601)), b.In(InputFloats(std::move(c), 1602)),
+        b.InOut(std::vector<float>(elements, 0.0f)), b.InOut(std::vector<float>(elements, 0.0f))});
+
+    b.Params({{"CACHE_L_CB", {0, 1}}, {"CACHE_P_CB", {0, 1}}, {"G_CB_RES_DEST_LEVEL", {2}}, {"L_CB_RES_DEST_LEVEL", {2, 1, 0}},
+        {"P_CB_RES_DEST_LEVEL", {2, 1, 0}}, {"OCL_DIM_L_1", {1}}, {"OCL_DIM_L_2", {0}}, {"OCL_DIM_R_1", {2}}});
+    for (const std::string d : {"L_1", "L_2"})
+    {
+        b.Params({{"INPUT_SIZE_" + d, {size}}, {"L_CB_SIZE_" + d, {16, 32, 64, 128}}, {"P_CB_SIZE_" + d, {1, 2, 4, 8}},
+            {"NUM_WG_" + d, {8, 16, 32, 64}}, {"NUM_WI_" + d, {1, 2, 4, 8, 16, 32}}});
+    }
+    b.Params({{"INPUT_SIZE_R_1", {size}}, {"L_CB_SIZE_R_1", {8, 16, 32, 64}}, {"P_CB_SIZE_R_1", {1, 2, 4, 8}},
+        {"NUM_WG_R_1", {1}}, {"NUM_WI_R_1", {1, 2, 4, 8}}});
+    b.Params({{"L_REDUCTION", {1}}, {"P_WRITE_BACK", {0}}, {"L_WRITE_BACK", {2}}});
+
+    b.Constraint({"G_CB_RES_DEST_LEVEL", "L_CB_RES_DEST_LEVEL", "P_CB_RES_DEST_LEVEL"},
+        [](const auto& v) { return v[0] >= v[1] && v[1] >= v[2]; });
+    for (const std::string d : {"L_1", "L_2", "R_1"})
+    {
+        b.Constraint({"P_CB_SIZE_" + d, "L_CB_SIZE_" + d}, [](const auto& v) { return v[1] % v[0] == 0; });
+        b.Constraint({"NUM_WI_" + d, "L_CB_SIZE_" + d, "P_CB_SIZE_" + d}, [](const auto& v) { return (v[1] / v[2]) % v[0] == 0; });
+    }
+    for (const std::string d : {"L_1", "L_2"})
+    {
+        // one tile per block
+        b.Constraint({"NUM_WG_" + d, "INPUT_SIZE_" + d, "L_CB_SIZE_" + d}, [](const auto& v) { return v[0] * v[2] == v[1]; });
+    }
+    // the results stay in global memory per work-item only without a split reduction (the buffer is one matrix)
+    b.Constraint({"L_CB_RES_DEST_LEVEL", "NUM_WI_R_1"}, [](const auto& v) { return v[0] != 2 || v[1] == 1; });
+    b.Constraint({"NUM_WI_L_1", "NUM_WI_L_2", "NUM_WI_R_1"},
+        [](const auto& v) { return v[0] * v[1] * v[2] >= 32 && v[0] * v[1] * v[2] <= 1024; });
+    b.Constraint({"CACHE_L_CB", "L_CB_RES_DEST_LEVEL", "P_CB_RES_DEST_LEVEL", "L_CB_SIZE_L_1", "L_CB_SIZE_L_2",
+        "L_CB_SIZE_R_1", "NUM_WI_R_1"}, [](const auto& v)
+    {
+        const uint64_t cached = v[0] ? v[3] * v[5] + v[5] * v[4] : 0;
+        const uint64_t results = (v[1] == 1 || v[2] == 1) ? v[3] * v[4] * v[6] : 0;
+        return 4 * (cached + results) <= 48 * 1024;
+    });
+    b.Constraint({"CACHE_P_CB", "P_CB_RES_DEST_LEVEL", "P_CB_SIZE_L_1", "P_CB_SIZE_L_2", "P_CB_SIZE_R_1"}, [](const auto& v)
+    {
+        const uint64_t cached = v[0] ? v[2] * v[4] + v[4] * v[3] : 0;
+        const uint64_t results = v[1] == 0 ? v[2] * v[3] : 0;
+        return cached + results <= 128;
+    });
+
+    b.Modifier(ktt::ModifierType::Global, ktt::ModifierDimension::X, {"NUM_WG_L_2"}, [](const uint64_t, const auto& v) { return v[0]; });
+    b.Modifier(ktt::ModifierType::Global, ktt::ModifierDimension::Y, {"NUM_WG_L_1"}, [](const uint64_t, const auto& v) { return v[0]; });
+    b.Modifier(ktt::ModifierType::Global, ktt::ModifierDimension::Z, {"NUM_WG_R_1"}, [](const uint64_t, const auto& v) { return v[0]; });
+    b.Modifier(ktt::ModifierType::Local, ktt::ModifierDimension::X, {"NUM_WI_L_2"}, [](const uint64_t, const auto& v) { return v[0]; });
+    b.Modifier(ktt::ModifierType::Local, ktt::ModifierDimension::Y, {"NUM_WI_L_1"}, [](const uint64_t, const auto& v) { return v[0]; });
+    b.Modifier(ktt::ModifierType::Local, ktt::ModifierDimension::Z, {"NUM_WI_R_1"}, [](const uint64_t, const auto& v) { return v[0]; });
+    return b.Build("atfgemm");
+}
+
+// KTT's memory stress microbenchmark (Microbenchmarks/Microbenchmarks.cu, its space: the block size), on a 256 MiB
+// footprint (DRAM) with 4 Mi threads reading 256 words each.
+ValidationKernel AddStressMem(ktt::Tuner& tuner, const std::string& directory)
+{
+    const int threads = 4 * 1024 * 1024;
+    const int words = 64 * 1024 * 1024;
+    KernelBuilder b(tuner, "stressMem", directory + "Microbenchmarks/Microbenchmarks.cu", "StressMem",
+        ktt::DimensionVector(threads), ktt::DimensionVector(1));
+    std::vector<int32_t> input(static_cast<size_t>(words));
+    for (size_t i = 0; i < input.size(); ++i)
+    {
+        input[i] = static_cast<int32_t>((i * 2654435761u) >> 8);
+    }
+    b.Args({b.In(input), b.InOut(std::vector<int32_t>(static_cast<size_t>(threads), 0)), b.Scalar(words), b.Scalar(256)});
+    b.Params({{"BLOCK", {64, 128, 256, 512, 1024}}});
+    b.Local(ktt::ModifierDimension::X, "BLOCK");
+    b.GlobalAction(ktt::ModifierDimension::X, "BLOCK", ktt::ModifierAction::Divide);
+    return b.Build("stressmem");
+}
+
+// The advice test (2026-12-04, kernels/Advice.cu): gesummv and syrk rewritten as tools/energy_diagnose.py advises, with
+// the data of HeldOut3's versions.
+ValidationKernel AddGesummvWarp(ktt::Tuner& tuner, const std::string& directory)
+{
+    const int n = 4096;
+    const size_t sq = static_cast<size_t>(n) * n;
+    KernelBuilder b(tuner, "gesummv_warp", directory + "EnergyProbes/kernels/Advice.cu", "GesummvWarp",
+        ktt::DimensionVector(static_cast<size_t>(n) * 32), ktt::DimensionVector(1));
+    b.Args({b.Scalar(n), b.Scalar(1.5f), b.Scalar(1.2f), b.In(RandomFloats(sq, 0.0f, 1.0f, 41)),
+        b.In(RandomFloats(sq, 0.0f, 1.0f, 42)), b.InOut(std::vector<float>(n, 0.0f)),
+        b.In(RandomFloats(n, 0.0f, 1.0f, 43)), b.InOut(std::vector<float>(n, 0.0f))});
+    b.Params({{"BLOCK_X", {32, 64, 128, 256, 512, 1024}}, {"UNROLL", {1, 2, 4, 8}}});
+    b.Local(ktt::ModifierDimension::X, "BLOCK_X");
+    b.GlobalAction(ktt::ModifierDimension::X, "BLOCK_X", ktt::ModifierAction::Divide);
+    return b.Build("gesummvwarp");
+}
+
+ValidationKernel AddSyrkTiled(ktt::Tuner& tuner, const std::string& directory)
+{
+    const int ni = 1024, nj = 1024;
+    const size_t el = static_cast<size_t>(ni) * nj;
+    KernelBuilder b(tuner, "syrk_tiled", directory + "EnergyProbes/kernels/Advice.cu", "SyrkTiled",
+        ktt::DimensionVector(ni, ni), ktt::DimensionVector(1, 1));
+    b.Args({b.Scalar(ni), b.Scalar(nj), b.Scalar(1.5f), b.Scalar(0.5f), b.In(RandomFloats(el, -0.25f, 0.25f, 44)),
+        b.InOut(RandomFloats(static_cast<size_t>(ni) * ni, -0.25f, 0.25f, 46))});
+    b.Params({{"TILE", {8, 16, 32}}, {"PAD", {0, 1}}, {"UNROLL", {1, 4}}});
+    b.Local(ktt::ModifierDimension::X, "TILE");
+    b.Local(ktt::ModifierDimension::Y, "TILE");
+    b.GlobalAction(ktt::ModifierDimension::X, "TILE", ktt::ModifierAction::Divide);
+    b.GlobalAction(ktt::ModifierDimension::Y, "TILE", ktt::ModifierAction::Divide);
+    return b.Build("syrktiled");
+}
+
 ValidationKernel AddSortReduce(ktt::Tuner& tuner, const std::string& directory)
 {
     const int n = 256 * 1024 * 1024;
@@ -902,6 +1024,10 @@ const std::vector<RegistryEntry>& Registry()
         {"heldout5", "sortreduce", true, AddSortReduce},
         {"heldout5", "radixblocks", true, radix("radixblocks")},
         {"heldout5", "radixoffsets", true, radix("radixoffsets")},
+        {"heldout6", "atfgemm", false, AddAtfGemm},
+        {"heldout6", "stressmem", false, AddStressMem},
+        {"advice", "gesummvwarp", false, AddGesummvWarp},
+        {"advice", "syrktiled", false, AddSyrkTiled},
         {"diagnose", "ludinternal", false, AddLudInternal},
         {"computations", "bicgcomp", false, AddBicgComputation},
         {"computations", "sortcomp", false, AddSortComputation},

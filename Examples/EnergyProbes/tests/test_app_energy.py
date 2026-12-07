@@ -281,3 +281,17 @@ def test_sampler_reads_under_its_lock_and_trims():
     sampler.trim(5.0)
     assert len(copied) == 10 and [s[0] for s in sampler.samples] == [5.0, 6.0, 7.0, 8.0, 9.0]
     assert [s[0] for s in sampler.between(6.0, 7.0)] == [6.0, 7.0]
+
+
+def test_buffer_energy_matches_polled_on_a_step():
+    """2026-12-05: the app energy from NVML's 20 ms sample buffer equals the polled one on the same trace, and is NaN
+    when the buffer does not cover the window."""
+    a, b = 10.0, 14.0
+    def power(t):
+        return 200.0 if a <= t < b else 100.0
+    polled = [(t / 100.0, power(t / 100.0), 60.0, 1200.0, math.nan) for t in range(0, 3000)]
+    buffer = [(t / 50.0, power(t / 50.0)) for t in range(0, 1500)]
+    result = app_energy.application_energy(polled, a, b, 9.0, 0.5, buffer)
+    assert result["buffer_energy_j"] == pytest.approx(result["energy_j"], rel=0.01)
+    assert result["buffer_energy_j"] == pytest.approx(800.0, rel=0.01)  # 200 W for 4 s (idle counts after the delay only)
+    assert math.isnan(app_energy.buffer_energy([s for s in buffer if s[0] < 12.0 or s[0] > 14.0], a, b, 9.0, 0.5))

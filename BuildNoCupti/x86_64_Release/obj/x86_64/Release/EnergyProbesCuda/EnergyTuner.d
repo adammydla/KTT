@@ -171,21 +171,11 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/EnergyTuner.o: \
  /usr/include/c++/9/tr1/modified_bessel_func.tcc \
  /usr/include/c++/9/tr1/poly_hermite.tcc \
  /usr/include/c++/9/tr1/poly_laguerre.tcc \
- /usr/include/c++/9/tr1/riemann_zeta.tcc \
- ../Examples/EnergyProbes/EnergyTuner.h /usr/include/c++/9/map \
+ /usr/include/c++/9/tr1/riemann_zeta.tcc /usr/include/c++/9/map \
  /usr/include/c++/9/bits/stl_tree.h /usr/include/c++/9/bits/stl_map.h \
- /usr/include/c++/9/bits/stl_multimap.h ../Source/Ktt.h ../Source/Tuner.h \
- /usr/include/c++/9/memory /usr/include/c++/9/bits/stl_raw_storage_iter.h \
- /usr/include/c++/9/ext/concurrence.h \
- /usr/include/c++/9/bits/unique_ptr.h \
- /usr/include/c++/9/bits/shared_ptr.h \
- /usr/include/c++/9/bits/shared_ptr_base.h \
- /usr/include/c++/9/bits/allocated_ptr.h \
- /usr/include/c++/9/bits/shared_ptr_atomic.h \
- /usr/include/c++/9/bits/atomic_base.h \
- /usr/include/c++/9/bits/atomic_lockfree_defines.h \
- /usr/include/c++/9/backward/auto_ptr.h \
- /usr/include/c++/9/pstl/glue_memory_defs.h /usr/include/c++/9/ostream \
+ /usr/include/c++/9/bits/stl_multimap.h ../Examples/EnergyProbes/Common.h \
+ ../Libraries/Json-3.9.1/json.hpp /usr/include/c++/9/cstddef \
+ /usr/include/c++/9/iterator /usr/include/c++/9/ostream \
  /usr/include/c++/9/ios /usr/include/c++/9/bits/ios_base.h \
  /usr/include/c++/9/bits/locale_classes.h \
  /usr/include/c++/9/bits/locale_classes.tcc \
@@ -200,8 +190,38 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/EnergyTuner.o: \
  /usr/include/x86_64-linux-gnu/c++/9/bits/ctype_inline.h \
  /usr/include/c++/9/bits/locale_facets.tcc \
  /usr/include/c++/9/bits/basic_ios.tcc \
- /usr/include/c++/9/bits/ostream.tcc ../Source/KttPlatform.h \
- ../Source/ComputeEngine/ComputeApi.h \
+ /usr/include/c++/9/bits/ostream.tcc /usr/include/c++/9/istream \
+ /usr/include/c++/9/bits/istream.tcc \
+ /usr/include/c++/9/bits/stream_iterator.h /usr/include/c++/9/memory \
+ /usr/include/c++/9/bits/stl_raw_storage_iter.h \
+ /usr/include/c++/9/ext/concurrence.h \
+ /usr/include/c++/9/bits/unique_ptr.h \
+ /usr/include/c++/9/bits/shared_ptr.h \
+ /usr/include/c++/9/bits/shared_ptr_base.h \
+ /usr/include/c++/9/bits/allocated_ptr.h \
+ /usr/include/c++/9/bits/shared_ptr_atomic.h \
+ /usr/include/c++/9/bits/atomic_base.h \
+ /usr/include/c++/9/bits/atomic_lockfree_defines.h \
+ /usr/include/c++/9/backward/auto_ptr.h \
+ /usr/include/c++/9/pstl/glue_memory_defs.h /usr/include/c++/9/numeric \
+ /usr/include/c++/9/bits/stl_numeric.h \
+ /usr/include/c++/9/pstl/glue_numeric_defs.h \
+ /usr/include/c++/9/forward_list /usr/include/c++/9/bits/forward_list.h \
+ /usr/include/c++/9/bits/forward_list.tcc /usr/include/c++/9/valarray \
+ /usr/include/c++/9/bits/valarray_array.h \
+ /usr/include/c++/9/bits/valarray_array.tcc \
+ /usr/include/c++/9/bits/valarray_before.h \
+ /usr/include/c++/9/bits/slice_array.h \
+ /usr/include/c++/9/bits/valarray_after.h \
+ /usr/include/c++/9/bits/gslice.h /usr/include/c++/9/bits/gslice_array.h \
+ /usr/include/c++/9/bits/mask_array.h \
+ /usr/include/c++/9/bits/indirect_array.h /usr/include/c++/9/cassert \
+ /usr/include/assert.h /usr/include/c++/9/cstring /usr/include/string.h \
+ /usr/include/strings.h \
+ /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
+ /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
+ ../Examples/EnergyProbes/EnergyTuner.h ../Source/Ktt.h ../Source/Tuner.h \
+ ../Source/KttPlatform.h ../Source/ComputeEngine/ComputeApi.h \
  ../Source/ComputeEngine/GlobalSizeType.h \
  ../Source/Kernel/ModifierAction.h ../Source/Kernel/ModifierDimension.h \
  ../Source/Kernel/ModifierType.h \
@@ -215,7 +235,7 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/EnergyTuner.o: \
  ../Source/Output/TimeConfiguration/TimeUnit.h \
  ../Source/Output/OutputFormat.h ../Source/Utility/Logger/LoggingLevel.h \
  ../Source/KttTypes.h /usr/include/c++/9/variant \
- ../Source/Api/Configuration/DimensionVector.h /usr/include/c++/9/cstddef \
+ ../Source/Api/Configuration/DimensionVector.h \
  ../Source/Api/Configuration/PreciseMeasurementParameters.h \
  ../Source/Api/Configuration/KernelConfiguration.h \
  ../Source/Api/Configuration/ParameterPair.h \
@@ -236,8 +256,7 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/EnergyTuner.o: \
  /usr/include/c++/9/bits/stl_multiset.h \
  ../Source/Api/StopCondition/StopCondition.h \
  ../Source/Api/ComputeApiInitializer.h \
- ../Source/Utility/External/half.hpp /usr/include/c++/9/istream \
- /usr/include/c++/9/bits/istream.tcc /usr/include/c++/9/climits \
+ ../Source/Utility/External/half.hpp /usr/include/c++/9/climits \
  /usr/lib/gcc/x86_64-linux-gnu/9/include/limits.h \
  /usr/lib/gcc/x86_64-linux-gnu/9/include/syslimits.h \
  /usr/include/limits.h /usr/include/x86_64-linux-gnu/bits/posix1_lim.h \
@@ -245,20 +264,15 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/EnergyTuner.o: \
  /usr/include/linux/limits.h \
  /usr/include/x86_64-linux-gnu/bits/posix2_lim.h \
  /usr/include/x86_64-linux-gnu/bits/xopen_lim.h \
- /usr/include/x86_64-linux-gnu/bits/uio_lim.h /usr/include/c++/9/cstring \
- /usr/include/string.h /usr/include/strings.h \
- /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
- /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
- /usr/include/c++/9/cfenv /usr/include/c++/9/fenv.h /usr/include/fenv.h \
+ /usr/include/x86_64-linux-gnu/bits/uio_lim.h /usr/include/c++/9/cfenv \
+ /usr/include/c++/9/fenv.h /usr/include/fenv.h \
  /usr/include/x86_64-linux-gnu/bits/fenv.h \
  /usr/include/x86_64-linux-gnu/bits/fenvinline.h ../Source/Tuner.inl \
  ../Source/Api/Searcher/DeterministicSearcher.h \
  ../Source/Api/Searcher/McmcSearcher.h /usr/include/c++/9/random \
  /usr/include/c++/9/bits/random.h \
  /usr/include/x86_64-linux-gnu/c++/9/bits/opt_random.h \
- /usr/include/c++/9/bits/random.tcc /usr/include/c++/9/numeric \
- /usr/include/c++/9/bits/stl_numeric.h \
- /usr/include/c++/9/pstl/glue_numeric_defs.h \
+ /usr/include/c++/9/bits/random.tcc \
  ../Source/Api/Searcher/RandomSearcher.h \
  ../Source/Api/StopCondition/ConfigurationCount.h \
  ../Source/Api/StopCondition/ConfigurationDuration.h \
@@ -268,19 +282,7 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/EnergyTuner.o: \
  ../Source/Api/StopCondition/FailureCount.h \
  ../Source/Api/StopCondition/FailureFraction.h \
  ../Source/Api/ComputeInterface.h ../Source/KernelRunner/KernelRunMode.h \
- ../Examples/EnergyProbes/EnergyModel.h ../Libraries/Json-3.9.1/json.hpp \
- /usr/include/c++/9/iterator /usr/include/c++/9/bits/stream_iterator.h \
- /usr/include/c++/9/forward_list /usr/include/c++/9/bits/forward_list.h \
- /usr/include/c++/9/bits/forward_list.tcc /usr/include/c++/9/valarray \
- /usr/include/c++/9/bits/valarray_array.h \
- /usr/include/c++/9/bits/valarray_array.tcc \
- /usr/include/c++/9/bits/valarray_before.h \
- /usr/include/c++/9/bits/slice_array.h \
- /usr/include/c++/9/bits/valarray_after.h \
- /usr/include/c++/9/bits/gslice.h /usr/include/c++/9/bits/gslice_array.h \
- /usr/include/c++/9/bits/mask_array.h \
- /usr/include/c++/9/bits/indirect_array.h /usr/include/c++/9/cassert \
- /usr/include/assert.h
+ ../Examples/EnergyProbes/EnergyModel.h
 
 /usr/include/stdc-predef.h:
 
@@ -718,8 +720,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/EnergyTuner.o: \
 
 /usr/include/c++/9/tr1/riemann_zeta.tcc:
 
-../Examples/EnergyProbes/EnergyTuner.h:
-
 /usr/include/c++/9/map:
 
 /usr/include/c++/9/bits/stl_tree.h:
@@ -728,33 +728,13 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/EnergyTuner.o: \
 
 /usr/include/c++/9/bits/stl_multimap.h:
 
-../Source/Ktt.h:
+../Examples/EnergyProbes/Common.h:
 
-../Source/Tuner.h:
+../Libraries/Json-3.9.1/json.hpp:
 
-/usr/include/c++/9/memory:
+/usr/include/c++/9/cstddef:
 
-/usr/include/c++/9/bits/stl_raw_storage_iter.h:
-
-/usr/include/c++/9/ext/concurrence.h:
-
-/usr/include/c++/9/bits/unique_ptr.h:
-
-/usr/include/c++/9/bits/shared_ptr.h:
-
-/usr/include/c++/9/bits/shared_ptr_base.h:
-
-/usr/include/c++/9/bits/allocated_ptr.h:
-
-/usr/include/c++/9/bits/shared_ptr_atomic.h:
-
-/usr/include/c++/9/bits/atomic_base.h:
-
-/usr/include/c++/9/bits/atomic_lockfree_defines.h:
-
-/usr/include/c++/9/backward/auto_ptr.h:
-
-/usr/include/c++/9/pstl/glue_memory_defs.h:
+/usr/include/c++/9/iterator:
 
 /usr/include/c++/9/ostream:
 
@@ -796,6 +776,88 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/EnergyTuner.o: \
 
 /usr/include/c++/9/bits/ostream.tcc:
 
+/usr/include/c++/9/istream:
+
+/usr/include/c++/9/bits/istream.tcc:
+
+/usr/include/c++/9/bits/stream_iterator.h:
+
+/usr/include/c++/9/memory:
+
+/usr/include/c++/9/bits/stl_raw_storage_iter.h:
+
+/usr/include/c++/9/ext/concurrence.h:
+
+/usr/include/c++/9/bits/unique_ptr.h:
+
+/usr/include/c++/9/bits/shared_ptr.h:
+
+/usr/include/c++/9/bits/shared_ptr_base.h:
+
+/usr/include/c++/9/bits/allocated_ptr.h:
+
+/usr/include/c++/9/bits/shared_ptr_atomic.h:
+
+/usr/include/c++/9/bits/atomic_base.h:
+
+/usr/include/c++/9/bits/atomic_lockfree_defines.h:
+
+/usr/include/c++/9/backward/auto_ptr.h:
+
+/usr/include/c++/9/pstl/glue_memory_defs.h:
+
+/usr/include/c++/9/numeric:
+
+/usr/include/c++/9/bits/stl_numeric.h:
+
+/usr/include/c++/9/pstl/glue_numeric_defs.h:
+
+/usr/include/c++/9/forward_list:
+
+/usr/include/c++/9/bits/forward_list.h:
+
+/usr/include/c++/9/bits/forward_list.tcc:
+
+/usr/include/c++/9/valarray:
+
+/usr/include/c++/9/bits/valarray_array.h:
+
+/usr/include/c++/9/bits/valarray_array.tcc:
+
+/usr/include/c++/9/bits/valarray_before.h:
+
+/usr/include/c++/9/bits/slice_array.h:
+
+/usr/include/c++/9/bits/valarray_after.h:
+
+/usr/include/c++/9/bits/gslice.h:
+
+/usr/include/c++/9/bits/gslice_array.h:
+
+/usr/include/c++/9/bits/mask_array.h:
+
+/usr/include/c++/9/bits/indirect_array.h:
+
+/usr/include/c++/9/cassert:
+
+/usr/include/assert.h:
+
+/usr/include/c++/9/cstring:
+
+/usr/include/string.h:
+
+/usr/include/strings.h:
+
+/usr/include/x86_64-linux-gnu/bits/strings_fortified.h:
+
+/usr/include/x86_64-linux-gnu/bits/string_fortified.h:
+
+../Examples/EnergyProbes/EnergyTuner.h:
+
+../Source/Ktt.h:
+
+../Source/Tuner.h:
+
 ../Source/KttPlatform.h:
 
 ../Source/ComputeEngine/ComputeApi.h:
@@ -835,8 +897,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/EnergyTuner.o: \
 /usr/include/c++/9/variant:
 
 ../Source/Api/Configuration/DimensionVector.h:
-
-/usr/include/c++/9/cstddef:
 
 ../Source/Api/Configuration/PreciseMeasurementParameters.h:
 
@@ -888,10 +948,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/EnergyTuner.o: \
 
 ../Source/Utility/External/half.hpp:
 
-/usr/include/c++/9/istream:
-
-/usr/include/c++/9/bits/istream.tcc:
-
 /usr/include/c++/9/climits:
 
 /usr/lib/gcc/x86_64-linux-gnu/9/include/limits.h:
@@ -911,16 +967,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/EnergyTuner.o: \
 /usr/include/x86_64-linux-gnu/bits/xopen_lim.h:
 
 /usr/include/x86_64-linux-gnu/bits/uio_lim.h:
-
-/usr/include/c++/9/cstring:
-
-/usr/include/string.h:
-
-/usr/include/strings.h:
-
-/usr/include/x86_64-linux-gnu/bits/strings_fortified.h:
-
-/usr/include/x86_64-linux-gnu/bits/string_fortified.h:
 
 /usr/include/c++/9/cfenv:
 
@@ -946,12 +992,6 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/EnergyTuner.o: \
 
 /usr/include/c++/9/bits/random.tcc:
 
-/usr/include/c++/9/numeric:
-
-/usr/include/c++/9/bits/stl_numeric.h:
-
-/usr/include/c++/9/pstl/glue_numeric_defs.h:
-
 ../Source/Api/Searcher/RandomSearcher.h:
 
 ../Source/Api/StopCondition/ConfigurationCount.h:
@@ -973,39 +1013,3 @@ x86_64_Release/obj/x86_64/Release/EnergyProbesCuda/EnergyTuner.o: \
 ../Source/KernelRunner/KernelRunMode.h:
 
 ../Examples/EnergyProbes/EnergyModel.h:
-
-../Libraries/Json-3.9.1/json.hpp:
-
-/usr/include/c++/9/iterator:
-
-/usr/include/c++/9/bits/stream_iterator.h:
-
-/usr/include/c++/9/forward_list:
-
-/usr/include/c++/9/bits/forward_list.h:
-
-/usr/include/c++/9/bits/forward_list.tcc:
-
-/usr/include/c++/9/valarray:
-
-/usr/include/c++/9/bits/valarray_array.h:
-
-/usr/include/c++/9/bits/valarray_array.tcc:
-
-/usr/include/c++/9/bits/valarray_before.h:
-
-/usr/include/c++/9/bits/slice_array.h:
-
-/usr/include/c++/9/bits/valarray_after.h:
-
-/usr/include/c++/9/bits/gslice.h:
-
-/usr/include/c++/9/bits/gslice_array.h:
-
-/usr/include/c++/9/bits/mask_array.h:
-
-/usr/include/c++/9/bits/indirect_array.h:
-
-/usr/include/c++/9/cassert:
-
-/usr/include/assert.h:

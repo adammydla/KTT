@@ -264,6 +264,17 @@ int main(int argc, char** argv)
         };
         for (const auto& c : cases) std::printf("%d|%s\n", c.empty() ? 0 : 1, c.c_str());
     }
+    else if (mode == "window_time")
+    {
+        const double nan = std::nan("");
+        // (KTT window, KTT burst, burst GPU time): a long kernel slowed under a cap; the same clock; a short kernel behind
+        // KTT's hook in both; a short kernel slowed past the hook; no window; no burst time
+        std::printf("%.6f %.6f %.6f %.6f %.6f %.6f\n", WindowKernelS(0.07501, 0.06573, 0.0657),
+            WindowKernelS(0.04403, 0.04403, 0.044005), WindowKernelS(0.70e-3, 0.68e-3, 0.1e-3), WindowKernelS(1.2e-3, 0.68e-3, 0.3e-3),
+            WindowKernelS(nan, 0.01, 0.01), WindowKernelS(0.6e-3, 0.6e-3, nan));
+        std::printf("%d%d%d%d%d\n", ClockMoved(1200, 1200) ? 1 : 0, ClockMoved(1200, 1220) ? 1 : 0, ClockMoved(1060, 820) ? 1 : 0,
+            ClockMoved(nan, 820) ? 1 : 0, ClockMoved(1800, 1830) ? 1 : 0);
+    }
     else if (mode == "power_settled")
     {
         std::mt19937 rng(7);

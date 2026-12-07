@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 #include <Ktt.h>
 #include "Common.h"
@@ -59,12 +60,23 @@ struct Options
     uint64_t measureMax = 10;
     std::string measureTie = "lowest";
     uint64_t measureWarmupS = 0;
+    uint64_t tuneSustainMs = 300;
+    bool measureFront = false;
     bool lenient = false;
     std::string tuneSearch = "mcmc";
     std::string pruneMode = "power";
     uint64_t counterBudget = 50;
     std::vector<uint32_t> tuneClocksMHz;
     std::string clockCommand;
+    bool tuneClockFree = false;      // --tune-clocks free: the SM clock unlocked (--clock-free-command)
+    std::string clockFreeCommand;
+    std::vector<uint32_t> tuneMemoryClocksMHz;
+    std::string memoryClockCommand;
+    std::string memoryClockResetCommand;
+    std::vector<uint32_t> tunePowerLimitsW;
+    std::string powerLimitCommand;
+    std::string clockScope = "program";
+    std::vector<std::pair<std::string, double>> programWeights;
     uint64_t clockSettleS = 5;
 
     std::vector<uint64_t> duties{100, 25};

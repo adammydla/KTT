@@ -2,8 +2,11 @@
 #include <chrono>
 #include <cmath>
 #include <stdexcept>
+#include <map>
+#include <tuple>
 #include <utility>
 
+#include "Common.h"
 #include "EnergyTuner.h"
 
 namespace
@@ -277,6 +280,31 @@ void EnergyTuner::AddKernel(const std::string& name, const ktt::KernelId kernel,
         }
 
         interface.RunKernel(definition);
+        if (!(m_MeasureS > 0.0) && m_SustainS > 0.0)
+        {
+            // a sustained run (2026-12-05): launches for m_SustainS, timed over the second half, so that a free or
+            // power-limited GPU has settled at the clock it holds under load
+            const auto begin = std::chrono::steady_clock::now();
+            uint64_t launches = 0;
+            uint64_t half = 0;
+            double halfAt = -1.0;
+            double now = 0.0;
+            do
+            {
+                interface.RunKernel(definition);
+                ++launches;
+                now = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+                if (halfAt < 0.0 && now >= 0.5 * m_SustainS)
+                {
+                    halfAt = now;
+                    half = launches;
+                }
+            }
+            while (now < m_SustainS || launches <= half);
+            m_SustainLaunches = launches - half;
+            m_SustainFirst = static_cast<size_t>(half) + 1;  // results: the first launch, then the loop's
+            return;
+        }
         if (!(m_MeasureS > 0.0))
         {
             for (uint64_t i = 0; i < TimedLaunches; ++i)
@@ -565,7 +593,13 @@ std::vector<TunedConfiguration> EnergyTuner::CollectCounters(const std::vector<s
 
         // the time each bound uses: KTT's launch time (with its overhead) for a kernel, the host's wall time for a computation
         const auto powerTime = [computation](const TunedConfiguration& r) { return computation ? r.computationWallS : r.kttKernelS; };
-        const auto clockKey = [](const TunedConfiguration& r) { return std::isnan(r.tuneClockMHz) ? 0.0 : r.tuneClockMHz; };
+        // the operating point of a row: its SM clock, memory clock and power limit (0 where the row has none)
+        using PointKey = std::tuple<double, double, double>;
+        const auto clockKey = [](const TunedConfiguration& r)
+        {
+            const auto zero = [](const double v) { return std::isnan(v) ? 0.0 : v; };
+            return PointKey{zero(r.tuneClockMHz), zero(r.tuneMemoryClockMHz), zero(r.tunePowerLimitW)};
+        };
         const auto predict = [&](const TunedConfiguration& at, const TunedConfiguration& counted)
         {
             if (computation)
@@ -582,11 +616,12 @@ std::vector<TunedConfiguration> EnergyTuner::CollectCounters(const std::vector<s
                     }
                 }
                 return pruning.model->PredictComputation(launches, at.computationWallS, at.temperatureC, at.smClockMHz, 0.0,
-                    false, name);
+                    false, name, at.memoryClockMHz, at.tunePowerLimitW);
             }
             CounterValues counters = counted.counters;
             counters[DurationCounter] = at.kernelS * 1e9;
-            return pruning.model->Predict(counters, at.kernelS, at.temperatureC, at.smClockMHz, false, name);
+            return pruning.model->Predict(counters, at.kernelS, at.temperatureC, at.smClockMHz, false, name, at.memoryClockMHz,
+                at.tunePowerLimitW);
         };
 
         if (prune)
@@ -596,7 +631,8 @@ std::vector<TunedConfiguration> EnergyTuner::CollectCounters(const std::vector<s
         }
 
         std::vector<std::pair<double, double>> values;
-        std::map<double, double> lowestPower;  // by clock: the lowest predicted energy per bound time among the profiled
+        std::vector<PointKey> valueClocks;      // the operating point of each value (clockKey)
+        std::map<PointKey, double> lowestPower;  // by point: the lowest predicted energy per bound time among the profiled
         size_t counted = 0;
         double coolest = std::numeric_limits<double>::infinity();
         for (const size_t index : timed)
@@ -651,35 +687,44 @@ std::vector<TunedConfiguration> EnergyTuner::CollectCounters(const std::vector<s
                 }
 
                 const double guaranteed = positive ? std::min(fastest, lowS) : 0.0;
-                double best = std::numeric_limits<double>::infinity();
-                for (const auto& value : values)
+                // the best predicted value over all pairs, or (perClock) at one clock
+                const auto bestAt = [&](const PointKey& clock)
                 {
-                    if (std::isnan(pruning.maxSlowdown) || value.first <= guaranteed * (1.0 + pruning.maxSlowdown))
+                    double best = std::numeric_limits<double>::infinity();
+                    for (size_t v = 0; v < values.size(); ++v)
                     {
-                        best = std::min(best, value.second);
+                        if ((!pruning.perClock || valueClocks[v] == clock)
+                            && (std::isnan(pruning.maxSlowdown) || values[v].first <= guaranteed * (1.0 + pruning.maxSlowdown)))
+                        {
+                            best = std::min(best, values[v].second);
+                        }
                     }
-                }
+                    return best;
+                };
 
-                if (positive && std::isfinite(best))
+                if (positive)
                 {
-                    double low = std::numeric_limits<double>::infinity();
+                    // left out only if the bound at every clock is above the best (at that clock, with perClock)
+                    double ratio = std::numeric_limits<double>::infinity();
                     for (const auto& [boundS, at] : bounds)
                     {
                         const double temperature = std::isnan(at->temperatureC) ? at->temperatureC
                             : std::min(at->temperatureC, coolest);
-                        EnergyPrediction bound = pruning.model->Predict({}, boundS, temperature, at->smClockMHz, false, name);
+                        EnergyPrediction bound = pruning.model->Predict({}, boundS, temperature, at->smClockMHz, false, name,
+                            at->memoryClockMHz);
                         const auto power = lowestPower.find(clockKey(*at));
                         if (!std::isnan(pruning.powerDrop) && power != lowestPower.cend())
                         {
                             bound.energyJ = std::max(bound.energyJ, power->second * (1.0 - pruning.powerDrop) * powerTime(*at));
                         }
                         bound.kernelS = boundS;
-                        low = std::min(low, ObjectiveValue(bound, pruning.objective));
+                        const double best = bestAt(clockKey(*at));
+                        ratio = std::min(ratio, std::isfinite(best) ? ObjectiveValue(bound, pruning.objective) / best : 0.0);
                     }
-                    if (low > best * (1.0 + pruning.margin))
+                    if (ratio > 1.0 + pruning.margin)
                     {
                         Note(row.note, "not profiled: from its time alone at least "
-                            + std::to_string(static_cast<int>(100.0 * (low / best - 1.0))) + " % above the best predicted "
+                            + std::to_string(static_cast<int>(100.0 * (ratio - 1.0))) + " % above the best predicted "
                             + "value" + (atOthers.empty() ? "" : " at every clock") + " (pruned)");
                         continue;
                     }
@@ -723,6 +768,7 @@ std::vector<TunedConfiguration> EnergyTuner::CollectCounters(const std::vector<s
                     {
                         const EnergyPrediction p = predict(*at, row);
                         values.emplace_back(p.kernelS, ObjectiveValue(p, pruning.objective));
+                        valueClocks.push_back(clockKey(*at));
                         const double perSecond = p.energyJ / powerTime(*at);
                         auto& lowest = lowestPower.emplace(clockKey(*at), perSecond).first->second;
                         lowest = std::min(lowest, perSecond);
@@ -775,8 +821,34 @@ std::vector<TunedConfiguration> EnergyTuner::TimeAtCurrentClock(const std::vecto
         }
         for (const auto& [seconds, result] : valid)
         {
+            m_SustainLaunches = 0;
             const ktt::KernelResult again = m_Tuner.Run(kernel.kernel, result->GetConfiguration(), {});
-            rows.push_back(computation ? ComputationRow(name, again, kernel.timings) : TimedRow(name, again));
+            TunedConfiguration row = computation ? ComputationRow(name, again, kernel.timings) : TimedRow(name, again);
+            if (!computation && m_SustainS > 0.0 && m_SustainLaunches > 0 && !std::isnan(row.kernelS))
+            {
+                // the clock and KTT's duration per launch of the second half; the first launch's as the burst
+                const auto& results = again.GetResults();
+                double clock = 0.0;
+                double ns = 0.0;
+                size_t count = 0;
+                for (size_t i = m_SustainFirst; i < results.size(); ++i)
+                {
+                    clock += static_cast<double>(results[i].GetSMFrequency());
+                    ns += static_cast<double>(results[i].GetDuration());
+                    ++count;
+                }
+                if (clock > 0.0 && count > 0)
+                {
+                    row.smClockMHz = clock / static_cast<double>(count);
+                }
+                if (count > 0 && !results.empty())
+                {
+                    row.sustainKttS = ns * 1e-9 / static_cast<double>(count);
+                    row.burstKttS = static_cast<double>(results.front().GetDuration()) * 1e-9;
+                    row.windowTime = true;
+                }
+            }
+            rows.push_back(std::move(row));
         }
 
         m_Tuner.SetProfiling(true);
@@ -813,6 +885,16 @@ std::vector<TunedConfiguration> EnergyTuner::TimeAtCurrentClock(const std::vecto
             else
             {
                 Note(row.note, "no duration counter: KTT's launch time, which includes its NVML hook");
+            }
+            if (row.windowTime)
+            {
+                const double burstS = row.kernelS;
+                row.kernelS = WindowKernelS(row.sustainKttS, row.burstKttS, burstS);
+                if (burstS > 0.0 && std::abs(row.kernelS / burstS - 1.0) > ClockTolerance)
+                {
+                    Note(row.note, "sustained time " + std::to_string(std::lround(100.0 * (row.kernelS / burstS - 1.0)))
+                        + " % against a short burst");
+                }
             }
         }
         m_Tuner.SetProfiling(false);
@@ -871,11 +953,28 @@ void EnergyTuner::MeasurePower(TunedConfiguration& row, const double seconds)
     }
 
     row.measuredKttS = ns * 1e-9 / static_cast<double>(computations.size() - 1);
-    row.measuredS = CounterKernelS(row.counters) > 0.0 ? CounterKernelS(row.counters) : row.measuredKttS;
+    const double burstS = CounterKernelS(row.counters) > 0.0 ? CounterKernelS(row.counters) : row.measuredKttS;
     row.measuredPowerW = m_Reading->powerW;
     row.measuredTemperatureC = m_Reading->temperatureC;
     row.measuredSmClockMHz = m_Reading->smClockMHz;
-    row.measuredWallS = std::max(m_Launches > 0 ? m_WallS / static_cast<double>(m_Launches) : row.measuredS, row.measuredS);
+    const double wallS = m_Launches > 0 ? m_WallS / static_cast<double>(m_Launches) : burstS;
+    // 2026-12-05: the counter time is a short burst; on a GPU without a clock lock, when the window ran at another SM
+    // clock (a power limit), or the row was timed in a sustained run, the kernel's time is the window's own
+    // (WindowKernelS, from KTT's durations there). At a held lock the burst time stays, as the model was calibrated.
+    row.measuredS = burstS;
+    if (row.windowTime || m_ClockFree || ClockMoved(row.smClockMHz, row.measuredSmClockMHz))
+    {
+        const double kttBurstS = row.windowTime ? row.burstKttS : row.kttKernelS;
+        row.measuredS = WindowKernelS(row.measuredKttS, kttBurstS, burstS);
+        if (burstS > 0.0 && std::abs(row.measuredS / burstS - 1.0) > ClockTolerance)
+        {
+            Note(row.note, "kernel time from the measurement window (" + std::to_string(std::lround(100.0
+                * (row.measuredS / burstS - 1.0))) + " % against the timed burst; SM clock "
+                + std::to_string(std::lround(row.measuredSmClockMHz)) + " MHz there, " + std::to_string(std::lround(row.smClockMHz))
+                + " MHz when timed)");
+        }
+    }
+    row.measuredWallS = std::max(wallS, row.measuredS);
     row.busy = row.measuredS / row.measuredWallS;
 
     if (m_Meter.baselineW)

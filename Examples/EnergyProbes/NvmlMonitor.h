@@ -64,6 +64,7 @@ struct TraceSummary
     unsigned long long reasons = 0;
     double limitedMs = NaN;
     std::string limitedBy;
+    double windowMs = NaN;  // the measurement window's length (Start to Stop)
 };
 
 constexpr size_t MinBufferSamples = 5;

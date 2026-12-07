@@ -41,6 +41,9 @@ struct TunedConfiguration
     double temperatureC = std::numeric_limits<double>::quiet_NaN();
     double smClockMHz = std::numeric_limits<double>::quiet_NaN();
     double tuneClockMHz = std::numeric_limits<double>::quiet_NaN();  // --tune-clocks: the clock set for this row
+    double memoryClockMHz = std::numeric_limits<double>::quiet_NaN();  // NaN: the model's calibration memory clock
+    double tuneMemoryClockMHz = std::numeric_limits<double>::quiet_NaN();  // --tune-memory-clocks: the one set
+    double tunePowerLimitW = std::numeric_limits<double>::quiet_NaN();     // --tune-power-limits: the one set
     // computations (AddComputation): one entry per kernel definition launched, with the counters and time of one launch;
     // kernelS is then the kernels' time and computationWallS the host's wall time of one computation
     std::vector<ComputationLaunch> launches;
@@ -58,6 +61,12 @@ struct TunedConfiguration
     double busy = std::numeric_limits<double>::quiet_NaN();
     double measuredTemperatureC = std::numeric_limits<double>::quiet_NaN();
     double measuredSmClockMHz = std::numeric_limits<double>::quiet_NaN();
+    // 2026-12-05: timed in a sustained run (a free or power-limited point): kernelS is the run's own time, and the power
+    // measurement takes the kernel time from its window too; sustainKttS is that run's KTT duration per launch (second
+    // half), burstKttS its first launch's
+    bool windowTime = false;
+    double sustainKttS = std::numeric_limits<double>::quiet_NaN();
+    double burstKttS = std::numeric_limits<double>::quiet_NaN();
     double scaledPredictedJ = std::numeric_limits<double>::quiet_NaN();
     std::string measuredChoice;
     std::string measuredRole;
@@ -72,6 +81,9 @@ struct CounterPruning
     // The same configurations timed at other clocks (TimeAtCurrentClock): a configuration is then left out only when
     // its bound at every clock is above the best predicted value over all (configuration, clock) pairs.
     const std::vector<TunedConfiguration>* otherClocks = nullptr;
+    // --clock-scope program: compare a bound only with the best predicted value at its own clock, since the program's
+    // clock may not be the kernel's best (left out only when above the best at every clock)
+    bool perClock = false;
     // --prune power (default): a configuration's bound is also the lowest average power seen so far at its clock (predicted
     // energy per launch time among the profiled), less powerDrop, times its time; NaN keeps the baseline bound alone
     double powerDrop = std::numeric_limits<double>::quiet_NaN();
@@ -114,6 +126,11 @@ public:
     std::vector<TunedConfiguration> TimeAtCurrentClock(const std::vector<std::string>& names, uint64_t fastest = 0);
 
     void SetGapBelowBaselineW(const double watts) { m_Meter.gapBelowBaselineW = watts; }
+    // the GPU runs without a clock lock: every power measurement takes the kernel time from its window (WindowKernelS)
+    void SetClockFree(const bool free) { m_ClockFree = free; }
+    // TimeAtCurrentClock: run each configuration for this long and time the second half (0: the short burst)
+    void SetSustainS(const double seconds) { m_SustainS = seconds; }
+
     void MeasurePower(TunedConfiguration& row, double seconds);
 
 private:
@@ -155,4 +172,8 @@ private:
     std::optional<MeterReading> m_Reading;
     double m_WallS = 0.0;
     uint64_t m_Launches = 0;
+    bool m_ClockFree = false;
+    double m_SustainS = 0.0;
+    uint64_t m_SustainLaunches = 0;    // the sustained run's second half: launches, first result index
+    size_t m_SustainFirst = 0;
 };

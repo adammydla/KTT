@@ -1,6 +1,8 @@
 // Shared constants, operation codes, math/regression helpers, and CSV/JSON utilities (STL + nlohmann::json only).
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -25,6 +27,11 @@ constexpr uint64_t WriteLocalFrameBytes = 1024; // local memory per thread, must
 constexpr uint32_t AllSms = 0xffffffffu;        // activeSms argument of the kernels: every SM works
 constexpr double ClockTolerance = 0.02;         // relative SM clock difference to baseline above which energies are withheld
 constexpr double NaN = std::numeric_limits<double>::quiet_NaN();
+// 2026-12-05: KTT's duration of a launch is the kernel's GPU time plus about KttEventOverheadS, or the host's work between
+// the launch and its end event (KTT's NVML hook, about 0.65 ms), whichever is longer.
+constexpr double KttEventOverheadS = 25e-6;
+constexpr double HostBoundS = 0.1e-3;  // KTT's duration more than this above the GPU time: the launch was host-bound
+constexpr double HostMargin = 1.05;
 
 enum LoadOp : uint64_t
 {
@@ -79,6 +86,34 @@ enum WriteOp : uint64_t
 std::string OperationName(uint64_t loadOp);
 std::string ComputeName(uint64_t computeOp);
 std::string OpcodeName(uint64_t opcode);
+
+// The kernel's own time per launch in a power-measurement window (or a sustained timing run) from KTT's mean duration
+// there (kttWindowS) less KttEventOverheadS. A launch whose short burst was host-bound (KTT's duration kttBurstS more
+// than HostBoundS above the burst's GPU time burstS) shows the kernel only when it outlasts the host's part by
+// HostMargin; otherwise its time cannot be read, and burstS is kept.
+inline double WindowKernelS(const double kttWindowS, const double kttBurstS, const double burstS)
+{
+    if (!(kttWindowS > 0.0))
+    {
+        return burstS;
+    }
+    const double kernelS = std::max(kttWindowS - KttEventOverheadS, 0.0);
+    if (!(burstS > 0.0))
+    {
+        return kernelS;
+    }
+    const bool hostBound = kttBurstS > 0.0 && kttBurstS - burstS > HostBoundS;
+    if (hostBound && kernelS < HostMargin * (kttBurstS - KttEventOverheadS))
+    {
+        return burstS;
+    }
+    return kernelS;
+}
+// Whether two SM clocks differ by more than ClockTolerance (both known).
+inline bool ClockMoved(const double timedMHz, const double measuredMHz)
+{
+    return timedMHz > 0.0 && measuredMHz > 0.0 && std::abs(measuredMHz / timedMHz - 1.0) > ClockTolerance;
+}
 
 bool IsPowerOfTwo(uint64_t value);
 uint64_t FloorPowerOfTwo(uint64_t value);

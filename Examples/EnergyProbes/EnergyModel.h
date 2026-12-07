@@ -27,6 +27,7 @@ struct EnergyPrediction
     std::string group;
     double unscaledDynamicJ = 0.0;
     double pricedClockMHz = std::numeric_limits<double>::quiet_NaN();
+    double pricedMemoryClockMHz = std::numeric_limits<double>::quiet_NaN();  // NaN: no memory clock known or priced
     bool temperatureKnown = false;
     // computations (PredictComputation): kernelS is the computation's wall time, busyS its kernels' time, gapJ the
     // energy of the time between its launches (part of baselineJ), launchJ the energy of each definition's launches
@@ -78,6 +79,10 @@ public:
     std::vector<double> AddedClocksMHz() const;
     double PricedClockMHz(double smClockMHz) const;
     bool PricesClock(double smClockMHz) const;
+    // The memory clock of the calibration (NaN if the file does not say), and the added memory clocks.
+    double MemoryClockMHz() const { return m_MemoryClockMHz; }
+    std::vector<double> AddedMemoryClocksMHz() const;
+    bool PricesMemoryClock(double memoryClockMHz) const;
     double RelativeSd() const { return m_RelativeSd; }
 
     void SetPowerLimitW(const double watts) { m_PowerLimitW = watts; }
@@ -96,21 +101,27 @@ public:
     std::vector<std::string> MissingCounters(const CounterValues& counters) const;
 
     double BaselineW(double temperatureC = std::numeric_limits<double>::quiet_NaN(),
-        double smClockMHz = std::numeric_limits<double>::quiet_NaN()) const;
+        double smClockMHz = std::numeric_limits<double>::quiet_NaN(),
+        double memoryClockMHz = std::numeric_limits<double>::quiet_NaN()) const;
 
     std::vector<std::pair<std::string, double>> Events(const CounterValues& counters, double kernelS) const;
 
+    // powerLimitW: the row's own power limit (a --tune-power-limits point; 2026-12-05), clamped at the lower of it and
+    // SetPowerLimitW's
     EnergyPrediction Predict(const CounterValues& counters, double kernelS,
         double temperatureC = std::numeric_limits<double>::quiet_NaN(),
         double smClockMHz = std::numeric_limits<double>::quiet_NaN(), bool strict = true,
-        const std::string& group = "") const;
+        const std::string& group = "", double memoryClockMHz = std::numeric_limits<double>::quiet_NaN(),
+        double powerLimitW = std::numeric_limits<double>::quiet_NaN()) const;
 
     // A whole computation: every launch priced as by Predict, plus the time between them (wall time less the kernels'
     // time) at the baseline less gapBelowBaselineW (the power between launches, measured by --tune-measure).
     EnergyPrediction PredictComputation(const std::vector<ComputationLaunch>& launches, double wallS,
         double temperatureC = std::numeric_limits<double>::quiet_NaN(),
         double smClockMHz = std::numeric_limits<double>::quiet_NaN(), double gapBelowBaselineW = 0.0,
-        bool strict = true, const std::string& group = "") const;
+        bool strict = true, const std::string& group = "",
+        double memoryClockMHz = std::numeric_limits<double>::quiet_NaN(),
+        double powerLimitW = std::numeric_limits<double>::quiet_NaN()) const;
 
     double BetweenKernelsSd() const;
     double BaselineSdW() const;
@@ -131,11 +142,26 @@ private:
     struct AddedClock
     {
         double mhz = 0.0;
+        double memoryMHz = std::numeric_limits<double>::quiet_NaN();  // NaN: the calibration's memory clock
+        double scales[3] = {1.0, 1.0, 1.0};                            // SM, L2, DRAM
         std::vector<std::pair<std::string, double>> energies;
         double baselineW = 0.0;
         double baselineTemperatureC = 0.0;
         double baselineSlope = 0.0;
     };
+
+    // The prices at a pair of clocks (Pricing in tools/energy_predictor.py): scales per clock domain and the baseline.
+    struct Pricing
+    {
+        double scales[3] = {1.0, 1.0, 1.0};
+        double baselineW = 0.0;
+        double baselineTemperatureC = 0.0;
+        double baselineSlope = 0.0;
+        bool smPriced = true;
+        double memoryMHz = std::numeric_limits<double>::quiet_NaN();
+    };
+    Pricing SmPoint(double smClockMHz) const;
+    Pricing PriceAt(double smClockMHz, double memoryClockMHz) const;
 
     void Load(const nlohmann::json& root);
     const AddedClock* ClockFor(double smClockMHz) const;
@@ -146,6 +172,8 @@ private:
     std::string m_Device;
     nlohmann::json m_PowerProfiles;
     double m_ClockMHz = std::numeric_limits<double>::quiet_NaN();
+    double m_MemoryClockMHz = std::numeric_limits<double>::quiet_NaN();
+    std::vector<AddedClock> m_MemoryClocks;  // entries at other memory clocks
     std::vector<std::pair<std::string, double>> m_Energies;
     std::vector<std::string> m_Unpriced;
     std::vector<std::string> m_Required;

@@ -6,8 +6,10 @@ import copy
 import csv
 import io
 import json
+import pathlib
 import math
 import os
+import re
 import subprocess
 import sys
 
@@ -537,9 +539,11 @@ def test_added_clock_prices_launches_at_their_clock(tmp_path, validation):
 def test_predictor_chooses_a_configuration_and_a_clock(tmp_path):
     path, _ = clocked_model(tmp_path)
     result = tool("energy_predictor.py", "--model", path, "--csv",
-                  os.path.join(DATA, "clock", "Clk1350_Val_validation.csv") + "," + VALIDATION, "--lenient")
+                  os.path.join(DATA, "clock", "Clk1350_Val_validation.csv") + "," + VALIDATION, "--lenient",
+                  "--clock-scope", "kernel")
     assert "added clocks: 1350 MHz" in result.stdout
     assert " @ 1350 MHz" in result.stdout and " @ 1200 MHz" in result.stdout
+    assert "Program clock" not in result.stdout
 
 
 def test_pair_sd_and_margin_across_clocks_in_both_predictors(tmp_path, validation, cpp_harness):
@@ -866,10 +870,11 @@ def test_cpp_predict_chooses_over_clocks(tmp_path, model):
     merged.write_text("\n".join(lines) + "\n")
 
     prefix = str(tmp_path / "cpp")
-    result = program("--predict", str(merged), "--model-file", MODEL, "--output", prefix)
+    result = program("--predict", str(merged), "--model-file", MODEL, "--output", prefix, "--clock-scope", "kernel")
     assert result.returncode == 0, result.stdout
     assert "(configuration, clock) pairs predicted" in result.stdout
     assert "best configuration at each clock" in result.stdout
+    assert "Program clock" not in result.stdout
 
     python = collections.defaultdict(list)
     for kernel, configurations in energy_predictor.from_validation_csv(str(merged)).items():
@@ -890,7 +895,72 @@ def test_cpp_predict_chooses_over_clocks(tmp_path, model):
         picked = [r for r in cpp if r["choice"] == "best"]
         assert len(picked) == 1
         assert (picked[0]["configuration"], float(picked[0]["tune_clock_mhz"])) == (best.label, clock)
+        assert [r["kernel_scope_choice"] for r in cpp] == [r["choice"] if r["choice"] == "best" else "" for r in cpp]
     assert len({float(r["tune_clock_mhz"]) for r in rows if r["choice"] == "best"}) == 2
+
+
+def merged_two_clocks(tmp_path):
+    merged = tmp_path / "Merged_validation.csv"
+    with open(CURRENT_VALIDATION) as first, open(os.path.join(DATA, "clock", "Clk1350_Val_validation.csv")) as second:
+        lines = first.read().splitlines() + second.read().splitlines()[1:]
+    merged.write_text("\n".join(lines) + "\n")
+    return str(merged)
+
+
+@needs_binary
+def test_cpp_predict_chooses_one_clock_for_the_program(tmp_path, model):
+    """--clock-scope program (default): the clock with the lowest sum over the kernels of each kernel's best pair there
+    (times --program-weights), then each kernel's choice among its pairs at that clock; kernel_scope_choice keeps the
+    kernel's own best pair, and _program.csv the sums."""
+    merged = merged_two_clocks(tmp_path)
+    python = collections.defaultdict(lambda: collections.defaultdict(list))
+    for kernel, configurations in energy_predictor.from_validation_csv(merged).items():
+        for label, row, seconds, temperature, clock in configurations:
+            python[kernel][model.clock_mhz(clock)].append(model.predict(row, seconds, temperature, clock, label))
+    kernels = sorted(python)
+    clocks = sorted(set.intersection(*(set(python[k]) for k in kernels)))
+    assert clocks == [1200.0, 1350.0]
+
+    for weights in ({}, {kernels[0]: 50.0}):
+        prefix = str(tmp_path / f"cpp{len(weights)}")
+        extra = ["--program-weights", ",".join(f"{k}={w:g}" for k, w in weights.items())] if weights else []
+        result = program("--predict", merged, "--model-file", MODEL, "--output", prefix, *extra)
+        assert result.returncode == 0, result.stdout
+        assert "Program clock (--clock-scope program)" in result.stdout
+        total = {c: sum(weights.get(k, 1.0) * min(p.energy_j for p in python[k][c]) for k in kernels) for c in clocks}
+        expected = min(clocks, key=total.get)
+        rows = counter_table.read_rows(prefix + "_predicted.csv")
+        best = [r for r in rows if r["choice"] == "best"]
+        assert len(best) == len(kernels)
+        assert {float(r["tune_clock_mhz"]) for r in best} == {expected}
+        for r in best:
+            at = min(python[r["kernel"]][expected], key=lambda p: p.energy_j)
+            assert r["configuration"] == at.label
+        own = [r for r in rows if r["kernel_scope_choice"] == "best"]
+        assert len(own) == len(kernels)
+        program_rows = counter_table.read_rows(prefix + "_predicted_program.csv")
+        assert [float(r["clock_mhz"]) for r in program_rows if r["choice"] == "best"] == [expected]
+        for r in program_rows:
+            assert float(r["predicted_j"]) == pytest.approx(total[float(r["clock_mhz"])], rel=1e-9)
+        # the Python predictor chooses the same clock and configurations
+        python_run = tool("energy_predictor.py", "--model", MODEL, "--csv", merged, *extra)
+        assert python_run.returncode == 0, python_run.stdout
+        assert f"{expected:6.0f} MHz" in [line.split(" MHz")[0] + " MHz" for line in python_run.stdout.splitlines()
+                                           if "[use]" in line and " MHz " in line][0]
+        uses = [line.split("use: ", 1)[1] for line in python_run.stdout.splitlines() if line.strip().startswith("use: ")]
+        assert sorted(uses) == sorted(f"{r['configuration']} @ {expected:.0f} MHz" for r in best)
+
+
+@needs_binary
+def test_program_weights_option_checks(tmp_path):
+    merged = merged_two_clocks(tmp_path)
+    for value, message in (("gemm", "NAME=COUNT"), ("gemm=0", "above 0"), ("=2", "NAME=COUNT")):
+        result = program("--predict", merged, "--model-file", MODEL, "--output", str(tmp_path / "x"),
+                         "--program-weights", value)
+        assert result.returncode != 0 and message in result.stdout, result.stdout
+    result = program("--predict", merged, "--model-file", MODEL, "--output", str(tmp_path / "y"),
+                     "--program-weights", "nosuchkernel=3")
+    assert result.returncode == 0 and "nosuchkernel, which is not among the kernels" in result.stdout
 
 
 def test_computation_is_its_launches_plus_the_gap(tmp_path, validation, cpp_harness):
@@ -944,3 +1014,218 @@ def test_tune_defaults_are_the_large_space_recipe():
 def test_tune_refuses_kernels_that_share_a_name(kernels):
     result = program("--tune", kernels, "--model-file", MODEL)
     assert result.returncode != 0 and "one definition per name" in result.stdout, result.stdout
+
+
+@needs_binary
+def test_cpp_program_tradeoff_selects_a_point_of_the_whole_program(tmp_path):
+    """--clock-scope program: the trade-off table spans the whole program's front; --max-slowdown limits the program's
+    total time against its fastest point, --objective edp takes the lowest sum of energies x sum of times."""
+    merged = merged_two_clocks(tmp_path)
+
+    def run(*extra):
+        prefix = str(tmp_path / f"t{len(os.listdir(str(tmp_path)))}")
+        result = program("--predict", merged, "--model-file", MODEL, "--output", prefix, *extra)
+        assert result.returncode == 0, result.stdout
+        rows = counter_table.read_rows(prefix + "_predicted.csv")
+        best = [r for r in rows if r["choice"] == "best"]
+        assert len({float(r["tune_clock_mhz"]) for r in best}) == 1
+        return result.stdout, rows, (sum(float(r["predicted_j"]) for r in best), sum(float(r["kernel_s"]) for r in best))
+
+    out, rows, lowest = run()
+    assert "Trade-off for the whole program" in out
+    assert [line for line in out.splitlines() if "[use]" in line and "lowest energy" in line]
+    clocks = sorted({float(r["tune_clock_mhz"]) for r in rows if r["predicted_j"]})
+    kernels = sorted({r["kernel"] for r in rows})
+    fastest_s = min(sum(min(float(r["kernel_s"]) for r in rows if r["kernel"] == k and float(r["tune_clock_mhz"]) == c
+                            and r["predicted_j"]) for k in kernels) for c in clocks)
+
+    _, _, at_zero = run("--max-slowdown", "0")
+    assert at_zero[1] == pytest.approx(fastest_s, rel=1e-9)
+    _, _, any_slowdown = run("--max-slowdown", "1000")
+    assert any_slowdown == pytest.approx(lowest, rel=1e-12)
+    _, _, five = run("--max-slowdown", "5")
+    assert five[1] <= 1.05 * fastest_s * (1 + 1e-12)
+    assert five[0] <= at_zero[0] * (1 + 1e-12) and five[0] >= lowest[0] * (1 - 1e-12)
+    _, _, balanced = run("--objective", "edp")
+    assert balanced[0] * balanced[1] <= min(lowest[0] * lowest[1], at_zero[0] * at_zero[1]) * (1 + 1e-12)
+
+
+def memory_clocked_model(tmp_path):
+    """The shipped model plus an entry at memory clock 5001 MHz (SM 1200 MHz): DRAM cheaper, a lower baseline."""
+    with open(MODEL) as file:
+        data = json.load(file)
+    data["clocks"]["1200@5001"] = {"sm_clock_mhz": 1200.0, "memory_clock_mhz": 5001.0,
+                                   "scales": {"SM": 1.01, "L2": 0.98, "DRAM": 0.8},
+                                   "baseline": {"mean_w": 70.0, "mean_temperature_c": 60.0, "slope_w_per_c": 0.3}}
+    path = tmp_path / "memory.model.json"
+    path.write_text(json.dumps(data))
+    return str(path), data
+
+
+def rows_at(tmp_path, sm_mhz, memory_mhz, name):
+    """CURRENT_VALIDATION with every row's SM and memory clock replaced."""
+    with open(CURRENT_VALIDATION) as file:
+        reader = csv.DictReader(file)
+        fields, rows = reader.fieldnames, list(reader)
+    for row in rows:
+        row["sm_clock_mhz"], row["memory_clock_mhz"] = str(sm_mhz), str(memory_mhz)
+    path = tmp_path / f"{name}_validation.csv"
+    with open(path, "w", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+    return str(path)
+
+
+def test_memory_clock_entries_and_interpolation_in_python():
+    """A clock between two entries is priced in between; an entry at another memory clock is used at its SM clock and
+    combined with the SM clock's prices at another; an unknown memory clock warns."""
+    model = energy_predictor.Model.load(MODEL)
+    scales_1350, _, _ = model._sm_point(1350.0)
+    scales_1500, _, _ = model._sm_point(1500.0)
+    middle, _, priced = model._sm_point(1425.0)
+    assert priced and middle["SM"] == pytest.approx((scales_1350["SM"] + scales_1500["SM"]) / 2)
+    assert model._sm_point(1203.0)[0] is model._sm_point(1200.0)[0]  # within 1 %: the entry itself
+
+    import tempfile
+    with tempfile.TemporaryDirectory() as directory:
+        path, data = memory_clocked_model(pathlib.Path(directory))
+        clocked = energy_predictor.Model.load(path)
+    entry = data["clocks"]["1200@5001"]
+    scales, baseline, _, memory = clocked._pricing(1200.0, 5001.0)
+    assert memory == 5001.0 and scales == {k: float(v) for k, v in entry["scales"].items()}
+    scales, baseline, _, memory = clocked._pricing(1650.0, 5001.0)
+    at_1650, base_1650, _ = clocked._sm_point(1650.0)
+    assert scales["DRAM"] == pytest.approx(at_1650["DRAM"] * 0.8) and scales["SM"] == pytest.approx(at_1650["SM"] * 1.01)
+    own = clocked.baseline
+    shift = 70.0 - (float(own["mean_w"]) + float(own["slope_w_per_c"]) * (60.0 - float(own["mean_temperature_c"])))
+    assert baseline["mean_w"] == pytest.approx(base_1650["mean_w"] + shift)
+    (_, row, seconds, temperature, _), = list(energy_predictor.from_validation_csv(CURRENT_VALIDATION).values())[0][:1]
+    warned = clocked.predict(row, seconds, temperature, 1200.0, strict=False, memory_clock_mhz=9751.0)
+    assert any("memory clock 9751 MHz has no entry" in w for w in warned.warnings)
+    assert warned.priced_memory_clock_mhz is None
+    slow = clocked.predict(row, seconds, temperature, 1200.0, strict=False, memory_clock_mhz=5001.0)
+    fast = clocked.predict(row, seconds, temperature, 1200.0, strict=False, memory_clock_mhz=9501.0)
+    assert slow.priced_memory_clock_mhz == 5001.0 and fast.priced_memory_clock_mhz == 9501.0
+    # at two memory clocks the baselines are independent, as at two SM clocks
+    assert clocked.pair_sd(slow, fast) > clocked.pair_sd(slow, fast._replace(priced_memory_clock_mhz=5001.0))
+
+
+@needs_binary
+def test_cpp_prices_memory_clocks_and_interpolates_like_python(tmp_path):
+    path, _ = memory_clocked_model(tmp_path)
+    python = energy_predictor.Model.load(path)
+    for sm, memory in ((1200, 5001), (1650, 5001), (1425, 9501), (1200, 9751)):
+        source = rows_at(tmp_path, sm, memory, f"M{sm}_{memory}")
+        prefix = str(tmp_path / f"cpp{sm}_{memory}")
+        result = program("--predict", source, "--model-file", path, "--output", prefix, "--lenient")
+        assert result.returncode == 0, result.stdout
+        if memory == 9751:
+            assert "memory clock 9751 MHz has no entry" in result.stdout
+        cpp = {(r["kernel"], r["configuration"]): float(r["predicted_j"])
+               for r in counter_table.read_rows(prefix + "_predicted.csv") if r["predicted_j"]}
+        expected = {(kernel, label): python.predict(row, seconds, temperature, clock, label, strict=False, group=kernel).energy_j
+                    for kernel, configurations in energy_predictor.from_validation_csv(source).items()
+                    for label, row, seconds, temperature, clock in configurations}
+        assert cpp and set(cpp) == set(expected)
+        for key, value in cpp.items():
+            assert value == pytest.approx(expected[key], rel=1e-9), (sm, memory, key)
+
+
+@needs_binary
+def test_predict_chooses_one_memory_clock_for_the_program(tmp_path):
+    """Runs merged from two memory clocks are (configuration, point) pairs; the program's point is the lowest sum, the same
+    in C++ and Python, and every kernel's choice is at it."""
+    path, _ = memory_clocked_model(tmp_path)
+    fast = rows_at(tmp_path, 1200, 9501, "Fast")
+    slow = rows_at(tmp_path, 1200, 5001, "Slow")
+    merged = tmp_path / "Both_validation.csv"
+    with open(fast) as first, open(slow) as second:
+        merged.write_text(first.read() + "".join(second.read().splitlines(True)[1:]))
+    prefix = str(tmp_path / "cpp")
+    result = program("--predict", str(merged), "--model-file", path, "--output", prefix, "--lenient")
+    assert result.returncode == 0, result.stdout
+    assert "1200 MHz, memory 5001 MHz" in result.stdout and "1200 MHz, memory 9501 MHz" in result.stdout
+    rows = counter_table.read_rows(prefix + "_predicted.csv")
+    best = [r for r in rows if r["choice"] == "best"]
+    assert len({r["tune_memory_clock_mhz"] for r in best}) == 1
+    python = energy_predictor.Model.load(path)
+    sums = collections.defaultdict(float)
+    for source, memory in ((fast, 9501.0), (slow, 5001.0)):
+        for kernel, configurations in energy_predictor.from_validation_csv(source).items():
+            sums[memory] += min(python.predict(c, s, t, f, l, strict=False).energy_j for l, c, s, t, f in configurations)
+    assert float(best[0]["tune_memory_clock_mhz"]) == min(sums, key=sums.get)
+    python_run = tool("energy_predictor.py", "--model", path, "--csv", str(merged), "--lenient")
+    use = [line for line in python_run.stdout.splitlines() if "[use]" in line][0]
+    assert f"memory {min(sums, key=sums.get):.0f} MHz" in use
+
+
+def test_window_kernel_time(cpp_harness):
+    """2026-12-05: the kernel's time in a power window (free or capped clock) is KTT's duration there less 25 us; a
+    launch that was host-bound in its burst keeps the burst time unless it outlasts the host's part."""
+    out = subprocess.run([cpp_harness, "window_time"], stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.split("\n")
+    long_capped, long_same, short, short_slowed, no_window, no_burst = map(float, out[0].split())
+    assert long_capped == pytest.approx(0.074985, abs=1e-6)      # KTT 75.01 ms: the kernel ran 74.99 ms, not 65.7
+    assert long_same == pytest.approx(0.044005, abs=1e-6)        # at the same clock: KTT less 25 us = the burst
+    assert short == pytest.approx(0.1e-3, abs=1e-9)              # behind KTT's hook: the burst time
+    assert short_slowed == pytest.approx(1.175e-3, abs=1e-9)     # past the hook: the window's
+    assert no_window == pytest.approx(0.01)
+    assert no_burst == pytest.approx(0.575e-3)
+    assert out[1] == "00100"                                       # 2 % tolerance; NaN never moves
+
+
+def test_row_power_limit_clamps(model, validation):
+    """2026-12-05: a row's own power limit (a --tune-power-limits point) clamps the prediction like the GPU's limit."""
+    kernel, configurations = next(iter(validation.items()))
+    label, row, seconds, temperature, clock = configurations[0]
+    free = model.predict(row, seconds, temperature, clock, label, strict=False, group=kernel)
+    watts = free.energy_j / seconds
+    low = model.predict(row, seconds, temperature, clock, label, strict=False, group=kernel, power_limit_w=0.8 * watts)
+    high = model.predict(row, seconds, temperature, clock, label, strict=False, group=kernel, power_limit_w=1.2 * watts)
+    assert low.clamped and low.energy_j == pytest.approx(0.8 * watts * seconds, rel=1e-6)
+    assert not high.clamped and high.energy_j == pytest.approx(free.energy_j)
+
+
+def test_predict_caps_clock_and_time(model, validation):
+    """2026-12-05: tools/predict_caps.py: the time fit, and the clock a power limit allows (highest with power <= limit)."""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import predict_caps
+    a, b = predict_caps.time_fit([900.0, 1200.0, 1800.0], [0.002 + 1.0 / f for f in (900.0, 1200.0, 1800.0)])
+    assert a == pytest.approx(0.002, rel=1e-6) and b == pytest.approx(1e-3, rel=1e-6)
+    kernel, configurations = next(iter(validation.items()))
+    label, row, seconds, temperature, clock = configurations[0]
+    a, b = 0.2 * seconds, 0.8 * seconds * clock / 1000.0
+    free = predict_caps.predict_cap(model, row, a, b, 1e6, 1935.0, temperature)
+    assert free[0] == pytest.approx(1935.0, abs=predict_caps.GRID_STEP_MHZ)
+    capped = predict_caps.predict_cap(model, row, a, b, 0.9 * free[3], 1935.0, temperature)
+    assert capped[0] < free[0] and capped[3] <= 0.9 * free[3] + 1e-9 and capped[1] > free[1]
+
+
+@needs_binary
+def test_python_tradeoff_equals_cpp(tmp_path):
+    """2026-12-05: the Python predictor prints the program's trade-off table as the C++ --predict does."""
+    rows, fields = [], []
+    for path in (CURRENT_VALIDATION, os.path.join(DATA, "clock", "Clk1350_Val_validation.csv")):
+        reader = csv.DictReader(open(path))
+        fields += [f for f in reader.fieldnames if f not in fields]
+        rows += list(reader)
+    fixed = fields[:fields.index("note") + 1]
+    merged = tmp_path / "merged_validation.csv"
+    with open(merged, "w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fixed + [f for f in fields if f not in fixed], restval="")
+        writer.writeheader()
+        writer.writerows(rows)
+    cpp = program("--predict", str(merged), "--model-file", MODEL, "--output", str(tmp_path / "cpp")).stdout
+    python = subprocess.run([sys.executable, os.path.join(TOOLS, "energy_predictor.py"), "--model", MODEL, "--csv",
+                             str(merged)], stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout
+
+    def table(text):
+        lines = text[text.index("Trade-off for the whole program"):].splitlines()
+        out = []
+        for line in lines[1:]:
+            numbers = re.findall(r"(-?[\d.]+)%?", line.split("MHz")[-1])
+            if line.strip().startswith(("fastest", "at most", "balanced", "lowest")):
+                out.append([float(x) for x in numbers[:4]])
+        return out
+
+    assert len(table(cpp)) == 7 and table(cpp) == table(python)

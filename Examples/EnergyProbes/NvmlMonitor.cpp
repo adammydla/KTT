@@ -455,6 +455,7 @@ TraceSummary NvmlMonitor::Stop(const double tailSeconds)
     }
 
     TraceSummary summary = Summarize(m_Samples, tailSeconds);
+    summary.windowMs = stopS * 1e3;
     std::sort(m_Buffer.begin(), m_Buffer.end(), [](const BufferSample& a, const BufferSample& b) { return a.timeS < b.timeS; });
     m_Buffer.erase(std::remove_if(m_Buffer.begin(), m_Buffer.end(), [](const BufferSample& b) { return std::isnan(b.powerW); }),
         m_Buffer.end());

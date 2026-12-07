@@ -16,6 +16,11 @@ FORMAT = "energyprobes-model"
 VERSION = 1
 
 CLOCK_TOLERANCE = 0.05
+# A clock within 1 % of a model entry is priced with that entry; between two entries (a power-capped or unlocked run)
+# the entries' scales and baselines are interpolated linearly (2026-12-04). A memory clock needs an entry of its own.
+EXACT_CLOCK = 0.01
+UNIT_SCALES = {"SM": 1.0, "L2": 1.0, "DRAM": 1.0}
+BASELINE_KEYS = ("mean_w", "mean_temperature_c", "slope_w_per_c")
 CLOCK_DOMAINS = ("SM", "L2", "DRAM")
 UNPRICED_SHARE = 0.01
 SYSMEM_SHARE = 0.02
@@ -63,8 +68,9 @@ class ModelError(Exception):
 Prediction = collections.namedtuple(
     "Prediction",
     "energy_j sd_j dynamic_j baseline_j kernel_s power_w events shares warnings label "
-    "dynamic_sd_j baseline_weight clamped group unscaled_dynamic_j priced_clock_mhz temperature_known",
-    defaults=(None, 1.0, False, None, None, None, False),
+    "dynamic_sd_j baseline_weight clamped group unscaled_dynamic_j priced_clock_mhz temperature_known "
+    "priced_memory_clock_mhz",
+    defaults=(None, 1.0, False, None, None, None, False, None),
 )
 Recommendation = collections.namedtuple(
     "Recommendation", "index contenders confident objective values sds front"
@@ -103,18 +109,28 @@ class Model:
         self.unpriced = {event for event, entry in data["events"].items() if entry.get("status") == "no probe"}
         self.baseline = data["baseline"]
 
+        # entries at the calibration memory clock (self.clocks, by SM clock) and at other memory clocks
+        self.memory_clock = float(self.device.get("memory_clock_mhz") or math.nan)
         self.clocks = {}
+        self.clock_scales = {}
+        self.memory_clocks = []
         for key, entry in (data.get("clocks") or {}).items():
             try:
                 mhz = float(entry.get("sm_clock_mhz", key))
                 scales = {domain: float(entry["scales"][domain]) for domain in CLOCK_DOMAINS}
-                baseline = {k: float(entry["baseline"][k]) for k in ("mean_w", "mean_temperature_c", "slope_w_per_c")}
+                baseline = {k: float(entry["baseline"][k]) for k in BASELINE_KEYS}
+                memory = float(entry["memory_clock_mhz"]) if entry.get("memory_clock_mhz") is not None else math.nan
             except (KeyError, TypeError, ValueError, AttributeError):
                 raise ModelError(f"{name}: clocks/{key} needs sm_clock_mhz, scales ({', '.join(CLOCK_DOMAINS)}) and a "
                                  "baseline (mean_w, mean_temperature_c, slope_w_per_c)")
-            if not all(0 < v < math.inf for v in scales.values()) or not 0 < mhz < math.inf:
-                raise ModelError(f"{name}: clocks/{key}: the clock and the scales must be positive numbers")
-            self.clocks[mhz] = ({event: pj * scales[clock_domain(event)] for event, pj in self.pj.items()}, baseline)
+            if not all(0 < v < math.inf for v in scales.values()) or not 0 < mhz < math.inf \
+                    or not (math.isnan(memory) or 0 < memory < math.inf):
+                raise ModelError(f"{name}: clocks/{key}: the clocks and the scales must be positive numbers")
+            if math.isnan(memory) or math.isnan(self.memory_clock) or abs(memory / self.memory_clock - 1) <= EXACT_CLOCK:
+                self.clocks[mhz] = ({event: pj * scales[clock_domain(event)] for event, pj in self.pj.items()}, baseline)
+                self.clock_scales[mhz] = scales
+            else:
+                self.memory_clocks.append((mhz, memory, scales, baseline))
 
         self.uncertainty = data["uncertainty"]
         counters = data["counters"]
@@ -147,14 +163,61 @@ class Model:
                       key=lambda c: abs(c - sm_clock_mhz))
         return nearest if abs(sm_clock_mhz / nearest - 1) <= CLOCK_TOLERANCE else calibration
 
-    def _at_clock(self, sm_clock_mhz):
-        clock = self.clock_mhz(sm_clock_mhz)
-        if clock in self.clocks:
-            return (clock,) + self.clocks[clock]
-        return clock, self.pj, self.baseline
+    def _sm_point(self, sm_clock_mhz):
+        """(scales, baseline, priced) at an SM clock and the calibration memory clock: an entry within 1 %; between two
+        entries, linear interpolation; outside them, the nearest end entry (priced False beyond 5 % of it)."""
+        calibration = float(self.device.get("sm_clock_mhz") or math.nan)
+        own = (UNIT_SCALES, {k: float(self.baseline[k]) for k in BASELINE_KEYS})
+        if not sm_clock_mhz or math.isnan(sm_clock_mhz) or not self.clocks:
+            return own + (True,)
+        points = sorted([(c, self.clock_scales[c], self.clocks[c][1]) for c in self.clocks]
+                        + ([] if math.isnan(calibration) else [(calibration,) + own]), key=lambda p: p[0])
+        nearest = min(points, key=lambda p: abs(p[0] - sm_clock_mhz))
+        if abs(sm_clock_mhz / nearest[0] - 1) <= EXACT_CLOCK:
+            return nearest[1], nearest[2], True
+        below = [p for p in points if p[0] < sm_clock_mhz]
+        above = [p for p in points if p[0] > sm_clock_mhz]
+        if below and above:
+            low, high = below[-1], above[0]
+            w = (sm_clock_mhz - low[0]) / (high[0] - low[0])
+            return ({d: low[1][d] + w * (high[1][d] - low[1][d]) for d in CLOCK_DOMAINS},
+                    {k: low[2][k] + w * (high[2][k] - low[2][k]) for k in BASELINE_KEYS}, True)
+        if abs(sm_clock_mhz / nearest[0] - 1) <= CLOCK_TOLERANCE:
+            return nearest[1], nearest[2], True
+        # outside the entries (a power-capped run far below the lowest, a boost above the highest): the nearest end entry,
+        # not priced (a warning); below the lowest the GPU is at its lowest voltage, so its prices are the closer guess
+        return nearest[1], nearest[2], False
 
-    def baseline_w(self, temperature_c=None, sm_clock_mhz=None):
-        baseline = self._at_clock(sm_clock_mhz)[2]
+    def _pricing(self, sm_clock_mhz=None, memory_clock_mhz=None):
+        """(scales, baseline, SM clock priced, priced memory clock or None): at another memory clock, its entry at that SM
+        clock if the file has one, else the SM clock's prices times that memory clock's change at its own SM clock."""
+        scales, baseline, priced = self._sm_point(sm_clock_mhz)
+        memory = math.nan if memory_clock_mhz is None else memory_clock_mhz
+        if math.isnan(memory) or math.isnan(self.memory_clock) or abs(memory / self.memory_clock - 1) <= EXACT_CLOCK:
+            return scales, baseline, priced, (None if math.isnan(self.memory_clock) else self.memory_clock)
+        entries = [e for e in self.memory_clocks if abs(memory / e[1] - 1) <= EXACT_CLOCK]
+        if not entries:
+            return scales, baseline, priced, None
+        sm = sm_clock_mhz if sm_clock_mhz and not math.isnan(sm_clock_mhz) else float(self.device.get("sm_clock_mhz"))
+        entry = min(entries, key=lambda e: abs(e[0] - sm))
+        if abs(sm / entry[0] - 1) <= EXACT_CLOCK:
+            return entry[2], entry[3], priced, entry[1]
+        at_scales, at_baseline, _ = self._sm_point(entry[0])
+        at_w = at_baseline["mean_w"] + at_baseline["slope_w_per_c"] * (entry[3]["mean_temperature_c"]
+                                                                       - at_baseline["mean_temperature_c"])
+        return ({d: scales[d] * entry[2][d] / at_scales[d] for d in CLOCK_DOMAINS},
+                dict(baseline, mean_w=baseline["mean_w"] + entry[3]["mean_w"] - at_w), priced, entry[1])
+
+    def _at_clock(self, sm_clock_mhz, memory_clock_mhz=None):
+        """(the clock the price is filed under, pJ per event, baseline) at these clocks."""
+        clock = self.clock_mhz(sm_clock_mhz)
+        scales, baseline, _, _ = self._pricing(sm_clock_mhz, memory_clock_mhz)
+        if scales is UNIT_SCALES:
+            return clock, self.pj, self.baseline
+        return clock, {event: pj * scales[clock_domain(event)] for event, pj in self.pj.items()}, baseline
+
+    def baseline_w(self, temperature_c=None, sm_clock_mhz=None, memory_clock_mhz=None):
+        baseline = self._at_clock(sm_clock_mhz, memory_clock_mhz)[2]
         base = float(baseline["mean_w"])
         if temperature_c is not None and not math.isnan(temperature_c):
             base += float(baseline["slope_w_per_c"]) * (temperature_c - float(baseline["mean_temperature_c"]))
@@ -201,7 +264,7 @@ class Model:
         )
 
     def predict(self, counters, kernel_s, temperature_c=None, sm_clock_mhz=None, label=None, strict=True, group=None,
-                device_name=None):
+                device_name=None, memory_clock_mhz=None, power_limit_w=None):
         if not kernel_s > 0 or math.isinf(kernel_s):
             raise ModelError("kernel_s must be positive and finite")
         if self.accounting not in ACCOUNTINGS:
@@ -236,11 +299,14 @@ class Model:
 
         counts = self.events(counters, kernel_s)
         scale = float(self.kernel_scales[group][0]) if group in self.kernel_scales else 1.0
-        clock, pj, _ = self._at_clock(sm_clock_mhz)
+        # the memory clock: the argument, else the row's column (a --validate CSV row), else the calibration's
+        memory = memory_clock_mhz if memory_clock_mhz is not None else counter_table.number(counters.get("memory_clock_mhz"))
+        clock, pj, _ = self._at_clock(sm_clock_mhz, memory)
+        _, _, sm_priced, priced_memory = self._pricing(sm_clock_mhz, memory)
         parts = {name: counts[name] * pj.get(name, 0.0) * 1e-12 * scale for name in energy_events.EVENTS}
         dynamic = sum(parts.values())
         unscaled = dynamic / scale
-        awake = self.baseline_w(temperature_c, sm_clock_mhz) * kernel_s
+        awake = self.baseline_w(temperature_c, sm_clock_mhz, memory) * kernel_s
 
         canonical = self._canonical(counters)
         instructions = energy_events.counter(canonical, "smsp__inst_executed.sum")
@@ -262,7 +328,12 @@ class Model:
         if device_name and self.device.get("name") and device_name != self.device["name"]:
             warnings.append(f"the model was calibrated on {self.device['name']}, this GPU is {device_name}: "
                             "check it with tools/check_model.py")
-        if sm_clock_mhz and not math.isnan(clock) and abs(sm_clock_mhz / clock - 1) > CLOCK_TOLERANCE:
+        if not math.isnan(memory) and not math.isnan(self.memory_clock) and priced_memory is None:
+            known = ", ".join(sorted({f"{e[1]:.0f}" for e in self.memory_clocks})) or "none"
+            warnings.append(f"memory clock {memory:.0f} MHz has no entry in the model (calibrated at "
+                            f"{self.memory_clock:.0f} MHz; added: {known}): priced at the calibration memory clock "
+                            "(tools/add_clock.py prices another memory clock)")
+        if sm_clock_mhz and not math.isnan(clock) and not sm_priced:
             added = f" (added clocks: {', '.join(f'{c:.0f}' for c in sorted(self.clocks))} MHz)" if self.clocks else ""
             warnings.append(f"SM clock {sm_clock_mhz:.0f} MHz, model calibrated at {clock:.0f} MHz{added}: "
                             "energies per event change with the clock, the prediction is only good for ranking "
@@ -276,13 +347,17 @@ class Model:
                                      float(self.uncertainty.get("baseline_unknown_temperature_sd_w", 0.0)) * kernel_s)
         shares = {name: part / dynamic if dynamic > 0 else 0.0 for name, part in parts.items()}
         dynamic_sd = relative * dynamic
-        clamped = bool(self.power_limit_w) and awake + dynamic > self.power_limit_w * kernel_s
+        # the row's own power limit (a --tune-power-limits point, 2026-12-05) clamps too: the lower of the two
+        limit = self.power_limit_w
+        if power_limit_w is not None and power_limit_w > 0:
+            limit = min(limit, power_limit_w) if limit else power_limit_w
+        clamped = bool(limit) and awake + dynamic > limit * kernel_s
         if clamped:
             warnings.append(f"predicted power {(awake + dynamic) / kernel_s:.0f} W is above the GPU's limit of "
-                            f"{self.power_limit_w:.0f} W: the GPU will lower its clock; energy taken as the limit times "
+                            f"{limit:.0f} W: the GPU will lower its clock; energy taken as the limit times "
                             "the time")
-            dynamic = max(self.power_limit_w * kernel_s - awake, 0.0)
-            dynamic_sd = LIMIT_RELATIVE_SD * self.power_limit_w * kernel_s
+            dynamic = max(limit * kernel_s - awake, 0.0)
+            dynamic_sd = LIMIT_RELATIVE_SD * limit * kernel_s
 
         subtract = (self.idle_power_w() * kernel_s if self.accounting == "above-idle"
                     else awake if self.accounting == "dynamic" else 0.0)
@@ -293,7 +368,7 @@ class Model:
             baseline_j=baseline, kernel_s=kernel_s, power_w=(awake + dynamic) / kernel_s, events=counts,
             shares=shares, warnings=warnings, label=label, dynamic_sd_j=dynamic_sd, baseline_weight=weight,
             clamped=clamped, group=group, unscaled_dynamic_j=unscaled, priced_clock_mhz=clock,
-            temperature_known=temp_known,
+            temperature_known=temp_known, priced_memory_clock_mhz=priced_memory,
         )
 
     def kernel_scale(self, group, predictions, measured_dynamic_j, minimum=3):
@@ -325,8 +400,10 @@ class Model:
         ta = a.baseline_weight * a.kernel_s * scale_a
         tb = b.baseline_weight * b.kernel_s * scale_b
         clock_a, clock_b = getattr(a, "priced_clock_mhz", None), getattr(b, "priced_clock_mhz", None)
-        apart = (clock_a is not None and clock_b is not None
-                 and not (math.isnan(clock_a) or math.isnan(clock_b)) and clock_a != clock_b)
+        memory_a, memory_b = getattr(a, "priced_memory_clock_mhz", None), getattr(b, "priced_memory_clock_mhz", None)
+        apart = ((clock_a is not None and clock_b is not None
+                  and not (math.isnan(clock_a) or math.isnan(clock_b)) and clock_a != clock_b)
+                 or (memory_a is not None and memory_b is not None and memory_a != memory_b))
         baseline_term = (baseline * ta) ** 2 + (baseline * tb) ** 2 if apart else (baseline * (ta - tb)) ** 2
         return math.sqrt((self.independent_sd(a, b) * scale_a) ** 2
                          + (self.independent_sd(b, a) * scale_b) ** 2 + baseline_term)
@@ -467,6 +544,158 @@ def recommend(model, predictions, objective="energy", z=2.0, max_slowdown=None, 
                           values=values, sds=sds, front=pareto_front(predictions))
 
 
+def clock_key(prediction):
+    """The operating point of a prediction: (SM clock, memory clock) it is priced at."""
+    clock = getattr(prediction, "priced_clock_mhz", None)
+    memory = getattr(prediction, "priced_memory_clock_mhz", None)
+    return (0.0 if clock is None or math.isnan(clock) else clock, 0.0 if memory is None else memory)
+
+
+def point_text(key):
+    return f"{key[0]:.0f} MHz" + (f", memory {key[1]:.0f} MHz" if key[1] else "")
+
+
+def parse_weights(text):
+    weights = {}
+    for item in filter(None, text.split(",")):
+        name, _, count = item.partition("=")
+        try:
+            weights[name] = float(count)
+        except ValueError:
+            raise ModelError(f"--program-weights needs NAME=COUNT items, not '{item}'")
+        if not name or not weights[name] > 0:
+            raise ModelError(f"--program-weights needs NAME=COUNT items with a count above 0, not '{item}'")
+    return weights
+
+
+def choose_program_clock(predicted, scope, weights):
+    """--clock-scope program: the clock with the lowest sum over the kernels of each kernel's lowest predicted energy
+    there (times its weight), as the C++ --predict and --tune choose it; None when there is one clock or scope kernel."""
+    clocks = sorted({clock_key(p) for ps in predicted.values() for p in ps})
+    if scope != "program" or len(clocks) < 2:
+        return None
+    sums = {}
+    for clock in clocks:
+        lowest = [min((p.energy_j for p in ps if clock_key(p) == clock), default=None) for ps in predicted.values()]
+        if None not in lowest:
+            sums[clock] = sum(weights.get(k, 1.0) * e for k, e in zip(predicted, lowest))
+    if not sums:
+        print("\nProgram clock: no clock has a configuration of every kernel; each kernel takes its own clock")
+        return None
+    chosen = min(sums, key=sums.get)
+    fastest = min(sums, key=lambda c: sum(weights.get(k, 1.0) * min(p.kernel_s for p in ps if clock_key(p) == c)
+                                          for k, ps in predicted.items()))
+    print(f"\nProgram clock (--clock-scope program): one clock for the {len(predicted)} kernel(s), each at its "
+          "lowest-energy configuration there:")
+    for clock in clocks:
+        if clock in sums:
+            print(f"    {point_text(clock):26} {sums[clock]:12.4g} J {100 * (sums[clock] / sums[fastest] - 1):+7.1f} %"
+                  f"{'  [use]' if clock == chosen else ''}")
+        else:
+            print(f"    {point_text(clock):26}  (a kernel has no configuration at this point)")
+    return chosen
+
+
+def lower_hull(predictions, indices):
+    """The lower convex hull of (time, energy) of these predictions, fastest first (as the C++ LowerHull)."""
+    order = sorted(indices, key=lambda i: (predictions[i].kernel_s, predictions[i].energy_j))
+    hull = []
+    for i in order:
+        if hull and not predictions[i].energy_j < predictions[hull[-1]].energy_j:
+            continue
+        while len(hull) >= 2:
+            o, a = predictions[hull[-2]], predictions[hull[-1]]
+            b = predictions[i]
+            if (a.kernel_s - o.kernel_s) * (b.energy_j - o.energy_j) - (a.energy_j - o.energy_j) * (b.kernel_s - o.kernel_s) > 0:
+                break
+            hull.pop()
+        hull.append(i)
+    return hull
+
+
+def program_front(predicted, weights, per_clock=True):
+    """The whole program's energy-time front (2026-12-05, as the C++ ProgramFront): per point (one clock for all kernels
+    with per_clock, else each kernel at any point), each kernel's lower hull, merged by giving time to the kernel that
+    saves the most energy per second. A list of dicts {clock, picks (kernel -> index), energy_j, time_s}, fastest first."""
+    clocks = sorted({clock_key(p) for ps in predicted.values() for p in ps}) if per_clock else [None]
+    points = []
+    for clock in clocks:
+        hulls = {}
+        for kernel, ps in predicted.items():
+            indices = [i for i, p in enumerate(ps) if clock is None or clock_key(p) == clock]
+            hulls[kernel] = lower_hull(ps, indices)
+        if not all(hulls.values()):
+            continue
+        position = dict.fromkeys(predicted, 0)
+        picks = {k: hulls[k][0] for k in predicted}
+        w = lambda k: weights.get(k, 1.0)
+        energy = sum(w(k) * predicted[k][picks[k]].energy_j for k in predicted)
+        time = sum(w(k) * predicted[k][picks[k]].kernel_s for k in predicted)
+        points.append({"clock": clock, "picks": dict(picks), "energy_j": energy, "time_s": time})
+        while True:
+            move, rate = None, 0.0
+            for k in predicted:
+                if position[k] + 1 >= len(hulls[k]):
+                    continue
+                a, b = predicted[k][hulls[k][position[k]]], predicted[k][hulls[k][position[k] + 1]]
+                saved = (a.energy_j - b.energy_j) / (b.kernel_s - a.kernel_s)
+                if move is None or saved > rate:
+                    move, rate = k, saved
+            if move is None:
+                break
+            a = predicted[move][hulls[move][position[move]]]
+            position[move] += 1
+            b = predicted[move][hulls[move][position[move]]]
+            picks[move] = hulls[move][position[move]]
+            energy += w(move) * (b.energy_j - a.energy_j)
+            time += w(move) * (b.kernel_s - a.kernel_s)
+            points.append({"clock": clock, "picks": dict(picks), "energy_j": energy, "time_s": time})
+    points.sort(key=lambda p: (p["time_s"], p["energy_j"]))
+    front = []
+    for p in points:
+        if not front or p["energy_j"] < front[-1]["energy_j"]:
+            front.append(p)
+    return front
+
+
+def select_point(front, objective, max_slowdown=None):
+    """The front point with the lowest objective (energy, time, edp) within max_slowdown of the fastest (as SelectPoint)."""
+    fastest = min(p["time_s"] for p in front)
+    value = {"time": lambda p: p["time_s"], "edp": lambda p: p["energy_j"] * p["time_s"]}.get(objective, lambda p: p["energy_j"])
+    allowed = [i for i, p in enumerate(front) if max_slowdown is None or p["time_s"] <= fastest * (1 + max_slowdown)]
+    return min(allowed, key=lambda i: value(front[i]))
+
+
+def trade_rows(front):
+    """The trade-off table's rows: fastest, at most 2/5/10/20 % slower, balanced (lowest E x t), lowest energy."""
+    rows = [("fastest", select_point(front, "time"))]
+    rows += [(f"at most {pct} % slower", select_point(front, "energy", pct / 100)) for pct in (2, 5, 10, 20)]
+    rows += [("balanced (lowest E x t)", select_point(front, "edp")), ("lowest energy", select_point(front, "energy"))]
+    return rows
+
+
+def print_tradeoff(model, predicted, weights, per_clock, z=2.0):
+    front = program_front(predicted, weights, per_clock)
+    if not front:
+        return None
+    rows = trade_rows(front)
+    fastest = front[rows[0][1]]
+    print(f"\nTrade-off for the whole program (predicted; each row the lowest energy within its limit, "
+          f"{'one clock for all kernels' if per_clock else 'each kernel at its own clock'}; told apart above {z:g} sd):")
+    print(f"    {'':26}{'point':26}{'t [ms]':>11}{'E [J]':>12}{'time':>9}{'energy':>9}  saving")
+    for label, index in rows:
+        p = front[index]
+        variance = sum((weights.get(k, 1.0) * model.pair_sd(predicted[k][p["picks"][k]], predicted[k][fastest["picks"][k]])) ** 2
+                       for k in predicted if p["picks"][k] != fastest["picks"][k])
+        apart = p["energy_j"] < fastest["energy_j"] and fastest["energy_j"] - p["energy_j"] > z * math.sqrt(variance)
+        saving = "" if label == "fastest" else ("none" if p["energy_j"] >= fastest["energy_j"]
+                                                 else "told apart" if apart else "not told apart")
+        point = "own" if p["clock"] is None else point_text(p["clock"])
+        print(f"    {label:26}{point:26}{1e3 * p['time_s']:11.4g}{p['energy_j']:12.4g}"
+              f"{100 * (p['time_s'] / fastest['time_s'] - 1):8.1f}%{100 * (p['energy_j'] / fastest['energy_j'] - 1):8.1f}%  {saving}")
+    return front
+
+
 def from_ktt_json(path):
     """Load `(label, counters, kernel_s, temperature_c, sm_clock_mhz)` per kernel from a KTT JSON export."""
     with open(path) as file:
@@ -537,6 +766,11 @@ def main():
     parser.add_argument("--lenient", action="store_true", help="treat missing/non-finite counters as warnings")
     parser.add_argument("--all", action="store_true", help="print every configuration")
     parser.add_argument("--allow-uncalibrated-device", action="store_true", help="allow mismatched GPU name")
+    parser.add_argument("--clock-scope", choices=("program", "kernel"), default="program",
+                        help="input at several clocks: one clock for all kernels (program, default: the lowest sum of "
+                             "each kernel's lowest energy at a clock, times --program-weights) or each kernel its own")
+    parser.add_argument("--program-weights", default="",
+                        help="--clock-scope program: NAME=COUNT,... launches of each kernel per run (default 1)")
     args = parser.parse_args()
 
     try:
@@ -561,11 +795,16 @@ def main():
             priced = model.clock_mhz(clock)
             return priced if not math.isnan(priced) and abs(clock / priced - 1) <= CLOCK_TOLERANCE else round(clock)
 
+        memories = {round(counter_table.number(c[1].get("memory_clock_mhz"))) for configs in kernels.values()
+                    for c in configs if counter_table.number(c[1].get("memory_clock_mhz")) > 0}
         for kernel, configs in kernels.items():
             clocks = [c[4] for c in configs if c[4] and not math.isnan(c[4])]
-            if clocks and max(clocks) / min(clocks) - 1 > CLOCK_TOLERANCE:
-                kernels[kernel] = [(f"{label} @ {clock_label(clock):.0f} MHz" if clock else label,
-                                    counters, seconds, temperature, clock)
+            if (clocks and max(clocks) / min(clocks) - 1 > CLOCK_TOLERANCE) or len(memories) > 1:
+                def labelled(label, counters, clock):
+                    memory = counter_table.number(counters.get("memory_clock_mhz"))
+                    text = f"{label} @ {clock_label(clock):.0f} MHz" if clock else label
+                    return text + (f", memory {memory:.0f} MHz" if len(memories) > 1 and memory > 0 else "")
+                kernels[kernel] = [(labelled(label, counters, clock), counters, seconds, temperature, clock)
                                    for label, counters, seconds, temperature, clock in configs]
         if device and model.device.get("name") and device != model.device["name"] and not args.allow_uncalibrated_device:
             raise ModelError(f"the model was calibrated on {model.device['name']}, the KTT output is from {device}: "
@@ -581,10 +820,17 @@ def main():
               f"{100 * float(model.uncertainty['dynamic_relative_sd']):.1f} %, power limit {limit_note}, "
               f"accounting {model.accounting}{idle_note}")
 
-        for kernel, configs in kernels.items():
-            predictions = [model.predict(counters, seconds, temperature, clock, label, strict=not args.lenient,
-                                         group=kernel, device_name=device)
-                           for label, counters, seconds, temperature, clock in configs]
+        predicted = collections.OrderedDict(
+            (kernel, [model.predict(counters, seconds, temperature, clock, label, strict=not args.lenient, group=kernel,
+                                    device_name=device) for label, counters, seconds, temperature, clock in configs])
+            for kernel, configs in kernels.items())
+        program_clock = choose_program_clock(predicted, args.clock_scope, parse_weights(args.program_weights))
+        if len(predicted) > 1 or len({clock_key(p) for ps in predicted.values() for p in ps}) > 1:
+            print_tradeoff(model, predicted, parse_weights(args.program_weights), args.clock_scope == "program", args.z)
+
+        for kernel, all_predictions in predicted.items():
+            predictions = [p for p in all_predictions
+                           if program_clock is None or clock_key(p) == program_clock]
             choice = recommend(
                 model, predictions, args.objective, args.z,
                 None if args.max_slowdown is None else args.max_slowdown / 100,

@@ -41,7 +41,7 @@ void WriteValidationCsv(const std::vector<TunedConfiguration>& rows, const std::
     const std::vector<std::string> counterNames = CollectCanonicalCounterNames(rows);
     std::ofstream output(file);
     output << "kernel,configuration,valid,wall_s,kernel_s,busy,power_w,sm_clock_mhz,memory_clock_mhz,temperature_c,fan_pct,"
-        << "clock_limiters,baseline_w,baseline_mean_w,baseline_temperature_c,baseline_slope_w_per_c,dynamic_energy_j,"
+        << "clock_limiters,sm_clock_min_mhz,sm_clock_max_mhz,limited_share,baseline_w,baseline_mean_w,baseline_temperature_c,baseline_slope_w_per_c,dynamic_energy_j,"
         << "energy_j,ktt_kernel_s,gap_below_baseline_w,note";
     WriteCounterHeader(output, counterNames);
     output << "\n";
@@ -71,7 +71,9 @@ void WriteValidationCsv(const std::vector<TunedConfiguration>& rows, const std::
             << CsvValue(row.measuredWallS) << "," << CsvValue(row.measuredS) << "," << CsvValue(row.busy) << ","
             << CsvValue(row.measuredPowerW) << "," << CsvValue(trace.meanClockMHz) << "," << CsvValue(trace.meanMemoryClockMHz)
             << "," << CsvValue(row.measuredTemperatureC) << "," << CsvValue(trace.meanFanPct) << ","
-            << CsvText(DescribeReasons(trace.reasons, true)) << "," << CsvValue(baselineW) << "," << CsvValue(baseline.meanW)
+            << CsvText(DescribeReasons(trace.reasons, true)) << "," << CsvValue(trace.minClockMHz) << ","
+            << CsvValue(trace.maxClockMHz) << "," << CsvValue(trace.windowMs > 0.0 ? trace.limitedMs / trace.windowMs : NaN)
+            << "," << CsvValue(baselineW) << "," << CsvValue(baseline.meanW)
             << "," << CsvValue(baseline.meanTemperatureC) << "," << CsvValue(baseline.temperatureModel ? baseline.slopeWPerC : 0.0)
             << "," << CsvValue(dynamicJ) << "," << CsvValue(energyJ) << "," << CsvValue(row.measuredKttS) << ","
             << CsvValue(gapBelowBaselineW) << "," << CsvText(note);
@@ -283,6 +285,7 @@ int RunValidation(const Options& options)
     energy.AddKernel(LaunchGapKernel, gap.kernel, gap.definition, gap.compilerOptions);
     session.MeasureIdle("idle-start");
     energy.TimeConfigurations(LaunchGapKernel, 1);
+    energy.SetClockFree(!ClockIsLocked(options));
 
     for (const auto& name : options.validate)
     {

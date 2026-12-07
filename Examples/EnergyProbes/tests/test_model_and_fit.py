@@ -16,6 +16,7 @@ import pytest
 
 import counter_table
 import energy_breakdown
+import energy_diagnose
 import energy_model as m
 import energy_predictor
 from conftest import (
@@ -716,3 +717,56 @@ def test_mixed_work_probes_price_as_documented():
     assert per_access(plain, "smsp__inst_executed_op_global_ld.sum") == pytest.approx(
         per_access(extra, "smsp__inst_executed_op_global_ld.sum"), rel=0.02
     )
+
+
+def test_diagnose_names_scattered_loads_and_prices_them():
+    """energy_diagnose.py: a thread-per-row kernel (gesummv) shows scattered loads (1 sector per L2 read request) and
+    row walks, priced at the model's event prices; a tuned transpose shows no problem above 1 %."""
+    model = energy_predictor.Model.load(MODEL)
+    kernels = energy_diagnose.load(model, [os.path.join(DATA, "heldout3", "P5_HeldOut3"), os.path.join(DATA, "P5_Val")])
+    row, p = kernels["gesummv"][energy_diagnose.pick(kernels["gesummv"], "best")[0]]
+    found = {name: (extra, joules, share) for name, extra, joules, share, _ in energy_diagnose.problems(model, row, p)}
+    assert "scattered loads" in found and "row walks" in found and "slow for its work" in found
+    requests = m.number(row["lts__t_requests_srcunit_tex_op_read.sum"])
+    sectors = m.number(row["lts__t_sectors_srcunit_tex_op_read.sum"])
+    extra, joules, share = found["scattered loads"]
+    assert extra == pytest.approx(requests - sectors / 4)
+    assert joules == pytest.approx(extra * model.pj["L2 read request"] * 1e-12, rel=0.2)
+    assert share == pytest.approx(joules / p.energy_j)
+    row, p = kernels["transpose"][energy_diagnose.pick(kernels["transpose"], "best")[0]]
+    assert [name for name, *_ in energy_diagnose.problems(model, row, p)] in ([], ["slow for its work"])
+    result = tool("energy_diagnose.py", "--model", MODEL, "--validation", os.path.join(DATA, "heldout3", "P5_HeldOut3"),
+                  "--kernels", "gesummv", "--config", "all")
+    assert result.returncode == 0 and "scattered loads" in result.stdout and "coalesce" in result.stdout
+
+
+def test_add_clock_adds_a_memory_clock_at_the_calibration_sm_clock(tmp_path):
+    """A probe run at the calibration SM clock but another memory clock (its rows' memory_clock_mhz) becomes an entry
+    "1200@5001" with memory_clock_mhz; rows at that memory clock are then priced with it."""
+    def slower_memory(row):
+        row["memory_clock_mhz"] = "5001"
+        if row.get("pj_per_access") not in (None, "", "-", "nan"):
+            row["pj_per_access"] = repr(0.9 * float(row["pj_per_access"]))
+    run = edited_rows(tmp_path, CALIBRATION_RUN, "Mem5001", slower_memory)
+    with open(os.path.join(DATA, CALIBRATION_RUN + "_energy_table.json")) as file:
+        table = json.load(file)
+    table["sm_clock_mhz"] = 1200.0
+    table["baseline"]["mean_w"] = 70.0
+    for fit in table["fits"]:
+        if fit.get("pj_per_access") is not None:
+            fit["pj_per_access"] *= 0.9
+    with open(run + "_energy_table.json", "w") as file:
+        json.dump(table, file)
+    output = str(tmp_path / "out.model.json")
+    result = tool("add_clock.py", "--model", MODEL, "--power", run, "--output", output)
+    assert "memory 5001 MHz" in result.stdout, result.stdout
+    data = json.load(open(output))
+    entry = data["clocks"]["1200@5001"]
+    assert entry["memory_clock_mhz"] == 5001.0 and entry["baseline"]["mean_w"] == pytest.approx(70.0, abs=0.001)
+    for domain in ("SM", "L2", "DRAM"):
+        assert entry["scales"][domain] == pytest.approx(0.9, rel=0.01), result.stdout
+    assert set(data["clocks"]) >= set(json.load(open(MODEL))["clocks"])  # the SM clocks stay
+    model = energy_predictor.Model.load(output)
+    assert model.baseline_w(None, 1200.0, 5001.0) == pytest.approx(70.0, abs=0.001)
+    again = tool("add_clock.py", "--model", output, "--power", run, "--output", output)
+    assert "replaces the file's entry for 1200@5001" in again.stdout

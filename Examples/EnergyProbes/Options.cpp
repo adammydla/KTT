@@ -64,6 +64,24 @@ std::string Choice(const std::string& text, const std::string& option, const std
     return text;
 }
 
+std::vector<uint32_t> UintList(const std::string& text, const std::string& option)
+{
+    std::vector<uint32_t> values;
+    for (const std::string& item : SplitCsvLine(text))
+    {
+        const auto value = static_cast<uint32_t>(Number(item, option));
+        if (value == 0)
+        {
+            throw std::runtime_error(option + " needs values above 0");
+        }
+        if (std::find(values.cbegin(), values.cend(), value) == values.cend())
+        {
+            values.push_back(value);
+        }
+    }
+    return values;
+}
+
 std::vector<std::string> NameList(const std::string& text, const std::string& option, std::vector<std::string> choices,
     const std::vector<std::pair<std::string, std::vector<std::string>>>& sets = {})
 {
@@ -252,7 +270,8 @@ const std::vector<OptionSpec>& OptionSpecs()
             "the energies need this GPU's own probes, check_model.py says whether a model fits)"),
         ChoiceOpt("--objective", "NAME", &Options::objective, {"energy", "edp", "ed2p", "time"},
             "what --tune and --predict minimise: energy (default), edp, ed2p or time"),
-        OptFracOpt("--max-slowdown", "PCT", &Options::maxSlowdownPct, "only configurations at most PCT % slower than the fastest"),
+        OptFracOpt("--max-slowdown", "PCT", &Options::maxSlowdownPct, "only configurations at most PCT % slower than the fastest\n"
+            "(with --clock-scope program over clocks: the whole program at most PCT % slower than its fastest point)"),
         OptFracOpt("--max-energy-increase", "PCT", &Options::maxEnergyIncreasePct,
             "only configurations at most PCT % above the lowest predicted energy (with\n--objective time: the fastest of the nearly cheapest)"),
         OptFracOpt("--power-limit", "W", &Options::powerLimitW,
@@ -281,6 +300,14 @@ const std::vector<OptionSpec>& OptionSpecs()
             "--tune-measure: heat the GPU for N s with the first kernel's fastest configuration before the\n"
             "power measurements, as --validate does (default 0 = off; 60 s on 9 kernels on 2026-12-04 did not\n"
             "help: it reads the cooler configurations hot)"),
+        UintOpt("--tune-sustain-ms", "N", &Options::tuneSustainMs,
+            "--tune with a free SM clock or a power limit below the GPU's: time each configuration at such a\n"
+            "point in a run of N ms and take the second half, so that the GPU has settled at the clock it holds\n"
+            "under load (default 300; 0: a short burst, which runs too fast there: on 2026-12-04 the kernels took\n"
+            "1.47 times as long at 200 W as in the burst)"),
+        FlagOpt("--measure-front", &Options::measureFront, true,
+            "--tune-measure: also measure every row of the program's trade-off table (fastest, at most 2/5/10/20 %\n"
+            "slower, balanced, lowest energy), to compare the measured saving with the predicted one"),
         UintOpt("--measure-max", "N", &Options::measureMax,
             "--tune-measure contenders: measure the choice and at most N - 1 of its contenders, the\n"
             "best predicted first (default 10; 0: all of them). Offline on 26 kernel runs, 10 had the regret of\n"
@@ -309,12 +336,19 @@ const std::vector<OptionSpec>& OptionSpecs()
             "collected once (the counts do not depend on the clock), and every (configuration, clock) pair is\n"
             "priced with the model's entry for its clock (tools/add_clock.py adds clocks). Each clock is set\n"
             "with --clock-command, or with NVML (needs root); at the end the clock goes back to --expect-clock,\n"
-            "or, without it, to the model's calibration clock",
+            "or, without it, to the model's calibration clock. \"free\" in the list: the SM clock unlocked\n"
+            "(--clock-free-command), the GPU chooses it, for example under --tune-power-limits",
             [](Options& o, const std::string& v)
             {
                 o.tuneClocksMHz.clear();
+                o.tuneClockFree = false;
                 for (const std::string& item : SplitCsvLine(v))
                 {
+                    if (item == "free")
+                    {
+                        o.tuneClockFree = true;
+                        continue;
+                    }
                     const auto mhz = static_cast<uint32_t>(Number(item, "--tune-clocks"));
                     if (std::find(o.tuneClocksMHz.cbegin(), o.tuneClocksMHz.cend(), mhz) == o.tuneClocksMHz.cend())
                     {
@@ -326,8 +360,55 @@ const std::vector<OptionSpec>& OptionSpecs()
             "--tune-clocks: the shell command that locks the SM clock, with {mhz} for the clock and {gpu}\n"
             "for nvidia-smi's index of the GPU, e.g. \"sudo -n nvidia-smi -i {gpu} -lgc {mhz},{mhz}\"\n"
             "(default: NVML's nvmlDeviceSetGpuLockedClocks, which needs root)"),
+        TextOpt("--clock-free-command", "CMD", &Options::clockFreeCommand,
+            "--tune-clocks free: the shell command that unlocks the SM clock, with {gpu}, e.g.\n"
+            "\"sudo -n nvidia-smi -i {gpu} -rgc\" (the clock is locked back with --clock-command at the end)"),
         UintOpt("--clock-settle-s", "N", &Options::clockSettleS,
             "--tune-clocks: seconds to wait after setting a clock (default 5)"),
+        {"--tune-memory-clocks", "LIST", "--tune: also choose the memory clock, from these locked memory clocks in MHz (the\n"
+            "GPU's supported ones, e.g. 5001,9501 on an RTX 3090): every (SM clock, memory clock, power limit) point is\n"
+            "timed, priced with the model's entry for its memory clock (tools/add_clock.py adds one from a probe run at\n"
+            "it), and the choice runs over the points. Needs --memory-clock-command",
+            [](Options& o, const std::string& v) { o.tuneMemoryClocksMHz = UintList(v, "--tune-memory-clocks"); }},
+        TextOpt("--memory-clock-command", "CMD", &Options::memoryClockCommand,
+            "--tune-memory-clocks: the shell command that locks the memory clock, with {mhz} and {gpu}, e.g.\n"
+            "\"sudo -n nvidia-smi -i {gpu} -lmc {mhz},{mhz}\""),
+        TextOpt("--memory-clock-reset-command", "CMD", &Options::memoryClockResetCommand,
+            "--tune-memory-clocks: the command run at the end, e.g. \"sudo -n nvidia-smi -i {gpu} -rmc\"\n"
+            "(default: none; the last memory clock stays locked)"),
+        {"--tune-power-limits", "LIST", "--tune: also choose the GPU's power limit, from these limits in W: under a limit\n"
+            "below its power the GPU lowers its SM clock by itself; such rows stay in and are priced at the clock they\n"
+            "ran at (between the model's clocks, interpolated). Needs --power-limit-command; the limit at the start is\n"
+            "set back at the end",
+            [](Options& o, const std::string& v) { o.tunePowerLimitsW = UintList(v, "--tune-power-limits"); }},
+        TextOpt("--power-limit-command", "CMD", &Options::powerLimitCommand,
+            "--tune-power-limits: the shell command that sets the power limit, with {w} and {gpu}, e.g.\n"
+            "\"sudo -n nvidia-smi -i {gpu} -pl {w}\""),
+        ChoiceOpt("--clock-scope", "SCOPE", &Options::clockScope, {"program", "kernel"},
+            "--tune-clocks, --predict over clocks: one clock for all kernels (program, default: a program runs\n"
+            "at one clock, chosen by the sum of its kernels' best at each clock, see --program-weights) or each\n"
+            "kernel its own clock (kernel: only if the program can switch clocks between kernels). On 9 kernels x\n"
+            "5 clocks on 2026-12-04, one clock lost 1.1-1.7 % against each kernel at its own clock"),
+        {"--program-weights", "LIST", "--clock-scope program: how often each kernel runs in one run of the program, as\n"
+            "NAME=COUNT,... (default 1 for every kernel; a computation counts whole runs)",
+            [](Options& o, const std::string& v)
+            {
+                o.programWeights.clear();
+                for (const std::string& item : SplitCsvLine(v))
+                {
+                    const size_t at = item.find('=');
+                    if (at == std::string::npos || at == 0)
+                    {
+                        throw std::runtime_error("--program-weights needs NAME=COUNT items, not '" + item + "'");
+                    }
+                    const double count = Fraction(item.substr(at + 1), "--program-weights");
+                    if (!(count > 0.0))
+                    {
+                        throw std::runtime_error("--program-weights needs counts above 0, not '" + item + "'");
+                    }
+                    o.programWeights.emplace_back(item.substr(0, at), count);
+                }
+            }},
         FlagOpt("--lenient", &Options::lenient, true,
             "--tune, --predict: counters the model needs and does not find, and values that are not\n"
             "finite, count as 0 with a warning (default: an error)"),
@@ -455,13 +536,34 @@ void Check(Options& options)
     require(std::none_of(options.validate.cbegin(), options.validate.cend(), [](const std::string& k) { return IsComputation(k); }),
         "--validate measures single kernels: the computations (bicgcomp, sortcomp) are for --tune");
     require(!options.lockClockMHz.has_value() || options.monitor, "--lock-clock needs the NVML monitor, remove --no-monitor");
-    require(options.tuneClocksMHz.empty() || !options.tune.empty(), "--tune-clocks goes with --tune");
+    require((options.tuneClocksMHz.empty() && !options.tuneClockFree) || !options.tune.empty(), "--tune-clocks goes with --tune");
+    require(!options.tuneClockFree || (!options.clockFreeCommand.empty() && !options.clockCommand.empty()),
+        "--tune-clocks free needs --clock-free-command (and --clock-command to lock the clock back)");
+    require(options.clockFreeCommand.empty() || options.tuneClockFree, "--clock-free-command goes with --tune-clocks free");
     require(options.tuneClocksMHz.empty() || options.monitor, "--tune-clocks needs the NVML monitor, remove --no-monitor");
     require(options.tuneClocksMHz.empty() || !options.lockClockMHz.has_value(),
         "--tune-clocks sets the clocks itself, remove --lock-clock");
     require(std::all_of(options.tuneClocksMHz.cbegin(), options.tuneClocksMHz.cend(), [](const uint32_t mhz) { return mhz > 0; }),
         "--tune-clocks needs clocks above 0 MHz");
-    require(options.clockCommand.empty() || !options.tuneClocksMHz.empty(), "--clock-command goes with --tune-clocks");
+    require(options.clockCommand.empty() || !options.tuneClocksMHz.empty() || options.tuneClockFree,
+        "--clock-command goes with --tune-clocks");
+    require(!options.measureFront || options.tuneMeasure != "none", "--measure-front goes with --tune-measure");
+    require(options.tuneMemoryClocksMHz.empty() || !options.tune.empty(), "--tune-memory-clocks goes with --tune");
+    require(options.tuneMemoryClocksMHz.empty() || !options.memoryClockCommand.empty(),
+        "--tune-memory-clocks needs --memory-clock-command");
+    require(options.memoryClockCommand.empty() || options.memoryClockCommand.find("{mhz}") != std::string::npos,
+        "--memory-clock-command needs {mhz} where the clock goes");
+    require((options.memoryClockCommand.empty() && options.memoryClockResetCommand.empty()) || !options.tuneMemoryClocksMHz.empty(),
+        "--memory-clock-command goes with --tune-memory-clocks");
+    require(options.tunePowerLimitsW.empty() || !options.tune.empty(), "--tune-power-limits goes with --tune");
+    require(options.tunePowerLimitsW.empty() || !options.powerLimitCommand.empty(),
+        "--tune-power-limits needs --power-limit-command");
+    require(options.powerLimitCommand.empty() || options.powerLimitCommand.find("{w}") != std::string::npos,
+        "--power-limit-command needs {w} where the limit goes");
+    require(options.powerLimitCommand.empty() || !options.tunePowerLimitsW.empty(),
+        "--power-limit-command goes with --tune-power-limits");
+    require((options.tuneMemoryClocksMHz.empty() && options.tunePowerLimitsW.empty()) || options.monitor,
+        "--tune-memory-clocks and --tune-power-limits need the NVML monitor, remove --no-monitor");
     require(options.clockCommand.empty() || options.clockCommand.find("{mhz}") != std::string::npos,
         "--clock-command needs {mhz} where the clock goes");
 

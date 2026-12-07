@@ -23,6 +23,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FORMAT = "energyprobes-app-model"
 OPCODES_FORMAT = "energyprobes-opcodes"
 SAMPLE_S = 0.01
+BUFFER_EVERY = 50  # read NVML's sample buffer every 50 polls (0.5 s; it holds about 2 s)
+BUFFER_GAP_S = 1.2
+BUFFER_EDGE_S = 2.0  # the idle edges of the window: flat power, the nearest sample stands in
 TAIL_S = 9.0
 TAIL_MAX_S = 60.0
 IDLE_TOLERANCE_W = 1.0
@@ -133,6 +136,10 @@ class Sampler:
         except Exception:
             pass
         self.samples = []
+        # 2026-12-05: NVML's own 20 ms power samples (nvmlDeviceGetSamples), on this monotonic clock
+        self.buffer = []
+        self._last_seen = 0
+        self._offset = time.time() - time.monotonic()
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -151,12 +158,34 @@ class Sampler:
                 energy = value.value / 1000.0
         return (t, power, temperature, clock, energy)
 
+    def _fetch_buffer(self):
+        try:
+            _, samples = self.nvml.nvmlDeviceGetSamples(self.handle, self.nvml.NVML_TOTAL_POWER_SAMPLES, self._last_seen)
+        except Exception:
+            return []
+        new = []
+        for s in samples:
+            if s.timeStamp > self._last_seen:
+                self._last_seen = s.timeStamp
+                new.append((s.timeStamp * 1e-6 - self._offset, s.sampleValue.uiVal / 1000.0))
+        return new
+
     def _run(self):
+        count = 0
         while not self._stop.is_set():
             sample = self._sample()
+            new = self._fetch_buffer() if count % BUFFER_EVERY == 0 else []
+            count += 1
             with self._lock:
                 self.samples.append(sample)
+                self.buffer.extend(new)
             self._stop.wait(SAMPLE_S)
+
+    def buffer_snapshot(self):
+        new = self._fetch_buffer() if hasattr(self, "_last_seen") else []
+        with self._lock:
+            self.buffer = getattr(self, "buffer", []) + new
+            return sorted(self.buffer)
 
     def between(self, a, b):
         with self._lock:
@@ -169,6 +198,7 @@ class Sampler:
     def trim(self, before):
         with self._lock:
             self.samples = [s for s in self.samples if s[0] >= before]
+            self.buffer = [s for s in getattr(self, "buffer", []) if s[0] >= before]
 
     def stop(self):
         self._stop.set()
@@ -188,7 +218,21 @@ def mean_power(samples, a, b):
     return statistics.fmean(values) if values else math.nan
 
 
-def application_energy(samples, a, b, tail_s=TAIL_S, delay_s=AVERAGING_DELAY_S):
+def buffer_energy(buffer, a, b, tail_s=TAIL_S, delay_s=AVERAGING_DELAY_S):
+    """The application's energy from NVML's 20 ms sample buffer (2026-12-05), with the same idle subtraction as
+    application_energy; NaN when the buffer does not cover the window (a gap above BUFFER_GAP_S: at idle the driver
+    samples about once a second, under load every 20 ms)."""
+    points = [(t, p, 0.0, 0.0, math.nan) for t, p in buffer]
+    inside = [t for t, *_ in points if a - PRE_S <= t <= b + tail_s]
+    if len(inside) < 2 or inside[0] > a - PRE_S + BUFFER_EDGE_S or inside[-1] < b + tail_s - BUFFER_EDGE_S \
+            or max(t1 - t0 for t0, t1 in zip(inside, inside[1:])) > BUFFER_GAP_S:
+        return math.nan
+    pre = mean_power(points, a - PRE_S, a)
+    post = mean_power(points, b + tail_s - POST_S, b + tail_s)
+    return integrate(points, a, b + tail_s) - pre * delay_s - post * (tail_s - delay_s)
+
+
+def application_energy(samples, a, b, tail_s=TAIL_S, delay_s=AVERAGING_DELAY_S, buffer=None):
     pre = mean_power(samples, a - PRE_S, a)
     post = mean_power(samples, b + tail_s - POST_S, b + tail_s)
     window = integrate(samples, a, b + tail_s)
@@ -207,6 +251,7 @@ def application_energy(samples, a, b, tail_s=TAIL_S, delay_s=AVERAGING_DELAY_S):
         "counter_energy_j": (counter[-1] - counter[0]) - pre * delay_s - post * (tail_s - delay_s)
         if len(counter) >= 2 else math.nan,
         "samples": len(inside),
+        "buffer_energy_j": buffer_energy(buffer, a, b, tail_s, delay_s) if buffer else math.nan,
     }
 
 
@@ -278,13 +323,18 @@ def measure(args):
                 tail = wait_for_idle(sampler, a, b)
                 if status != 0:
                     raise SystemExit(f"{app['name']} exited with {status} (see {log})")
-                result = application_energy(sampler.snapshot(), a, b, tail, delay)
+                result = application_energy(sampler.snapshot(), a, b, tail, delay, sampler.buffer_snapshot())
                 runs.append(result)
                 print(f"{app['name']} run {repeat + 1}: {result['wall_s']:.2f} s, {result['energy_j']:.1f} J "
+                      f"(NVML buffer {result['buffer_energy_j']:.1f} J) "
                       f"(process {result['process_j']:.1f}, after exit {result['after_exit_j']:.1f} over {tail:.1f} s) "
                       f"(idle {result['pre_idle_w']:.1f} / {result['post_idle_w']:.1f} W, "
                       f"{result['temperature_c']:.0f} C, clock {result['min_clock_mhz']:.0f}-{result['max_clock_mhz']:.0f})",
                       flush=True)
+                with open(os.path.join(args.out, f"{app['name']}.{repeat}.buffer.csv"), "w", newline="") as file:
+                    writer = csv.writer(file)
+                    writer.writerow(["t_s", "power_w"])
+                    writer.writerows((t - a, w) for t, w in sampler.buffer_snapshot() if a - PRE_S - 1.0 <= t <= b + tail + 1.0)
                 with open(os.path.join(args.out, f"{app['name']}.{repeat}.samples.csv"), "w", newline="") as file:
                     writer = csv.writer(file)
                     writer.writerow(["t_s", "power_w", "temperature_c", "sm_clock_mhz", "energy_counter_j"])
