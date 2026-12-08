@@ -299,6 +299,82 @@ int main(int argc, char** argv)
         std::printf("%d %d %d %d %d %d %d\n", run(0, 8.0, false), run(1, 10.0, false), run(2, 10.0, false),
             run(3, 8.0, false), run(0, 5.0, false), run(0, 8.0, true), run(2, 10.0, true));
     }
+    else if (mode == "uncertainty_edge")
+    {
+        EnergyModel model(argv[2]);
+        const CounterValues ca = ReadCounters(argv[3]), cb = ReadCounters(argv[4]);
+        const double sa = std::atof(argv[5]), ta = std::atof(argv[6]), sb = std::atof(argv[7]), tb = std::atof(argv[8]);
+        CounterValues wander = ca;
+        wander["sm_clock_min_mhz"] = 1550.0;
+        wander["sm_clock_max_mhz"] = 1950.0;
+        const EnergyPrediction p1800 = model.Predict(ca, sa, ta, 1800, false, "k");
+        const EnergyPrediction p1950 = model.Predict(ca, sa, ta, 1950, false, "k");
+        const EnergyPrediction pwander = model.Predict(wander, sa, ta, 1750, false, "k");
+        const EnergyPrediction pSameMix = model.Predict(ca, sa, ta, 1200, false, "k");
+        const EnergyPrediction pDiffMix = model.Predict(cb, sb, tb, 1200, false, "k");
+        const EnergyPrediction pDiffGrp = model.Predict(cb, sb, tb, 1200, false, "k2");
+        const double margin810 = ContenderMargin(model, 2.0, 1200.0, 810.0, false);
+        const double marginAllMem = ContenderMargin(model, 2.0, NAN, NAN, true);
+        model.SetAccounting(EnergyAccounting::AboveIdle);
+        const double margin810Idle = ContenderMargin(model, 2.0, 1200.0, 810.0, false);
+        std::printf("%.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n",
+            p1800.relativeSd, p1950.effectiveClockMHz, p1950.relativeSd, pwander.relativeSd,
+            model.PairSd(p1950, pSameMix), model.PairSd(pSameMix, pSameMix),
+            model.PairSd(pSameMix, pDiffMix), model.PairSd(pSameMix, pDiffGrp),
+            margin810, marginAllMem, std::isnan(margin810Idle) ? -1.0 : margin810Idle, p1800.sdJ, p1950.sdJ);
+    }
+    else if (mode == "computation_edge")
+    {
+        EnergyModel model(argv[2]);
+        const CounterValues ca = ReadCounters(argv[3]), cb = ReadCounters(argv[4]);
+        const double sa = std::atof(argv[5]), sb = std::atof(argv[6]), t = std::atof(argv[7]);
+        const EnergyPrediction pa = model.Predict(ca, sa, t, 1200.0, false, "ga");
+        const EnergyPrediction pb = model.Predict(cb, sb, t, 1200.0, false, "gb");
+        const double wall = sa + sb + 0.01;
+        const double lowLimit = std::min(pa.energyJ / sa, pb.energyJ / sb) * 0.8;
+        const double partialLimit = 0.5 * (pa.energyJ / sa + pb.energyJ / sb);
+        const EnergyPrediction fullClamp = model.PredictComputation({{"a", 1.0, ca, sa}, {"b", 1.0, cb, sb}},
+            wall, t, 1200.0, 5.0, false, "ga", NAN, lowLimit);
+        const EnergyPrediction partClamp = model.PredictComputation({{"a", 1.0, ca, sa}, {"b", 1.0, cb, sb}},
+            wall, t, 1200.0, 5.0, false, "ga", NAN, partialLimit);
+        const EnergyPrediction unmeasuredGap = model.PredictComputation({{"a", 1.0, ca, sa}},
+            sa + 0.02, t, 1200.0, 0.0, false, "ga");
+        const EnergyPrediction measuredGap = model.PredictComputation({{"a", 1.0, ca, sa}},
+            sa + 0.02, t, 1200.0, 5.0, false, "ga");
+        const EnergyPrediction otherGrp = model.PredictComputation({{"b", 1.0, cb, sb}},
+            sb + 0.01, t, 1200.0, 5.0, false, "other");
+        ComputationLaunch la{"a", 1.0, ca, sa, 1200.0, NAN}, lb{"b", 1.0, cb, sb, 1650.0, NAN};
+        const EnergyPrediction mixedClk = model.PredictComputation({la, lb}, wall, t, 1200.0, 5.0, false, "ga");
+        std::printf("%d %.17g %d %.17g %.17g %.17g %.17g %.17g %.17g\n",
+            fullClamp.clamped ? 1 : 0, fullClamp.baselineWeight,
+            partClamp.clamped ? 1 : 0, partClamp.baselineWeight,
+            model.PairSd(partClamp, otherGrp),
+            unmeasuredGap.sdJ, measuredGap.sdJ, mixedClk.energyJ, partClamp.gapSdJ);
+    }
+    else if (mode == "recommend_pareto")
+    {
+        EnergyModel model(argv[2]);
+        const CounterValues ca = ReadCounters(argv[3]);
+        const double sa = std::atof(argv[4]), t = std::atof(argv[5]);
+        EnergyPrediction p0 = model.Predict(ca, sa, t, 1200.0, false, "k");
+        EnergyPrediction p1 = model.Predict(ca, 0.7 * sa, t, 1200.0, false, "k");
+        // Make p1 ~6% higher energy than p0 (rejected at strict +5%, accepted at slackZ=2.0) and slightly off Pareto front
+        p1.energyJ = p0.energyJ * 1.06;
+        p1.dynamicJ = p0.dynamicJ * 1.06;
+        EnergyPrediction p2 = model.Predict(ca, 0.65 * sa, t, 1200.0, false, "k");
+        p2.energyJ = p0.energyJ * 1.04;
+        EnergyPrediction pOff = p2;
+        pOff.kernelS = 0.75 * sa;
+        pOff.energyJ = p2.energyJ * 1.01;
+        const std::vector<EnergyPrediction> list{p0, p1, p2, pOff};
+        const auto front = ParetoFront(list);
+        const auto pcont = ParetoContenders(model, list, front, 2.0);
+        const auto recStrict = model.Recommend({p0, p1}, EnergyObjective::Time, 2.0, NAN, 0.05, 0.0);
+        const auto recSlack = model.Recommend({p0, p1}, EnergyObjective::Time, 2.0, NAN, 0.05, 2.0);
+        std::printf("%zu %zu %zu", recStrict.index, recSlack.index, pcont.size());
+        for (const size_t idx : pcont) std::printf(" %zu", idx);
+        std::printf("\n");
+    }
     return 0;
 }
 ''')

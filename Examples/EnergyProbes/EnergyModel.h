@@ -1,6 +1,7 @@
 // Standalone C++ energy predictor from CUPTI counters + kernel duration (depends only on STL + nlohmann::json).
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <limits>
 #include <map>
@@ -34,6 +35,12 @@ struct EnergyPrediction
     double busyS = 0.0;
     double gapJ = 0.0;
     std::vector<std::pair<std::string, double>> launchJ;
+    double effectiveClockMHz = std::numeric_limits<double>::quiet_NaN();
+    double relativeSd = std::numeric_limits<double>::quiet_NaN();
+    double clampedDynamicSdJ = 0.0;
+    double unclampedDynamicJ = 0.0;
+    double gapSdJ = 0.0;
+    std::array<double, 6> subsystemJ = {};
 };
 
 // One kernel definition's launches in a computation: the counters and time of one launch, and how many there are.
@@ -43,6 +50,8 @@ struct ComputationLaunch
     double count = 1.0;
     CounterValues counters;
     double kernelS = 0.0;
+    double smClockMHz = std::numeric_limits<double>::quiet_NaN();
+    double memoryClockMHz = std::numeric_limits<double>::quiet_NaN();
 };
 
 enum class EnergyAccounting
@@ -121,7 +130,8 @@ public:
         double smClockMHz = std::numeric_limits<double>::quiet_NaN(), double gapBelowBaselineW = 0.0,
         bool strict = true, const std::string& group = "",
         double memoryClockMHz = std::numeric_limits<double>::quiet_NaN(),
-        double powerLimitW = std::numeric_limits<double>::quiet_NaN()) const;
+        double powerLimitW = std::numeric_limits<double>::quiet_NaN(),
+        double gapSdW = std::numeric_limits<double>::quiet_NaN()) const;
 
     double BetweenKernelsSd() const;
     double BaselineSdW() const;
@@ -136,7 +146,8 @@ public:
     EnergyRecommendation Recommend(const std::vector<EnergyPrediction>& predictions,
         EnergyObjective objective = EnergyObjective::Energy, double z = 2.0,
         double maxSlowdown = std::numeric_limits<double>::quiet_NaN(),
-        double maxEnergyIncrease = std::numeric_limits<double>::quiet_NaN()) const;
+        double maxEnergyIncrease = std::numeric_limits<double>::quiet_NaN(),
+        double slackZ = 0.0) const;
 
 private:
     struct AddedClock
@@ -148,6 +159,7 @@ private:
         double baselineW = 0.0;
         double baselineTemperatureC = 0.0;
         double baselineSlope = 0.0;
+        double relativeSd = std::numeric_limits<double>::quiet_NaN();
     };
 
     // The prices at a pair of clocks (Pricing in tools/energy_predictor.py): scales per clock domain and the baseline.
@@ -159,6 +171,9 @@ private:
         double baselineSlope = 0.0;
         bool smPriced = true;
         double memoryMHz = std::numeric_limits<double>::quiet_NaN();
+        double effectiveClockMHz = std::numeric_limits<double>::quiet_NaN();
+        double relativeSd = std::numeric_limits<double>::quiet_NaN();
+        double extrapolation = 0.0;
     };
     Pricing SmPoint(double smClockMHz) const;
     Pricing PriceAt(double smClockMHz, double memoryClockMHz) const;
@@ -188,6 +203,7 @@ private:
     double m_BaselineSlope = 0.0;
     double m_RelativeSd = 0.06;
     double m_BaselineSdW = 0.0;
+    double m_BaselineBetweenRunSdW = 0.0;
     double m_UnknownTemperatureSdW = 0.0;
     double m_PowerLimitW = std::numeric_limits<double>::quiet_NaN();
     double m_FilePowerLimitW = std::numeric_limits<double>::quiet_NaN();
@@ -206,4 +222,9 @@ double ObjectiveScale(const EnergyPrediction& prediction, EnergyObjective object
 std::vector<size_t> ParetoFront(const std::vector<EnergyPrediction>& predictions);
 std::vector<size_t> ParetoSteps(const EnergyModel& model, const std::vector<EnergyPrediction>& predictions,
     const std::vector<size_t>& front, double z = 2.0);
-double ContenderMargin(const EnergyModel& model, double z = 2.0);
+std::vector<size_t> ParetoContenders(const EnergyModel& model, const std::vector<EnergyPrediction>& predictions,
+    const std::vector<size_t>& front, double z = 2.0);
+double ContenderMargin(const EnergyModel& model, double z = 2.0,
+    double smClockMHz = std::numeric_limits<double>::quiet_NaN(),
+    double memoryClockMHz = std::numeric_limits<double>::quiet_NaN(),
+    bool includeMemoryClocks = false);

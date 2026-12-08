@@ -1229,3 +1229,97 @@ def test_python_tradeoff_equals_cpp(tmp_path):
         return out
 
     assert len(table(cpp)) == 7 and table(cpp) == table(python)
+
+
+def test_per_clock_extrapolation_wander_interclock_and_subsystem_corr_parity(tmp_path, model, validation, cpp_harness):
+    kernels = list(validation)
+    (_, ca, sa, ta, _), (_, cb, sb, tb, _) = validation[kernels[0]][0], validation[kernels[1]][-1]
+    wander = dict(ca, sm_clock_min_mhz="1550", sm_clock_max_mhz="1950")
+    p1800 = model.predict(ca, sa, ta, 1800.0, strict=False, group="k")
+    p1950 = model.predict(ca, sa, ta, 1950.0, strict=False, group="k")
+    pwander = model.predict(wander, sa, ta, 1750.0, strict=False, group="k")
+    psame = model.predict(ca, sa, ta, 1200.0, strict=False, group="k")
+    pdiff_mix = model.predict(cb, sb, tb, 1200.0, strict=False, group="k")
+    pdiff_grp = model.predict(cb, sb, tb, 1200.0, strict=False, group="k2")
+
+    assert p1800.relative_sd == pytest.approx(model.data["clocks"]["1800"]["scores"]["dynamic_relative_sd"], rel=1e-12)
+    assert p1950.effective_clock_mhz == pytest.approx(1950.0)
+    assert p1950.relative_sd > p1800.relative_sd
+    assert pwander.relative_sd > model.predict(ca, sa, ta, 1750.0, strict=False, group="k").relative_sd
+    assert model.pair_sd(p1950, psame) > model.pair_sd(p1950._replace(effective_clock_mhz=1200.0), psame)
+    # Within same group & clock, subsystem correlation makes same-mix tighter than uncorrelated hypot(ind_a, ind_b)
+    uncorr = math.hypot(model.independent_sd(psame, psame), model.independent_sd(psame, psame))
+    assert model.pair_sd(psame, psame) < uncorr
+
+    margin810 = energy_predictor.contender_margin(model, 2.0, sm_clock_mhz=1200.0, memory_clock_mhz=810.0)
+    margin_all = energy_predictor.contender_margin(model, 2.0, include_memory_clocks=True)
+    assert margin810 > energy_predictor.contender_margin(model, 2.0) and margin_all >= margin810
+    m_idle = energy_predictor.Model.load(MODEL)
+    m_idle.accounting = "above-idle"
+    assert energy_predictor.contender_margin(m_idle, 2.0, sm_clock_mhz=1200.0, memory_clock_mhz=810.0) is None
+    assert not energy_predictor.pruned_indices(
+        m_idle, [sa, 2.0 * sb], [ta, tb], lambda i: (sa, 1.0) if i == 0 else (2.0 * sb, 2.0),
+        sm_clock_mhz=1200.0, memory_clock_mhz=810.0,
+    )
+
+    files = [write_counters(tmp_path / f"{n}.txt", c) for n, c in (("a", ca), ("b", cb))]
+    out = subprocess.run([cpp_harness, "uncertainty_edge", MODEL] + files + [repr(sa), repr(ta), repr(sb), repr(tb)],
+                         stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.split()
+    vals = [float(x) for x in out]
+    expected = [
+        p1800.relative_sd, p1950.effective_clock_mhz, p1950.relative_sd, pwander.relative_sd,
+        model.pair_sd(p1950, psame), model.pair_sd(psame, psame),
+        model.pair_sd(psame, pdiff_mix), model.pair_sd(psame, pdiff_grp),
+        margin810, margin_all, -1.0, p1800.sd_j, p1950.sd_j,
+    ]
+    for got, exp in zip(vals, expected):
+        assert got == pytest.approx(exp, rel=1e-9)
+
+
+def test_predict_computation_edge_cases_and_pareto_contenders(tmp_path, model, validation, cpp_harness):
+    kernels = list(validation)
+    (_, ca, sa, ta, _), (_, cb, sb, _, _) = validation[kernels[0]][0], validation[kernels[1]][0]
+    files = [write_counters(tmp_path / f"{n}.txt", c) for n, c in (("a", ca), ("b", cb))]
+    out_comp = subprocess.run([cpp_harness, "computation_edge", MODEL] + files + [repr(sa), repr(sb), repr(ta)],
+                              stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.split()
+    full_c, full_w, part_c, part_w, pair_part_other, gap_unm_sd, gap_meas_sd, mixed_e, gap_sd_meas = [float(x) for x in out_comp]
+    assert int(full_c) == 1 and full_w == pytest.approx(0.01 / (sa + sb + 0.01), rel=1e-9)
+    assert int(part_c) == 0 and full_w < part_w < 1.0
+    assert gap_unm_sd > gap_meas_sd
+    assert gap_sd_meas == pytest.approx(0.0)
+    pa = model.predict(ca, sa, ta, 1200.0, strict=False, group="ga")
+    pb_1650 = model.predict(cb, sb, ta, 1650.0, strict=False, group="ga")
+    gap_j = (model.baseline_w(ta, 1200.0) - 5.0) * 0.01
+    assert mixed_e == pytest.approx(pa.energy_j + pb_1650.energy_j + gap_j, rel=1e-9)
+    assert pair_part_other > 0.0
+
+    # KernelScale filters low-dynamic-share outliers and uses geometric mean
+    m_scale = energy_predictor.Model.load(MODEL)
+    p_base = m_scale.predict(ca, 0.01, ta, 1200.0, strict=False, group="g")
+    high = p_base._replace(
+        energy_j=11.5, sd_j=0.5, dynamic_j=10.0, baseline_j=1.5, kernel_s=0.01, power_w=1150.0,
+        unscaled_dynamic_j=10.0,
+    )
+    low = p_base._replace(
+        energy_j=10.5, sd_j=0.5, dynamic_j=0.5, baseline_j=10.0, kernel_s=0.1, power_w=105.0,
+        unscaled_dynamic_j=0.5,
+    )
+    # 3 high-share points have true ratio 1.21, 1.00, 1.00 (geom=1.0656); low-share point has noisy 5.0 ratio (<15% share)
+    sc = m_scale.kernel_scale("g", [high, high, high, low], [12.1, 10.0, 10.0, 2.5])
+    assert sc == pytest.approx(1.21 ** (1.0 / 3.0), rel=1e-9)
+
+    # ParetoContenders and slack_z parity between C++ and Python
+    p0 = model.predict(ca, sa, ta, 1200.0, strict=False, group="k")
+    p1 = p0._replace(kernel_s=0.7 * sa, energy_j=p0.energy_j * 1.06, dynamic_j=p0.dynamic_j * 1.06)
+    p2 = p0._replace(kernel_s=0.65 * sa, energy_j=p0.energy_j * 1.04)
+    p_off = p2._replace(kernel_s=0.75 * sa, energy_j=p2.energy_j * 1.01)
+    plist = [p0, p1, p2, p_off]
+    front = energy_predictor.pareto_front(plist)
+    pcont = energy_predictor.pareto_contenders(model, plist, front, z=2.0)
+    rec_strict = energy_predictor.recommend(model, [p0, p1], objective="time", max_energy_increase=0.05, slack_z=0.0)
+    rec_slack = energy_predictor.recommend(model, [p0, p1], objective="time", max_energy_increase=0.05, slack_z=2.0)
+    out_rec = subprocess.run([cpp_harness, "recommend_pareto", MODEL, files[0], repr(sa), repr(ta)],
+                             stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.split()
+    assert int(out_rec[0]) == rec_strict.index == 0
+    assert int(out_rec[1]) == rec_slack.index == 1
+    assert [int(x) for x in out_rec[3:]] == pcont and 3 in pcont

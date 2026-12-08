@@ -1673,6 +1673,10 @@ int RunPredict(const Options& options)
     const size_t temperature = table.HasColumn("temperature_c") ? table.columns.at("temperature_c") : table.header.size();
     const size_t clock = table.HasColumn("sm_clock_mhz") ? table.columns.at("sm_clock_mhz") : table.header.size();
     const size_t memoryClock = table.HasColumn("memory_clock_mhz") ? table.columns.at("memory_clock_mhz") : table.header.size();
+    const size_t minClock = table.HasColumn("sm_clock_min_mhz") ? table.columns.at("sm_clock_min_mhz")
+        : table.HasColumn("trace_sm_clock_min_mhz") ? table.columns.at("trace_sm_clock_min_mhz") : table.header.size();
+    const size_t maxClock = table.HasColumn("sm_clock_max_mhz") ? table.columns.at("sm_clock_max_mhz")
+        : table.HasColumn("trace_sm_clock_max_mhz") ? table.columns.at("trace_sm_clock_max_mhz") : table.header.size();
     const size_t repeat = table.HasColumn("repeat") ? table.columns.at("repeat") : table.header.size();
     std::vector<TuneRow> rows;
 
@@ -1691,6 +1695,16 @@ int RunPredict(const Options& options)
         row.temperatureC = CsvTable::Number(cells, temperature);
         row.smClockMHz = CsvTable::Number(cells, clock);
         row.memoryClockMHz = CsvTable::Number(cells, memoryClock);
+        const double cmin = CsvTable::Number(cells, minClock);
+        const double cmax = CsvTable::Number(cells, maxClock);
+        if (!std::isnan(cmin))
+        {
+            row.counters["sm_clock_min_mhz"] = cmin;
+        }
+        if (!std::isnan(cmax))
+        {
+            row.counters["sm_clock_max_mhz"] = cmax;
+        }
 
         for (size_t i = note + 1; i < table.header.size(); ++i)
         {
@@ -2015,7 +2029,8 @@ int RunTune(const Options& options)
     {
         pruning.model = &choiceModel;
         pruning.objective = ObjectiveOf(options.objective);
-        pruning.margin = ContenderMargin(choiceModel, options.contenderSd);
+        pruning.margin = ContenderMargin(choiceModel, options.contenderSd, NaN, NaN,
+            !options.tuneMemoryClocksMHz.empty());
         pruning.powerDrop = options.pruneMode == "power" ? PowerDrop : NaN;
         pruning.budget = options.counterBudget;
         pruning.maxSlowdown = options.maxSlowdownPct.has_value() ? options.maxSlowdownPct.value() / 100.0 : NaN;

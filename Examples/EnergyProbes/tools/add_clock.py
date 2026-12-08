@@ -48,7 +48,8 @@ def time_growth(counts, reference_ns, new_ns, busy):
     return at(new_ns) / old if old > 0 else 1.0
 
 
-def fit_scales(model_probes, energies, pj, grow=None):
+def fit_scales(model_probes, energies, pj, grow=None, mode="ols", clock=None, cal_clock=None, other_memory=False,
+               power_w=None):
     """Fit SM, L2, and DRAM voltage/clock scaling factors against probe energies at the calibration clock. `grow`: per
     probe, how much longer its DRAM time events are at the new clock (time_growth; default 1)."""
     labels = [label for label in model_probes if label in energies and energies[label] > 0 and model_probes[label][1] > 0]
@@ -69,7 +70,30 @@ def fit_scales(model_probes, energies, pj, grow=None):
                          "(full-rate rows at the power limit have no energy; check the run with tools/check_run.py, or "
                          "pass --probes all)")
     a = np.array([[parts[l][d] for d in CLOCK_DOMAINS] for l in labels]) / np.array([energies[l] for l in labels])[:, None]
-    scales, *_ = np.linalg.lstsq(a, np.ones(len(labels)), rcond=None)
+    y = np.ones(len(labels))
+    if mode == "ols":
+        scales, *_ = np.linalg.lstsq(a, y, rcond=None)
+    else:
+        from scipy.optimize import least_squares, lsq_linear
+        lb = [0.1, 0.1, 0.95 if not other_memory else 0.1]
+        ub = [5.0, 5.0, 1.05 if not other_memory else 5.0]
+        if clock and cal_clock and clock < cal_clock * 0.99:
+            ub[0] = 1.0
+            ub[1] = 1.05
+        elif clock and cal_clock and clock > cal_clock * 1.01:
+            lb[0] = 1.0
+            lb[1] = 0.95
+        if mode == "bounded":
+            scales = lsq_linear(a, y, bounds=(lb, ub)).x
+        elif mode == "weighted":
+            weights = np.array([math.sqrt(max((power_w or {}).get(l, 10.0), 1.0)) for l in labels])
+            weights = weights / np.mean(weights)
+            scales = lsq_linear(a * weights[:, None], y * weights, bounds=(lb, ub)).x
+        elif mode == "soft_l1":
+            x0 = np.clip(lsq_linear(a, y, bounds=(lb, ub)).x, np.array(lb) + 1e-6, np.array(ub) - 1e-6)
+            scales = least_squares(lambda s: a @ s - y, x0, bounds=(lb, ub), loss="soft_l1", f_scale=0.05).x
+        else:
+            raise ValueError(f"unknown fit mode: {mode}")
     if not all(s > 0 for s in scales):
         raise SystemExit("a scale came out at or below 0: " + ", ".join(f"{d} {s:.3f}" for d, s in zip(CLOCK_DOMAINS, scales)))
     return dict(zip(CLOCK_DOMAINS, map(float, scales))), labels, a @ scales - 1
@@ -104,6 +128,8 @@ def main():
     parser.add_argument("--probes", choices=("all", "short"), default="all", help="all shared probes or the 13 short ones")
     parser.add_argument("--calibration", help="--validate run(s) at the new clock, comma-separated: scores the clock")
     parser.add_argument("--reference", help="probe run(s) at the calibration clock from the same campaign, comma-separated")
+    parser.add_argument("--fit", choices=("ols", "bounded", "weighted", "soft_l1"), default="ols",
+                        help="scale fit mode (default ols; bounded/weighted/soft_l1 constrain SM and DRAM scales physically)")
     parser.add_argument("--output", required=True, help="the model file to write (may be --model)")
     args = parser.parse_args()
 
@@ -157,9 +183,16 @@ def main():
             if values and m.label_of(key) in reference_ns:
                 reference_ns[m.label_of(key)] = float(np.mean(values))
 
+    power_w = {}
+    for prefix in power:
+        for row in m.probe_rows(prefix):
+            pw, bw = m.number(row.get("power_w")), m.number(row.get("baseline_w"))
+            if pw > 0 and bw > 0:
+                power_w[m.label_of(m.key_of(row))] = max(pw - bw, 1.0)
     grow = {label: time_growth(raw_counts[label], reference_ns.get(label), new_times.get(label), busy)
             for label in model_probes if label in raw_counts}
-    scales, labels, errors = fit_scales(model_probes, energies, base.pj, grow)
+    scales, labels, errors = fit_scales(model_probes, energies, base.pj, grow, mode=args.fit, clock=clock,
+                                        cal_clock=calibration_clock, other_memory=other_memory, power_w=power_w)
     baseline = {k: float(table["baseline"][k]) for k in ("mean_w", "mean_temperature_c", "slope_w_per_c")}
     inherited_slope = not baseline["slope_w_per_c"] > 0
     if inherited_slope:
@@ -175,8 +208,16 @@ def main():
               f"{reference_clock:.0f} MHz, not the model file's probe energies")
         for line in reference_notes.getvalue().splitlines():
             print("  " + line)
-    print(f"  {len(labels)} probes ({args.probes}): " + ", ".join(f"{d} x{scales[d]:.3f}" for d in CLOCK_DOMAINS)
+    fit_note = "" if args.fit == "ols" else f", fit {args.fit}"
+    print(f"  {len(labels)} probes ({args.probes}{fit_note}): " + ", ".join(f"{d} x{scales[d]:.3f}" for d in CLOCK_DOMAINS)
           + f"; median |error| {100 * np.median(np.abs(errors)):.1f} %, largest {100 * np.max(np.abs(errors)):.1f} %")
+    if args.fit == "ols" and not other_memory and (
+        (clock < calibration_clock * 0.99 and scales["SM"] > 1.02)
+        or (clock > calibration_clock * 1.01 and scales["SM"] < 0.98)
+        or scales["DRAM"] < 0.93 or scales["DRAM"] > 1.07
+    ):
+        print(f"  WARNING: unconstrained ols produced unphysical scale(s) at {clock:.0f} MHz vs {calibration_clock:.0f} MHz "
+              f"(SM x{scales['SM']:.3f}, DRAM x{scales['DRAM']:.3f}); re-run with --fit weighted for physical bounds")
     for label, error in sorted(zip(labels, errors), key=lambda item: -abs(item[1]))[:5]:
         print(f"    {label:28s} {100 * error:+6.1f} %")
     slope_note = " (the run's sleeps gave no slope: the calibration's)" if inherited_slope else ""

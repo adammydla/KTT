@@ -98,9 +98,22 @@ def calibrate(model, prefixes, table, z=2.0, per_kernel=None):
     clock = m.number(table.get("sm_clock_mhz"))
     off_clock = []
     low_share = 0
+    run_baselines = []
+    cal_temp = float(table["baseline"]["mean_temperature_c"])
+    cal_slope = float(table["baseline"]["slope_w_per_c"])
+    cal_mem = float(model.memory_clock) if not math.isnan(model.memory_clock) else math.nan
     for prefix in prefixes:
         with contextlib.redirect_stdout(io.StringIO()):
             rows = m.load_validation(prefix, table)
+        adjusted = []
+        for r in rows:
+            bw, tc, clk = m.number(r.get("baseline_w")), m.number(r.get("temperature_c")), m.number(r.get("sm_clock_mhz"))
+            mclk = m.number(r.get("memory_clock_mhz"))
+            if bw > 0 and not math.isnan(tc) and (math.isnan(clk) or abs(clk / clock - 1) <= CLOCK_TOLERANCE) \
+                    and (math.isnan(cal_mem) or math.isnan(mclk) or abs(mclk / cal_mem - 1) <= 0.02):
+                adjusted.append(bw + cal_slope * (cal_temp - tc))
+        if adjusted:
+            run_baselines.append(float(np.mean(adjusted)))
         for kernel in dict.fromkeys(r["kernel"] for r in rows):
             group, off = m.at_model_clock([r for r in rows if r["kernel"] == kernel], clock)
             off_clock += [(os.path.basename(prefix), kernel, m.number(r["sm_clock_mhz"])) for r in off]
@@ -180,6 +193,7 @@ def calibrate(model, prefixes, table, z=2.0, per_kernel=None):
         "dynamic_bias": bias,
         "dynamic_relative_sd_largest_kernel": {"kernel": largest, "sd": kernel_sd[largest]},
         "dynamic_bias_sd_between_kernels": between,
+        **({"baseline_between_run_sd_w": float(np.std(run_baselines, ddof=1))} if len(run_baselines) >= 2 else {}),
         "calibration": {
             "runs": [os.path.basename(p) for p in prefixes],
             "kernels": kernels,

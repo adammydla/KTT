@@ -28,7 +28,68 @@ constexpr double SystemMemoryShare = 0.02;
 constexpr double SystemMemorySectors = 1e5;
 constexpr double SystemMemoryRate = 5e7;
 constexpr double LimitRelativeSd = 0.021;
+constexpr double InterClockSd = 0.03;
+constexpr double InterClockSpanMHz = 150.0;
+constexpr double ExtrapolationSdPerFrac = 0.5;
+constexpr double WanderThreshold = 0.02;
+constexpr double WanderSdPerFrac = 0.25;
+constexpr double KernelScaleMinDynamicShare = 0.15;
+constexpr double SubsystemCorrMax = 0.60;
+constexpr double UnmeasuredGapSdW = 5.0;
 const double NotANumber = std::numeric_limits<double>::quiet_NaN();
+
+int SubsystemIndex(const std::string& event)
+{
+    if (event == "inst alu" || event == "inst fma (fp32, imad)" || event == "inst fp16" || event == "inst fp64"
+        || event == "inst tensor" || event == "inst tensor imma" || event == "inst xu (mufu)")
+    {
+        return 0;
+    }
+    if (event == "inst lsu shared" || event == "inst lsu global" || event == "inst lsu other"
+        || event == "inst other" || event == "inst tex" || event == "inst inactive lanes")
+    {
+        return 1;
+    }
+    if (event == "L1 sector" || event == "L1 read wavefront" || event == "L1 tex sector"
+        || event == "shared ld wavefront" || event == "shared st wavefront"
+        || event == "shared ld conflict" || event == "shared st conflict" || event == "shared atom wavefront")
+    {
+        return 2;
+    }
+    if (event == "const request" || event == "const L1 miss")
+    {
+        return 3;
+    }
+    if (event == "L2 read sector" || event == "L2 write sector" || event == "L2 read request"
+        || event == "L2 write request" || event == "L2 atom sector" || event == "L2 red sector")
+    {
+        return 4;
+    }
+    if (event == "L2 read miss request" || event == "L2 sector miss request" || event == "L2 partial write miss request"
+        || event == "DRAM read sector" || event == "DRAM write sector" || event == "DRAM busy ns" || event == "DRAM row walk ns")
+    {
+        return 5;
+    }
+    return -1;
+}
+
+double EffectiveClockOf(const EnergyPrediction& prediction)
+{
+    return !std::isnan(prediction.effectiveClockMHz) ? prediction.effectiveClockMHz : prediction.pricedClockMHz;
+}
+
+std::pair<bool, bool> OperatingPointDiff(const EnergyPrediction& a, const EnergyPrediction& b)
+{
+    const double ca = EffectiveClockOf(a);
+    const double cb = EffectiveClockOf(b);
+    const double ma = a.pricedMemoryClockMHz;
+    const double mb = b.pricedMemoryClockMHz;
+    const bool memDiff = !std::isnan(ma) && !std::isnan(mb)
+        && std::abs(ma - mb) > 1e-6 * std::max({std::abs(ma), std::abs(mb), 1.0});
+    const bool clkDiff = !std::isnan(ca) && !std::isnan(cb)
+        && std::abs(ca - cb) > 1e-6 * std::max({std::abs(ca), std::abs(cb), 1.0});
+    return {clkDiff, memDiff};
+}
 
 const std::vector<std::vector<std::string>> RequiredKeys = {{"device"}, {"options"}, {"events"}, {"baseline", "mean_w"},
     {"baseline", "mean_temperature_c"}, {"baseline", "slope_w_per_c"}, {"uncertainty", "dynamic_relative_sd"},
@@ -196,6 +257,7 @@ void EnergyModel::Load(const nlohmann::json& root)
     const auto& uncertainty = root.at("uncertainty");
     m_RelativeSd = uncertainty.at("dynamic_relative_sd").get<double>();
     m_BaselineSdW = NumberOr(uncertainty, "baseline_sd_w", 0.0);
+    m_BaselineBetweenRunSdW = NumberOr(uncertainty, "baseline_between_run_sd_w", 0.0);
     m_UnknownTemperatureSdW = NumberOr(uncertainty, "baseline_unknown_temperature_sd_w", 0.0);
     m_BetweenKernelsSd = NumberOr(uncertainty, "dynamic_bias_sd_between_kernels", NotANumber);
     m_ContextIdleW = NumberOr(baseline, "context_idle_w", NotANumber);
@@ -248,6 +310,11 @@ void EnergyModel::Load(const nlohmann::json& root)
             clock.baselineW = clockBaseline.at("mean_w").get<double>();
             clock.baselineTemperatureC = clockBaseline.at("mean_temperature_c").get<double>();
             clock.baselineSlope = clockBaseline.at("slope_w_per_c").get<double>();
+            if (entry.contains("scores") && entry.at("scores").is_object())
+            {
+                const double relSd = NumberOr(entry.at("scores"), "dynamic_relative_sd", NotANumber);
+                clock.relativeSd = PositiveFinite(relSd) ? relSd : NotANumber;
+            }
             const bool otherMemory = !std::isnan(clock.memoryMHz) && !std::isnan(m_MemoryClockMHz)
                 && std::abs(clock.memoryMHz / m_MemoryClockMHz - 1.0) > ExactClock;
             (otherMemory ? m_MemoryClocks : m_Clocks).push_back(std::move(clock));
@@ -326,8 +393,17 @@ EnergyModel::Pricing EnergyModel::SmPoint(const double smClockMHz) const
     own.baselineW = m_BaselineW;
     own.baselineTemperatureC = m_BaselineTemperatureC;
     own.baselineSlope = m_BaselineSlope;
+    own.effectiveClockMHz = m_ClockMHz;
+    own.relativeSd = m_RelativeSd;
+    own.extrapolation = 0.0;
     if (std::isnan(smClockMHz) || !(smClockMHz > 0.0) || m_Clocks.empty())
     {
+        if (!std::isnan(smClockMHz) && smClockMHz > 0.0 && PositiveFinite(m_ClockMHz)
+            && std::abs(smClockMHz / m_ClockMHz - 1.0) > ClockTolerance)
+        {
+            own.effectiveClockMHz = smClockMHz;
+            own.extrapolation = std::abs(smClockMHz - m_ClockMHz) / m_ClockMHz;
+        }
         return own;
     }
 
@@ -343,6 +419,9 @@ EnergyModel::Pricing EnergyModel::SmPoint(const double smClockMHz) const
         p.baselineW = clock.baselineW;
         p.baselineTemperatureC = clock.baselineTemperatureC;
         p.baselineSlope = clock.baselineSlope;
+        p.effectiveClockMHz = clock.mhz;
+        p.relativeSd = PositiveFinite(clock.relativeSd) ? clock.relativeSd : m_RelativeSd;
+        p.extrapolation = 0.0;
         points.emplace_back(clock.mhz, p);
     }
     std::stable_sort(points.begin(), points.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -368,12 +447,17 @@ EnergyModel::Pricing EnergyModel::SmPoint(const double smClockMHz) const
         p.baselineTemperatureC = low.second.baselineTemperatureC
             + w * (high.second.baselineTemperatureC - low.second.baselineTemperatureC);
         p.baselineSlope = low.second.baselineSlope + w * (high.second.baselineSlope - low.second.baselineSlope);
+        p.effectiveClockMHz = smClockMHz;
+        p.relativeSd = low.second.relativeSd + w * (high.second.relativeSd - low.second.relativeSd);
+        p.extrapolation = 0.0;
         return p;
     }
     // outside the entries: the nearest end entry, not priced beyond 5 % of it (below the lowest entry the GPU is at its
     // lowest voltage, so its prices are the closer guess)
     Pricing end = nearest->second;
     end.smPriced = std::abs(smClockMHz / nearest->first - 1.0) <= ClockTolerance;
+    end.effectiveClockMHz = smClockMHz;
+    end.extrapolation = std::abs(smClockMHz - nearest->first) / nearest->first;
     return end;
 }
 
@@ -410,6 +494,12 @@ EnergyModel::Pricing EnergyModel::PriceAt(const double smClockMHz, const double 
         p.baselineW = entry->baselineW;
         p.baselineTemperatureC = entry->baselineTemperatureC;
         p.baselineSlope = entry->baselineSlope;
+        p.effectiveClockMHz = entry->mhz;
+        if (PositiveFinite(entry->relativeSd))
+        {
+            p.relativeSd = entry->relativeSd;
+        }
+        p.extrapolation = 0.0;
         return p;
     }
     const Pricing at = SmPoint(entry->mhz);
@@ -418,6 +508,10 @@ EnergyModel::Pricing EnergyModel::PriceAt(const double smClockMHz, const double 
         p.scales[d] *= entry->scales[d] / at.scales[d];
     }
     p.baselineW += entry->baselineW - (at.baselineW + at.baselineSlope * (entry->baselineTemperatureC - at.baselineTemperatureC));
+    if (PositiveFinite(entry->relativeSd))
+    {
+        p.relativeSd = std::max(p.relativeSd, entry->relativeSd);
+    }
     return p;
 }
 
@@ -454,21 +548,35 @@ double EnergyModel::BetweenKernelsSd() const
 double EnergyModel::KernelScale(const std::string& group, const std::vector<EnergyPrediction>& predictions,
     const std::vector<double>& measuredDynamicJ, const size_t minimum)
 {
-    double sum = 0.0;
-    size_t count = 0;
+    double sumLogAll = 0.0;
+    size_t countAll = 0;
+    double sumLogHigh = 0.0;
+    size_t countHigh = 0;
     for (size_t i = 0; i < predictions.size() && i < measuredDynamicJ.size(); ++i)
     {
-        if (predictions[i].unscaledDynamicJ > 0.0 && measuredDynamicJ[i] > 0.0)
+        const double p = predictions[i].unscaledDynamicJ;
+        const double m = measuredDynamicJ[i];
+        if (p > 0.0 && m > 0.0)
         {
-            sum += measuredDynamicJ[i] / predictions[i].unscaledDynamicJ;
-            ++count;
+            const double lr = std::log(m / p);
+            sumLogAll += lr;
+            ++countAll;
+            const double totalE = predictions[i].baselineJ + p;
+            if (!(totalE > 0.0) || p >= KernelScaleMinDynamicShare * totalE)
+            {
+                sumLogHigh += lr;
+                ++countHigh;
+            }
         }
     }
+    const bool useHigh = countHigh >= minimum && countHigh > 0;
+    const size_t count = useHigh ? countHigh : countAll;
+    const double sumLog = useHigh ? sumLogHigh : sumLogAll;
     if (count < minimum || count == 0)
     {
         return NotANumber;
     }
-    m_KernelScales[group] = {sum / static_cast<double>(count), count};
+    m_KernelScales[group] = {std::exp(sumLog / static_cast<double>(count)), count};
     return m_KernelScales[group].first;
 }
 
@@ -753,8 +861,14 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
     {
         const auto& [name, count] = prediction.events[i];
         const double pj = m_Energies[i].second * pricing.scales[ClockDomain(name)];
+        const double partJ = count * pj * 1e-12 * scale;
         prediction.unscaledDynamicJ += count * pj * 1e-12;
-        prediction.dynamicJ += count * pj * 1e-12 * scale;
+        prediction.dynamicJ += partJ;
+        const int subIdx = SubsystemIndex(name);
+        if (subIdx >= 0)
+        {
+            prediction.subsystemJ[static_cast<size_t>(subIdx)] += partJ;
+        }
 
         if (count > 0.0 && std::find(m_Unpriced.cbegin(), m_Unpriced.cend(), name) != m_Unpriced.cend())
         {
@@ -791,7 +905,7 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
             + (known.empty() ? std::string("none") : known) + "): priced at the calibration memory clock (tools/add_clock.py "
             "prices another memory clock)");
     }
-    if (!std::isnan(smClockMHz) && !std::isnan(pricedClockMHz) && !pricing.smPriced)
+    if (!std::isnan(smClockMHz) && !std::isnan(m_ClockMHz) && !pricing.smPriced)
     {
         std::string added;
         for (const double mhz : AddedClocksMHz())
@@ -804,6 +918,7 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
     }
 
     prediction.pricedClockMHz = pricedClockMHz;
+    prediction.effectiveClockMHz = pricing.effectiveClockMHz;
     prediction.pricedMemoryClockMHz = pricing.memoryMHz;
     prediction.temperatureKnown = !std::isnan(temperatureC);
     const double awakeJ = BaselineW(temperatureC, smClockMHz, memoryClockMHz) * kernelS;
@@ -812,7 +927,40 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
     {
         baselineSd = std::hypot(baselineSd, m_UnknownTemperatureSdW * kernelS);
     }
-    prediction.dynamicSdJ = m_RelativeSd * prediction.dynamicJ;
+    const double singleBaselineSd = std::hypot(baselineSd, m_BaselineBetweenRunSdW * kernelS);
+
+    double cmin = Value(counters, "sm_clock_min_mhz");
+    if (std::isnan(cmin))
+    {
+        cmin = Value(counters, "trace_sm_clock_min_mhz");
+    }
+    double cmax = Value(counters, "sm_clock_max_mhz");
+    if (std::isnan(cmax))
+    {
+        cmax = Value(counters, "trace_sm_clock_max_mhz");
+    }
+    double wander = 0.0;
+    if (!std::isnan(cmin) && !std::isnan(cmax) && cmin > 0.0 && cmax > cmin)
+    {
+        const double cmean = !std::isnan(smClockMHz) && smClockMHz > 0.0 ? smClockMHz : 0.5 * (cmin + cmax);
+        if (cmean > 0.0)
+        {
+            wander = (cmax - cmin) / cmean;
+        }
+    }
+    double relative = PositiveFinite(pricing.relativeSd) ? pricing.relativeSd : m_RelativeSd;
+    if (pricing.extrapolation > 0.0)
+    {
+        relative = std::hypot(relative, ExtrapolationSdPerFrac * pricing.extrapolation);
+    }
+    if (wander > WanderThreshold)
+    {
+        relative = std::hypot(relative, WanderSdPerFrac * wander);
+    }
+    prediction.relativeSd = relative;
+    prediction.dynamicSdJ = relative * prediction.dynamicJ;
+    prediction.unclampedDynamicJ = prediction.dynamicJ;
+    prediction.clampedDynamicSdJ = 0.0;
 
     const double limitW = !(powerLimitW > 0.0) ? m_PowerLimitW
         : std::isnan(m_PowerLimitW) ? powerLimitW : std::min(m_PowerLimitW, powerLimitW);
@@ -822,8 +970,12 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
             + " W is above the GPU's limit of " + std::to_string(std::lround(limitW))
             + " W: the GPU will lower its clock; energy taken as the limit times the time");
         prediction.dynamicJ = std::max(limitW * kernelS - awakeJ, 0.0);
-        prediction.dynamicSdJ = LimitRelativeSd * limitW * kernelS;
+        const double wanderSd = wander > WanderThreshold ? WanderSdPerFrac * wander : 0.0;
+        const double clampedRel = std::hypot(LimitRelativeSd, std::hypot(ExtrapolationSdPerFrac * pricing.extrapolation, wanderSd));
+        prediction.dynamicSdJ = clampedRel * limitW * kernelS;
         prediction.clamped = true;
+        prediction.unclampedDynamicJ = 0.0;
+        prediction.clampedDynamicSdJ = prediction.dynamicSdJ;
     }
 
     const double subtract = m_Accounting == EnergyAccounting::Awake ? 0.0
@@ -831,13 +983,13 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
     prediction.baselineWeight = (prediction.clamped ? 0.0 : 1.0) - (m_Accounting == EnergyAccounting::Dynamic ? 1.0 : 0.0);
     prediction.baselineJ = awakeJ - subtract;
     prediction.energyJ = prediction.baselineJ + prediction.dynamicJ;
-    prediction.sdJ = std::hypot(prediction.dynamicSdJ, prediction.baselineWeight * baselineSd);
+    prediction.sdJ = std::hypot(prediction.dynamicSdJ, prediction.baselineWeight * singleBaselineSd);
     return prediction;
 }
 
 EnergyPrediction EnergyModel::PredictComputation(const std::vector<ComputationLaunch>& launches, const double wallS,
     const double temperatureC, const double smClockMHz, const double gapBelowBaselineW, const bool strict,
-    const std::string& group, const double memoryClockMHz, const double powerLimitW) const
+    const std::string& group, const double memoryClockMHz, const double powerLimitW, const double gapSdW) const
 {
     if (launches.empty())
     {
@@ -846,21 +998,45 @@ EnergyPrediction EnergyModel::PredictComputation(const std::vector<ComputationLa
 
     EnergyPrediction total;
     total.group = group;
+    double clampedS = 0.0;
+    double weightedRelSd = 0.0;
+    double unclampedDynSum = 0.0;
+    double dominantEnergy = -1.0;
+
     for (const auto& launch : launches)
     {
-        const EnergyPrediction p = Predict(launch.counters, launch.kernelS, temperatureC, smClockMHz, strict, group,
-            memoryClockMHz, powerLimitW);
+        const double launchSm = !std::isnan(launch.smClockMHz) && launch.smClockMHz > 0.0 ? launch.smClockMHz : smClockMHz;
+        const double launchMem = !std::isnan(launch.memoryClockMHz) && launch.memoryClockMHz > 0.0 ? launch.memoryClockMHz : memoryClockMHz;
+        const EnergyPrediction p = Predict(launch.counters, launch.kernelS, temperatureC, launchSm, strict, group,
+            launchMem, powerLimitW);
         const double count = launch.count;
+        const double launchEnergy = count * p.energyJ;
         total.dynamicJ += count * p.dynamicJ;
         total.unscaledDynamicJ += count * p.unscaledDynamicJ;
         total.dynamicSdJ += count * p.dynamicSdJ;  // the launches share the model's error: added, not in quadrature
         total.baselineJ += count * p.baselineJ;
         total.busyS += count * launch.kernelS;
-        total.clamped = total.clamped || p.clamped;
-        total.pricedClockMHz = p.pricedClockMHz;
-        total.pricedMemoryClockMHz = p.pricedMemoryClockMHz;
+        clampedS += p.clamped ? count * launch.kernelS : 0.0;
+        total.clampedDynamicSdJ += count * p.clampedDynamicSdJ;
+        total.unclampedDynamicJ += count * p.unclampedDynamicJ;
+        for (size_t k = 0; k < total.subsystemJ.size(); ++k)
+        {
+            total.subsystemJ[k] += count * p.subsystemJ[k];
+        }
+        if (!p.clamped)
+        {
+            weightedRelSd += count * p.dynamicJ * p.relativeSd;
+            unclampedDynSum += count * p.dynamicJ;
+        }
+        if (launchEnergy > dominantEnergy)
+        {
+            dominantEnergy = launchEnergy;
+            total.pricedClockMHz = p.pricedClockMHz;
+            total.effectiveClockMHz = p.effectiveClockMHz;
+            total.pricedMemoryClockMHz = p.pricedMemoryClockMHz;
+        }
         total.temperatureKnown = p.temperatureKnown;
-        total.launchJ.emplace_back(launch.name, count * p.energyJ);
+        total.launchJ.emplace_back(launch.name, launchEnergy);
 
         if (total.events.empty())
         {
@@ -898,32 +1074,57 @@ EnergyPrediction EnergyModel::PredictComputation(const std::vector<ComputationLa
         : m_Accounting == EnergyAccounting::AboveIdle ? std::max(gapW - IdlePowerW(), 0.0) * gapS : 0.0;
     total.baselineJ += total.gapJ;
     total.kernelS = std::max(wallS, total.busyS);
-    total.baselineWeight = m_Accounting == EnergyAccounting::Dynamic ? 0.0 : 1.0;
+    total.clamped = total.busyS > 0.0 && clampedS >= total.busyS * (1.0 - 1e-12);
+    total.baselineWeight = m_Accounting == EnergyAccounting::Dynamic ? 0.0
+        : (total.kernelS > 0.0 ? std::max(total.kernelS - clampedS, 0.0) / total.kernelS : 1.0);
+    total.relativeSd = unclampedDynSum > 0.0 ? weightedRelSd / unclampedDynSum : m_RelativeSd;
+
+    const double effectiveGapSdW = m_Accounting == EnergyAccounting::Dynamic ? 0.0
+        : !std::isnan(gapSdW) ? gapSdW : (std::isnan(gapBelowBaselineW) || gapBelowBaselineW == 0.0 ? UnmeasuredGapSdW : 0.0);
+    total.gapSdJ = effectiveGapSdW * gapS;
 
     double baselineSd = m_BaselineSdW * total.kernelS;
     if (std::isnan(temperatureC))
     {
         baselineSd = std::hypot(baselineSd, m_UnknownTemperatureSdW * total.kernelS);
     }
+    const double singleBaselineSd = std::hypot(baselineSd, m_BaselineBetweenRunSdW * total.kernelS);
     total.energyJ = total.baselineJ + total.dynamicJ;
-    total.sdJ = std::hypot(total.dynamicSdJ, total.baselineWeight * baselineSd);
+    total.sdJ = std::hypot(total.dynamicSdJ, std::hypot(total.baselineWeight * singleBaselineSd, total.gapSdJ));
     return total;
 }
 
 double EnergyModel::IndependentSd(const EnergyPrediction& prediction, const EnergyPrediction& other) const
 {
+    double relative = PositiveFinite(prediction.relativeSd) ? prediction.relativeSd : m_RelativeSd;
     if (prediction.clamped)
     {
         return prediction.dynamicSdJ;
     }
-    if (prediction.group == other.group)
+    if (prediction.group != other.group)
     {
-        return m_RelativeSd * prediction.dynamicJ;
+        const auto scaled = m_KernelScales.find(prediction.group);
+        const double bias = scaled == m_KernelScales.cend() ? BetweenKernelsSd()
+            : std::hypot(relative / std::sqrt(static_cast<double>(scaled->second.second)), ScaleRunSd);
+        relative = std::hypot(relative, bias);
     }
-    const auto scaled = m_KernelScales.find(prediction.group);
-    const double bias = scaled == m_KernelScales.cend() ? BetweenKernelsSd()
-        : std::hypot(m_RelativeSd / std::sqrt(static_cast<double>(scaled->second.second)), ScaleRunSd);
-    return std::hypot(m_RelativeSd, bias) * prediction.dynamicJ;
+    const auto [clkDiff, memDiff] = OperatingPointDiff(prediction, other);
+    double sep = 0.0;
+    if (memDiff)
+    {
+        sep = 1.0;
+    }
+    else if (clkDiff)
+    {
+        sep = std::min(std::abs(EffectiveClockOf(prediction) - EffectiveClockOf(other)) / InterClockSpanMHz, 1.0);
+    }
+    if (sep > 0.0)
+    {
+        relative = std::hypot(relative, (InterClockSd / std::sqrt(2.0)) * sep);
+    }
+    const double unclamped = (prediction.clampedDynamicSdJ > 0.0 || prediction.unclampedDynamicJ > 0.0)
+        ? prediction.unclampedDynamicJ : prediction.dynamicJ;
+    return std::hypot(relative * unclamped, prediction.clampedDynamicSdJ);
 }
 
 double EnergyModel::PairSd(const EnergyPrediction& a, const EnergyPrediction& b, const double scaleA, const double scaleB) const
@@ -932,12 +1133,41 @@ double EnergyModel::PairSd(const EnergyPrediction& a, const EnergyPrediction& b,
     const double baselineSd = std::hypot(m_BaselineSdW, unknown ? m_UnknownTemperatureSdW : 0.0);
     const double ta = a.baselineWeight * a.kernelS * scaleA;
     const double tb = b.baselineWeight * b.kernelS * scaleB;
-    const bool apart = (!std::isnan(a.pricedClockMHz) && !std::isnan(b.pricedClockMHz) && a.pricedClockMHz != b.pricedClockMHz)
-        || (!std::isnan(a.pricedMemoryClockMHz) && !std::isnan(b.pricedMemoryClockMHz)
-            && a.pricedMemoryClockMHz != b.pricedMemoryClockMHz);
-    const double baselineTerm = apart ? std::pow(baselineSd * ta, 2) + std::pow(baselineSd * tb, 2)
-        : std::pow(baselineSd * (ta - tb), 2);
-    return std::sqrt(std::pow(IndependentSd(a, b) * scaleA, 2) + std::pow(IndependentSd(b, a) * scaleB, 2) + baselineTerm);
+    const auto [clkDiff, memDiff] = OperatingPointDiff(a, b);
+    const bool apart = clkDiff || memDiff;
+    double baselineTerm = 0.0;
+    if (apart)
+    {
+        const double apartBase = std::hypot(baselineSd, m_BaselineBetweenRunSdW);
+        baselineTerm = std::pow(apartBase * ta, 2) + std::pow(apartBase * tb, 2);
+    }
+    else
+    {
+        baselineTerm = std::pow(baselineSd * (ta - tb), 2);
+    }
+    const double ia = IndependentSd(a, b) * scaleA;
+    const double ib = IndependentSd(b, a) * scaleB;
+    double rho = 0.0;
+    if (!apart && a.group == b.group && !a.clamped && !b.clamped)
+    {
+        double na = 0.0;
+        double nb = 0.0;
+        double dot = 0.0;
+        for (size_t k = 0; k < a.subsystemJ.size(); ++k)
+        {
+            na += a.subsystemJ[k] * a.subsystemJ[k];
+            nb += b.subsystemJ[k] * b.subsystemJ[k];
+            dot += a.subsystemJ[k] * b.subsystemJ[k];
+        }
+        if (na > 0.0 && nb > 0.0)
+        {
+            const double cosSim = std::max(0.0, std::min(1.0, dot / (std::sqrt(na) * std::sqrt(nb))));
+            rho = SubsystemCorrMax * cosSim;
+        }
+    }
+    const double dynTerm = std::max(ia * ia + ib * ib - 2.0 * rho * ia * ib, 0.0);
+    const double gapTerm = std::pow(a.gapSdJ * scaleA, 2) + std::pow(b.gapSdJ * scaleB, 2);
+    return std::sqrt(dynTerm + baselineTerm + gapTerm);
 }
 
 double ObjectiveValue(const EnergyPrediction& prediction, const EnergyObjective objective)
@@ -958,7 +1188,7 @@ double ObjectiveScale(const EnergyPrediction& prediction, const EnergyObjective 
 }
 
 EnergyRecommendation EnergyModel::Recommend(const std::vector<EnergyPrediction>& predictions, const EnergyObjective objective,
-    const double z, const double maxSlowdown, const double maxEnergyIncrease) const
+    const double z, const double maxSlowdown, const double maxEnergyIncrease, const double slackZ) const
 {
     if (predictions.empty())
     {
@@ -966,12 +1196,17 @@ EnergyRecommendation EnergyModel::Recommend(const std::vector<EnergyPrediction>&
     }
 
     double fastest = predictions[0].kernelS;
-    double cheapest = predictions[0].energyJ;
-    for (const auto& p : predictions)
+    size_t cheapestIdx = 0;
+    for (size_t i = 0; i < predictions.size(); ++i)
     {
-        fastest = std::min(fastest, p.kernelS);
-        cheapest = std::min(cheapest, p.energyJ);
+        fastest = std::min(fastest, predictions[i].kernelS);
+        if (predictions[i].energyJ < predictions[cheapestIdx].energyJ)
+        {
+            cheapestIdx = i;
+        }
     }
+    const auto& cheapestPred = predictions[cheapestIdx];
+    const double cheapest = cheapestPred.energyJ;
 
     EnergyRecommendation result;
     result.values.assign(predictions.size(), NotANumber);
@@ -983,7 +1218,9 @@ EnergyRecommendation EnergyModel::Recommend(const std::vector<EnergyPrediction>&
     {
         const auto& p = predictions[i];
         const bool timeOk = std::isnan(maxSlowdown) || p.kernelS <= fastest * (1.0 + maxSlowdown);
-        const bool energyOk = std::isnan(maxEnergyIncrease) || p.energyJ <= cheapest * (1.0 + maxEnergyIncrease);
+        const bool energyOk = std::isnan(maxEnergyIncrease) || (slackZ > 0.0
+            ? p.energyJ <= cheapest * (1.0 + maxEnergyIncrease) + slackZ * PairSd(p, cheapestPred)
+            : p.energyJ <= cheapest * (1.0 + maxEnergyIncrease));
         byTime += timeOk;
         byEnergy += energyOk;
 
@@ -1065,19 +1302,105 @@ std::vector<size_t> ParetoSteps(const EnergyModel& model, const std::vector<Ener
     return steps;
 }
 
-double ContenderMargin(const EnergyModel& model, const double z)
+std::vector<size_t> ParetoContenders(const EnergyModel& model, const std::vector<EnergyPrediction>& predictions,
+    const std::vector<size_t>& front, const double z)
 {
-    double baselineW = model.Predict({}, 1.0, NotANumber, NotANumber, false).energyJ;
-    for (const double clock : model.AddedClocksMHz())
+    std::vector<bool> inFront(predictions.size(), false);
+    for (const size_t f : front)
     {
-        baselineW = std::min(baselineW, model.Predict({}, 1.0, NotANumber, clock, false).energyJ);
+        inFront[f] = true;
     }
-    if (!(baselineW > 0.0))
+    std::vector<size_t> contenders;
+    for (size_t i = 0; i < predictions.size(); ++i)
+    {
+        if (inFront[i])
+        {
+            continue;
+        }
+        size_t ref = predictions.size();
+        for (const size_t f : front)
+        {
+            if (predictions[f].kernelS <= predictions[i].kernelS)
+            {
+                ref = f;
+            }
+            else
+            {
+                break;
+            }
+        }
+        if (ref == predictions.size())
+        {
+            continue;
+        }
+        if (predictions[i].energyJ - predictions[ref].energyJ <= z * model.PairSd(predictions[i], predictions[ref]))
+        {
+            contenders.push_back(i);
+        }
+    }
+    std::sort(contenders.begin(), contenders.end(), [&predictions](const size_t a, const size_t b)
+    {
+        return predictions[a].kernelS != predictions[b].kernelS ? predictions[a].kernelS < predictions[b].kernelS
+            : predictions[a].energyJ < predictions[b].energyJ;
+    });
+    return contenders;
+}
+
+double ContenderMargin(const EnergyModel& model, const double z, const double smClockMHz, const double memoryClockMHz,
+    const bool includeMemoryClocks)
+{
+    const bool specific = !std::isnan(smClockMHz) || !std::isnan(memoryClockMHz) || includeMemoryClocks;
+    std::vector<double> smList;
+    if (!std::isnan(smClockMHz))
+    {
+        smList.push_back(smClockMHz);
+    }
+    else
+    {
+        smList.push_back(NotANumber);
+        for (const double clock : model.AddedClocksMHz())
+        {
+            smList.push_back(clock);
+        }
+    }
+    std::vector<double> memList;
+    if (!std::isnan(memoryClockMHz))
+    {
+        memList.push_back(memoryClockMHz);
+    }
+    else if (includeMemoryClocks)
+    {
+        memList.push_back(NotANumber);
+        for (const double mem : model.AddedMemoryClocksMHz())
+        {
+            memList.push_back(mem);
+        }
+    }
+    else
+    {
+        memList.push_back(NotANumber);
+    }
+
+    double baselineW = std::numeric_limits<double>::infinity();
+    double relSd = model.RelativeSd();
+    for (const double sm : smList)
+    {
+        for (const double mem : memList)
+        {
+            const EnergyPrediction p = model.Predict({}, 1.0, NotANumber, sm, false, "", mem);
+            baselineW = std::min(baselineW, p.energyJ);
+            if (specific && PositiveFinite(p.relativeSd))
+            {
+                relSd = std::max(relSd, p.relativeSd);
+            }
+        }
+    }
+    if (!(baselineW > 0.0) || !std::isfinite(baselineW))
     {
         return NotANumber;
     }
 
-    const double c = z * (model.RelativeSd() + model.BaselineSdW() / baselineW);
+    const double c = z * (relSd + model.BaselineSdW() / baselineW);
     if (c >= 1.0)
     {
         return NotANumber;

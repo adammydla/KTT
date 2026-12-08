@@ -31,6 +31,25 @@ OBJECTIVES = ("energy", "edp", "ed2p", "time")
 ACCOUNTINGS = ("awake", "above-idle", "dynamic")
 LIMIT_RELATIVE_SD = 0.021
 SCALE_RUN_SD = 0.024
+INTER_CLOCK_SD = 0.03
+INTER_CLOCK_SPAN_MHZ = 150.0
+EXTRAPOLATION_SD_PER_FRAC = 0.5
+WANDER_THRESHOLD = 0.02
+WANDER_SD_PER_FRAC = 0.25
+KERNEL_SCALE_MIN_DYNAMIC_SHARE = 0.15
+SUBSYSTEM_CORR_MAX = 0.60
+
+SUBSYSTEM_EVENTS = (
+    ("inst alu", "inst fma (fp32, imad)", "inst fp16", "inst fp64", "inst tensor", "inst tensor imma", "inst xu (mufu)"),
+    ("inst lsu shared", "inst lsu global", "inst lsu other", "inst other", "inst tex", "inst inactive lanes"),
+    ("L1 sector", "L1 read wavefront", "L1 tex sector", "shared ld wavefront", "shared st wavefront",
+     "shared ld conflict", "shared st conflict", "shared atom wavefront"),
+    ("const request", "const L1 miss"),
+    ("L2 read sector", "L2 write sector", "L2 read request", "L2 write request", "L2 atom sector", "L2 red sector"),
+    ("L2 read miss request", "L2 sector miss request", "L2 partial write miss request",
+     "DRAM read sector", "DRAM write sector", "DRAM busy ns", "DRAM row walk ns"),
+)
+EVENT_SUBSYSTEM = {event: idx for idx, names in enumerate(SUBSYSTEM_EVENTS) for event in names}
 
 PRUNE_TIME_FACTOR = 0.85
 PRUNE_LAUNCH_OVERHEAD_S = 1.5e-3
@@ -69,8 +88,8 @@ Prediction = collections.namedtuple(
     "Prediction",
     "energy_j sd_j dynamic_j baseline_j kernel_s power_w events shares warnings label "
     "dynamic_sd_j baseline_weight clamped group unscaled_dynamic_j priced_clock_mhz temperature_known "
-    "priced_memory_clock_mhz",
-    defaults=(None, 1.0, False, None, None, None, False, None),
+    "priced_memory_clock_mhz effective_clock_mhz relative_sd subsystem_j",
+    defaults=(None, 1.0, False, None, None, None, False, None, None, None, None),
 )
 Recommendation = collections.namedtuple(
     "Recommendation", "index contenders confident objective values sds front"
@@ -113,6 +132,7 @@ class Model:
         self.memory_clock = float(self.device.get("memory_clock_mhz") or math.nan)
         self.clocks = {}
         self.clock_scales = {}
+        self.clock_sd = {}
         self.memory_clocks = []
         for key, entry in (data.get("clocks") or {}).items():
             try:
@@ -126,11 +146,15 @@ class Model:
             if not all(0 < v < math.inf for v in scales.values()) or not 0 < mhz < math.inf \
                     or not (math.isnan(memory) or 0 < memory < math.inf):
                 raise ModelError(f"{name}: clocks/{key}: the clocks and the scales must be positive numbers")
+            scores = entry.get("scores") if isinstance(entry.get("scores"), dict) else {}
+            raw_sd = scores.get("dynamic_relative_sd")
+            rel_sd = float(raw_sd) if isinstance(raw_sd, (int, float)) and not isinstance(raw_sd, bool) and 0 < raw_sd < math.inf else math.nan
             if math.isnan(memory) or math.isnan(self.memory_clock) or abs(memory / self.memory_clock - 1) <= EXACT_CLOCK:
                 self.clocks[mhz] = ({event: pj * scales[clock_domain(event)] for event, pj in self.pj.items()}, baseline)
                 self.clock_scales[mhz] = scales
+                self.clock_sd[mhz] = rel_sd
             else:
-                self.memory_clocks.append((mhz, memory, scales, baseline))
+                self.memory_clocks.append((mhz, memory, scales, baseline, rel_sd))
 
         self.uncertainty = data["uncertainty"]
         counters = data["counters"]
@@ -163,50 +187,74 @@ class Model:
                       key=lambda c: abs(c - sm_clock_mhz))
         return nearest if abs(sm_clock_mhz / nearest - 1) <= CLOCK_TOLERANCE else calibration
 
-    def _sm_point(self, sm_clock_mhz):
-        """(scales, baseline, priced) at an SM clock and the calibration memory clock: an entry within 1 %; between two
-        entries, linear interpolation; outside them, the nearest end entry (priced False beyond 5 % of it)."""
+    def _sm_point_info(self, sm_clock_mhz):
+        """(scales, baseline, priced, effective_clock_mhz, relative_sd, extrapolation) at an SM clock and the calibration
+        memory clock: an entry within 1 %; between two entries, linear interpolation; outside them, the nearest end entry
+        (priced False beyond 5 % of it)."""
         calibration = float(self.device.get("sm_clock_mhz") or math.nan)
-        own = (UNIT_SCALES, {k: float(self.baseline[k]) for k in BASELINE_KEYS})
-        if not sm_clock_mhz or math.isnan(sm_clock_mhz) or not self.clocks:
-            return own + (True,)
-        points = sorted([(c, self.clock_scales[c], self.clocks[c][1]) for c in self.clocks]
+        cal_sd = float(self.uncertainty["dynamic_relative_sd"])
+        own = (UNIT_SCALES, {k: float(self.baseline[k]) for k in BASELINE_KEYS}, cal_sd)
+        if not sm_clock_mhz or math.isnan(sm_clock_mhz) or sm_clock_mhz <= 0 or not self.clocks:
+            if (sm_clock_mhz and not math.isnan(sm_clock_mhz) and sm_clock_mhz > 0
+                    and not math.isnan(calibration) and calibration > 0
+                    and abs(sm_clock_mhz / calibration - 1) > CLOCK_TOLERANCE):
+                return own[0], own[1], True, float(sm_clock_mhz), cal_sd, abs(sm_clock_mhz - calibration) / calibration
+            return own[0], own[1], True, calibration, cal_sd, 0.0
+        points = sorted([(c, self.clock_scales[c], self.clocks[c][1],
+                          cal_sd if math.isnan(self.clock_sd.get(c, math.nan)) else self.clock_sd[c])
+                         for c in self.clocks]
                         + ([] if math.isnan(calibration) else [(calibration,) + own]), key=lambda p: p[0])
         nearest = min(points, key=lambda p: abs(p[0] - sm_clock_mhz))
         if abs(sm_clock_mhz / nearest[0] - 1) <= EXACT_CLOCK:
-            return nearest[1], nearest[2], True
+            return nearest[1], nearest[2], True, nearest[0], nearest[3], 0.0
         below = [p for p in points if p[0] < sm_clock_mhz]
         above = [p for p in points if p[0] > sm_clock_mhz]
         if below and above:
             low, high = below[-1], above[0]
             w = (sm_clock_mhz - low[0]) / (high[0] - low[0])
             return ({d: low[1][d] + w * (high[1][d] - low[1][d]) for d in CLOCK_DOMAINS},
-                    {k: low[2][k] + w * (high[2][k] - low[2][k]) for k in BASELINE_KEYS}, True)
+                    {k: low[2][k] + w * (high[2][k] - low[2][k]) for k in BASELINE_KEYS},
+                    True, float(sm_clock_mhz), low[3] + w * (high[3] - low[3]), 0.0)
         if abs(sm_clock_mhz / nearest[0] - 1) <= CLOCK_TOLERANCE:
-            return nearest[1], nearest[2], True
+            return (nearest[1], nearest[2], True, float(sm_clock_mhz), nearest[3],
+                    abs(sm_clock_mhz - nearest[0]) / nearest[0])
         # outside the entries (a power-capped run far below the lowest, a boost above the highest): the nearest end entry,
         # not priced (a warning); below the lowest the GPU is at its lowest voltage, so its prices are the closer guess
-        return nearest[1], nearest[2], False
+        return nearest[1], nearest[2], False, float(sm_clock_mhz), nearest[3], abs(sm_clock_mhz - nearest[0]) / nearest[0]
 
-    def _pricing(self, sm_clock_mhz=None, memory_clock_mhz=None):
-        """(scales, baseline, SM clock priced, priced memory clock or None): at another memory clock, its entry at that SM
-        clock if the file has one, else the SM clock's prices times that memory clock's change at its own SM clock."""
-        scales, baseline, priced = self._sm_point(sm_clock_mhz)
+    def _sm_point(self, sm_clock_mhz):
+        """(scales, baseline, priced) at an SM clock and the calibration memory clock."""
+        return self._sm_point_info(sm_clock_mhz)[:3]
+
+    def _pricing_info(self, sm_clock_mhz=None, memory_clock_mhz=None):
+        """(scales, baseline, SM clock priced, priced memory clock or None, effective_clock_mhz, relative_sd,
+        extrapolation): at another memory clock, its entry at that SM clock if the file has one, else the SM clock's
+        prices times that memory clock's change at its own SM clock."""
+        scales, baseline, priced, eff_clk, rel_sd, extrap = self._sm_point_info(sm_clock_mhz)
         memory = math.nan if memory_clock_mhz is None else memory_clock_mhz
         if math.isnan(memory) or math.isnan(self.memory_clock) or abs(memory / self.memory_clock - 1) <= EXACT_CLOCK:
-            return scales, baseline, priced, (None if math.isnan(self.memory_clock) else self.memory_clock)
+            return (scales, baseline, priced, (None if math.isnan(self.memory_clock) else self.memory_clock),
+                    eff_clk, rel_sd, extrap)
         entries = [e for e in self.memory_clocks if abs(memory / e[1] - 1) <= EXACT_CLOCK]
         if not entries:
-            return scales, baseline, priced, None
+            return scales, baseline, priced, None, eff_clk, rel_sd, extrap
         sm = sm_clock_mhz if sm_clock_mhz and not math.isnan(sm_clock_mhz) else float(self.device.get("sm_clock_mhz"))
         entry = min(entries, key=lambda e: abs(e[0] - sm))
+        entry_sd = entry[4] if len(entry) > 4 and not math.isnan(entry[4]) else math.nan
         if abs(sm / entry[0] - 1) <= EXACT_CLOCK:
-            return entry[2], entry[3], priced, entry[1]
+            return (entry[2], entry[3], priced, entry[1], float(entry[0]),
+                    rel_sd if math.isnan(entry_sd) else entry_sd, 0.0)
         at_scales, at_baseline, _ = self._sm_point(entry[0])
         at_w = at_baseline["mean_w"] + at_baseline["slope_w_per_c"] * (entry[3]["mean_temperature_c"]
                                                                        - at_baseline["mean_temperature_c"])
+        combined_sd = rel_sd if math.isnan(entry_sd) else max(rel_sd, entry_sd)
         return ({d: scales[d] * entry[2][d] / at_scales[d] for d in CLOCK_DOMAINS},
-                dict(baseline, mean_w=baseline["mean_w"] + entry[3]["mean_w"] - at_w), priced, entry[1])
+                dict(baseline, mean_w=baseline["mean_w"] + entry[3]["mean_w"] - at_w),
+                priced, entry[1], eff_clk, combined_sd, extrap)
+
+    def _pricing(self, sm_clock_mhz=None, memory_clock_mhz=None):
+        """(scales, baseline, SM clock priced, priced memory clock or None)."""
+        return self._pricing_info(sm_clock_mhz, memory_clock_mhz)[:4]
 
     def _at_clock(self, sm_clock_mhz, memory_clock_mhz=None):
         """(the clock the price is filed under, pJ per event, baseline) at these clocks."""
@@ -302,7 +350,7 @@ class Model:
         # the memory clock: the argument, else the row's column (a --validate CSV row), else the calibration's
         memory = memory_clock_mhz if memory_clock_mhz is not None else counter_table.number(counters.get("memory_clock_mhz"))
         clock, pj, _ = self._at_clock(sm_clock_mhz, memory)
-        _, _, sm_priced, priced_memory = self._pricing(sm_clock_mhz, memory)
+        _, _, sm_priced, priced_memory, eff_clk, base_rel_sd, extrap = self._pricing_info(sm_clock_mhz, memory)
         parts = {name: counts[name] * pj.get(name, 0.0) * 1e-12 * scale for name in energy_events.EVENTS}
         dynamic = sum(parts.values())
         unscaled = dynamic / scale
@@ -333,19 +381,42 @@ class Model:
             warnings.append(f"memory clock {memory:.0f} MHz has no entry in the model (calibrated at "
                             f"{self.memory_clock:.0f} MHz; added: {known}): priced at the calibration memory clock "
                             "(tools/add_clock.py prices another memory clock)")
-        if sm_clock_mhz and not math.isnan(clock) and not sm_priced:
+        calibration_clock = float(self.device.get("sm_clock_mhz") or math.nan)
+        if sm_clock_mhz and not math.isnan(calibration_clock) and not sm_priced:
             added = f" (added clocks: {', '.join(f'{c:.0f}' for c in sorted(self.clocks))} MHz)" if self.clocks else ""
-            warnings.append(f"SM clock {sm_clock_mhz:.0f} MHz, model calibrated at {clock:.0f} MHz{added}: "
+            warnings.append(f"SM clock {sm_clock_mhz:.0f} MHz, model calibrated at {calibration_clock:.0f} MHz{added}: "
                             "energies per event change with the clock, the prediction is only good for ranking "
                             "(tools/add_clock.py prices another clock)")
 
         temp_known = temperature_c is not None and not (isinstance(temperature_c, float) and math.isnan(temperature_c))
-        relative = float(self.uncertainty["dynamic_relative_sd"])
+        cmin = counter_table.number(counters.get("sm_clock_min_mhz"))
+        if math.isnan(cmin):
+            cmin = counter_table.number(counters.get("trace_sm_clock_min_mhz"))
+        cmax = counter_table.number(counters.get("sm_clock_max_mhz"))
+        if math.isnan(cmax):
+            cmax = counter_table.number(counters.get("trace_sm_clock_max_mhz"))
+        wander = 0.0
+        if not (math.isnan(cmin) or math.isnan(cmax)) and cmin > 0 and cmax > cmin:
+            cmean = float(sm_clock_mhz) if (sm_clock_mhz and not math.isnan(sm_clock_mhz) and sm_clock_mhz > 0) else 0.5 * (cmin + cmax)
+            if cmean > 0:
+                wander = (cmax - cmin) / cmean
+        relative = base_rel_sd
+        if extrap > 0:
+            relative = math.hypot(relative, EXTRAPOLATION_SD_PER_FRAC * extrap)
+        if wander > WANDER_THRESHOLD:
+            relative = math.hypot(relative, WANDER_SD_PER_FRAC * wander)
         baseline_sd = float(self.uncertainty.get("baseline_sd_w", 0.0)) * kernel_s
         if not temp_known:
             baseline_sd = math.hypot(baseline_sd,
                                      float(self.uncertainty.get("baseline_unknown_temperature_sd_w", 0.0)) * kernel_s)
+        between_base_sd = float(self.uncertainty.get("baseline_between_run_sd_w") or 0.0) * kernel_s
+        single_baseline_sd = math.hypot(baseline_sd, between_base_sd)
         shares = {name: part / dynamic if dynamic > 0 else 0.0 for name, part in parts.items()}
+        subsys = [0.0] * len(SUBSYSTEM_EVENTS)
+        for name, part in parts.items():
+            idx = EVENT_SUBSYSTEM.get(name)
+            if idx is not None:
+                subsys[idx] += part
         dynamic_sd = relative * dynamic
         # the row's own power limit (a --tune-power-limits point, 2026-12-05) clamps too: the lower of the two
         limit = self.power_limit_w
@@ -357,40 +428,83 @@ class Model:
                             f"{limit:.0f} W: the GPU will lower its clock; energy taken as the limit times "
                             "the time")
             dynamic = max(limit * kernel_s - awake, 0.0)
-            dynamic_sd = LIMIT_RELATIVE_SD * limit * kernel_s
+            wander_sd = WANDER_SD_PER_FRAC * wander if wander > WANDER_THRESHOLD else 0.0
+            clamped_rel = math.hypot(LIMIT_RELATIVE_SD, EXTRAPOLATION_SD_PER_FRAC * extrap, wander_sd)
+            dynamic_sd = clamped_rel * limit * kernel_s
 
         subtract = (self.idle_power_w() * kernel_s if self.accounting == "above-idle"
                     else awake if self.accounting == "dynamic" else 0.0)
         weight = (0.0 if clamped else 1.0) - (1.0 if self.accounting == "dynamic" else 0.0)
         baseline = awake - subtract
         return Prediction(
-            energy_j=baseline + dynamic, sd_j=math.hypot(dynamic_sd, weight * baseline_sd), dynamic_j=dynamic,
+            energy_j=baseline + dynamic, sd_j=math.hypot(dynamic_sd, weight * single_baseline_sd), dynamic_j=dynamic,
             baseline_j=baseline, kernel_s=kernel_s, power_w=(awake + dynamic) / kernel_s, events=counts,
             shares=shares, warnings=warnings, label=label, dynamic_sd_j=dynamic_sd, baseline_weight=weight,
             clamped=clamped, group=group, unscaled_dynamic_j=unscaled, priced_clock_mhz=clock,
             temperature_known=temp_known, priced_memory_clock_mhz=priced_memory,
+            effective_clock_mhz=eff_clk, relative_sd=relative, subsystem_j=tuple(subsys),
         )
 
     def kernel_scale(self, group, predictions, measured_dynamic_j, minimum=3):
-        predicted = [p.unscaled_dynamic_j if isinstance(p, Prediction) else p for p in predictions]
-        ratios = [m / p for p, m in zip(predicted, measured_dynamic_j) if p and p > 0 and m > 0]
-        if len(ratios) < minimum:
+        pairs = []
+        high = []
+        for p, m in zip(predictions, measured_dynamic_j):
+            if isinstance(p, Prediction):
+                p_dyn = p.unscaled_dynamic_j
+                total_e = p.baseline_j + p_dyn
+                is_high = p_dyn >= KERNEL_SCALE_MIN_DYNAMIC_SHARE * total_e if total_e > 0 else True
+            else:
+                p_dyn = p
+                is_high = True
+            if p_dyn and p_dyn > 0 and m > 0:
+                ratio = m / p_dyn
+                pairs.append(ratio)
+                if is_high:
+                    high.append(ratio)
+        use = high if len(high) >= minimum else pairs
+        if len(use) < minimum or not use:
             return None
-        self.kernel_scales[group] = (sum(ratios) / len(ratios), len(ratios))
+        self.kernel_scales[group] = (math.exp(sum(math.log(r) for r in use) / len(use)), len(use))
         return self.kernel_scales[group][0]
 
     def between_kernels_sd(self):
         value = self.uncertainty.get("dynamic_bias_sd_between_kernels")
         return float(value) if value is not None else float(self.uncertainty["dynamic_relative_sd"])
 
+    @staticmethod
+    def _effective_clock(prediction):
+        clk = getattr(prediction, "effective_clock_mhz", None)
+        if clk is None or (isinstance(clk, float) and math.isnan(clk)):
+            clk = getattr(prediction, "priced_clock_mhz", None)
+        return clk
+
+    @classmethod
+    def _operating_point_diff(cls, a, b):
+        clock_a, clock_b = cls._effective_clock(a), cls._effective_clock(b)
+        memory_a, memory_b = getattr(a, "priced_memory_clock_mhz", None), getattr(b, "priced_memory_clock_mhz", None)
+        mem_diff = (memory_a is not None and memory_b is not None
+                    and not (math.isnan(memory_a) or math.isnan(memory_b))
+                    and abs(memory_a - memory_b) > 1e-6 * max(abs(memory_a), abs(memory_b), 1.0))
+        clk_diff = (clock_a is not None and clock_b is not None
+                    and not (math.isnan(clock_a) or math.isnan(clock_b))
+                    and abs(clock_a - clock_b) > 1e-6 * max(abs(clock_a), abs(clock_b), 1.0))
+        return clk_diff, mem_diff, clock_a, clock_b
+
     def independent_sd(self, prediction, other=None):
-        relative = float(self.uncertainty["dynamic_relative_sd"])
+        pred_rel = getattr(prediction, "relative_sd", None)
+        relative = (float(pred_rel) if pred_rel is not None and not math.isnan(pred_rel) and pred_rel > 0
+                    else float(self.uncertainty["dynamic_relative_sd"]))
         if prediction.clamped:
             return prediction.dynamic_sd_j
         if other is not None and prediction.group != other.group:
             bias = (math.hypot(relative / math.sqrt(self.kernel_scales[prediction.group][1]), SCALE_RUN_SD)
                     if prediction.group in self.kernel_scales else self.between_kernels_sd())
             relative = math.hypot(relative, bias)
+        if other is not None:
+            clk_diff, mem_diff, clk_a, clk_b = self._operating_point_diff(prediction, other)
+            sep = 1.0 if mem_diff else (min(abs(clk_a - clk_b) / INTER_CLOCK_SPAN_MHZ, 1.0) if clk_diff else 0.0)
+            if sep > 0:
+                relative = math.hypot(relative, (INTER_CLOCK_SD / math.sqrt(2.0)) * sep)
         return relative * prediction.dynamic_j
 
     def pair_sd(self, a, b, scale_a=1.0, scale_b=1.0):
@@ -399,14 +513,27 @@ class Model:
                               float(self.uncertainty.get("baseline_unknown_temperature_sd_w", 0.0)) if unknown else 0.0)
         ta = a.baseline_weight * a.kernel_s * scale_a
         tb = b.baseline_weight * b.kernel_s * scale_b
-        clock_a, clock_b = getattr(a, "priced_clock_mhz", None), getattr(b, "priced_clock_mhz", None)
-        memory_a, memory_b = getattr(a, "priced_memory_clock_mhz", None), getattr(b, "priced_memory_clock_mhz", None)
-        apart = ((clock_a is not None and clock_b is not None
-                  and not (math.isnan(clock_a) or math.isnan(clock_b)) and clock_a != clock_b)
-                 or (memory_a is not None and memory_b is not None and memory_a != memory_b))
-        baseline_term = (baseline * ta) ** 2 + (baseline * tb) ** 2 if apart else (baseline * (ta - tb)) ** 2
-        return math.sqrt((self.independent_sd(a, b) * scale_a) ** 2
-                         + (self.independent_sd(b, a) * scale_b) ** 2 + baseline_term)
+        clk_diff, mem_diff, _, _ = self._operating_point_diff(a, b)
+        apart = clk_diff or mem_diff
+        if apart:
+            between_base = float(self.uncertainty.get("baseline_between_run_sd_w") or 0.0)
+            apart_base = math.hypot(baseline, between_base)
+            baseline_term = (apart_base * ta) ** 2 + (apart_base * tb) ** 2
+        else:
+            baseline_term = (baseline * (ta - tb)) ** 2
+        ia = self.independent_sd(a, b) * scale_a
+        ib = self.independent_sd(b, a) * scale_b
+        rho = 0.0
+        subsys_a, subsys_b = getattr(a, "subsystem_j", None), getattr(b, "subsystem_j", None)
+        if (not apart and a.group == b.group and not a.clamped and not b.clamped
+                and subsys_a is not None and subsys_b is not None):
+            na = math.sqrt(sum(x * x for x in subsys_a))
+            nb = math.sqrt(sum(x * x for x in subsys_b))
+            if na > 0 and nb > 0:
+                cos_sim = max(0.0, min(1.0, sum(x * y for x, y in zip(subsys_a, subsys_b)) / (na * nb)))
+                rho = SUBSYSTEM_CORR_MAX * cos_sim
+        dyn_term = max(ia ** 2 + ib ** 2 - 2.0 * rho * ia * ib, 0.0)
+        return math.sqrt(dyn_term + baseline_term)
 
 
 def objective_scale(prediction, objective):
@@ -450,22 +577,61 @@ def pareto_steps(model, predictions, front, z=2.0):
     return steps
 
 
-def contender_margin(model, z=2.0):
-    clocks = [None] + sorted(model.clocks)
-    baseline_w = min(model.predict({}, 1.0, sm_clock_mhz=clock, strict=False).energy_j for clock in clocks)
+def pareto_contenders(model, predictions, front, z=2.0):
+    """Indices off the point-estimate Pareto front whose energy at their time cannot be told apart from the front."""
+    front_set = set(front)
+    contenders = []
+    for i, p in enumerate(predictions):
+        if i in front_set:
+            continue
+        ref = None
+        for f in front:
+            if predictions[f].kernel_s <= p.kernel_s:
+                ref = f
+            else:
+                break
+        if ref is None:
+            continue
+        if p.energy_j - predictions[ref].energy_j <= z * model.pair_sd(p, predictions[ref]):
+            contenders.append(i)
+    contenders.sort(key=lambda i: (predictions[i].kernel_s, predictions[i].energy_j))
+    return contenders
+
+
+def contender_margin(model, z=2.0, sm_clock_mhz=None, memory_clock_mhz=None, include_memory_clocks=False):
+    specific = (sm_clock_mhz is not None and not (isinstance(sm_clock_mhz, float) and math.isnan(sm_clock_mhz))) \
+        or (memory_clock_mhz is not None and not (isinstance(memory_clock_mhz, float) and math.isnan(memory_clock_mhz))) \
+        or include_memory_clocks
+    sm_list = ([sm_clock_mhz] if sm_clock_mhz is not None and not (isinstance(sm_clock_mhz, float) and math.isnan(sm_clock_mhz))
+               else [None] + sorted(model.clocks))
+    if memory_clock_mhz is not None and not (isinstance(memory_clock_mhz, float) and math.isnan(memory_clock_mhz)):
+        mem_list = [memory_clock_mhz]
+    elif include_memory_clocks:
+        mem_list = [None] + sorted({e[1] for e in model.memory_clocks})
+    else:
+        mem_list = [None]
+    point_predictions = [
+        model.predict({}, 1.0, sm_clock_mhz=c, memory_clock_mhz=m, strict=False)
+        for c in sm_list for m in mem_list
+    ]
+    baseline_w = min(p.energy_j for p in point_predictions)
     if not baseline_w > 0:
         return None
     baseline_sd = math.hypot(float(model.uncertainty.get("baseline_sd_w", 0.0)),
                              float(model.uncertainty.get("baseline_unknown_temperature_sd_w", 0.0)))
-    c = z * (float(model.uncertainty["dynamic_relative_sd"]) + baseline_sd / baseline_w)
+    rel_sd = float(model.uncertainty["dynamic_relative_sd"])
+    if specific:
+        rel_sd = max([rel_sd] + [p.relative_sd for p in point_predictions if getattr(p, "relative_sd", None)])
+    c = z * (rel_sd + baseline_sd / baseline_w)
     if c >= 1:
         return None
     a = 1 - c * c
     return (1 + math.sqrt(1 - a * a)) / a - 1
 
 
-def pruned_indices(model, ktt_s, temperatures, value_of, objective="energy", z=2.0, max_slowdown=None):
-    margin = contender_margin(model, z)
+def pruned_indices(model, ktt_s, temperatures, value_of, objective="energy", z=2.0, max_slowdown=None,
+                   sm_clock_mhz=None, memory_clock_mhz=None):
+    margin = contender_margin(model, z, sm_clock_mhz=sm_clock_mhz, memory_clock_mhz=memory_clock_mhz)
     if objective == "time" or margin is None:
         return set()
     skipped, values = set(), []
@@ -482,7 +648,8 @@ def pruned_indices(model, ktt_s, temperatures, value_of, objective="energy", z=2
                 temperature = temperatures[i]
                 if temperature is not None and not math.isnan(temperature) and coolest is not None:
                     temperature = min(temperature, coolest)
-                bound = model.predict({}, low_s, temperature, strict=False)
+                bound = model.predict({}, low_s, temperature, sm_clock_mhz=sm_clock_mhz,
+                                      memory_clock_mhz=memory_clock_mhz, strict=False)
                 if objective_value(bound, objective) > best * (1 + margin):
                     skipped.add(i)
                     continue
@@ -490,15 +657,22 @@ def pruned_indices(model, ktt_s, temperatures, value_of, objective="energy", z=2
     return skipped
 
 
-def admissible_indices(predictions, max_slowdown=None, max_energy_increase=None):
+def admissible_indices(predictions, max_slowdown=None, max_energy_increase=None, model=None, slack_z=0.0):
     if not predictions:
         raise ValueError("no predictions")
     fastest = min(p.kernel_s for p in predictions)
-    cheapest = min(p.energy_j for p in predictions)
+    cheapest_idx = min(range(len(predictions)), key=lambda i: predictions[i].energy_j)
+    cheapest_pred = predictions[cheapest_idx]
+    cheapest = cheapest_pred.energy_j
     by_time = {i for i, p in enumerate(predictions)
                if max_slowdown is None or p.kernel_s <= fastest * (1 + max_slowdown)}
-    by_energy = {i for i, p in enumerate(predictions)
-                 if max_energy_increase is None or p.energy_j <= cheapest * (1 + max_energy_increase)}
+    if max_energy_increase is None:
+        by_energy = set(range(len(predictions)))
+    elif model is not None and slack_z > 0.0:
+        by_energy = {i for i, p in enumerate(predictions)
+                     if p.energy_j <= cheapest * (1 + max_energy_increase) + slack_z * model.pair_sd(p, cheapest_pred)}
+    else:
+        by_energy = {i for i, p in enumerate(predictions) if p.energy_j <= cheapest * (1 + max_energy_increase)}
     admissible = sorted(by_time & by_energy)
     if not admissible:
         raise ModelError(
@@ -521,8 +695,8 @@ def profile_mismatch(model_profiles, running_profiles):
             "so the energies per event are not this profile's (calibrate under it, or request the model's profile)")
 
 
-def recommend(model, predictions, objective="energy", z=2.0, max_slowdown=None, max_energy_increase=None):
-    admissible = admissible_indices(predictions, max_slowdown, max_energy_increase)
+def recommend(model, predictions, objective="energy", z=2.0, max_slowdown=None, max_energy_increase=None, slack_z=0.0):
+    admissible = admissible_indices(predictions, max_slowdown, max_energy_increase, model=model, slack_z=slack_z)
     values = [math.nan] * len(predictions)
     sds = [math.nan] * len(predictions)
     for i in admissible:

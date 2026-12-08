@@ -770,3 +770,37 @@ def test_add_clock_adds_a_memory_clock_at_the_calibration_sm_clock(tmp_path):
     assert model.baseline_w(None, 1200.0, 5001.0) == pytest.approx(70.0, abs=0.001)
     again = tool("add_clock.py", "--model", output, "--power", run, "--output", output)
     assert "replaces the file's entry for 1200@5001" in again.stdout
+
+
+def test_add_clock_weighted_prevents_unphysical_scale_at_900mhz(tmp_path):
+    """Under noisy low-power probes below calibration clock, unconstrained ols fits SM > 1 and warns, while
+    --fit weighted keeps SM <= 1.0 and DRAM within [0.95, 1.05]."""
+    def downclock_with_low_power_spike(row):
+        row["sm_clock_mhz"] = "900"
+        if row["level"] != "baseline" and row.get("pj_per_access"):
+            pw = counter_table.number(row.get("power_w"))
+            bw = counter_table.number(row.get("baseline_w"))
+            # Low-power probes get an inflated reading while high-power compute stays <= 0.90x
+            scale = 1.28 if (pw - bw) < 12.0 else 0.88
+            row["pj_per_access"] = repr(scale * float(row["pj_per_access"]))
+
+    run = edited_rows(tmp_path, CALIBRATION_RUN, "Clk900Noisy", downclock_with_low_power_spike)
+    with open(os.path.join(DATA, CALIBRATION_RUN + "_energy_table.json")) as file:
+        table = json.load(file)
+    table["sm_clock_mhz"] = 900.0
+    for fit in table["fits"]:
+        if fit.get("pj_per_access") is not None:
+            pw = fit.get("fixed_w")
+            fit["pj_per_access"] *= 1.12
+    with open(run + "_energy_table.json", "w") as file:
+        json.dump(table, file)
+
+    ols_out = str(tmp_path / "ols.model.json")
+    ols = tool("add_clock.py", "--model", MODEL, "--power", run, "--fit", "ols", "--output", ols_out)
+    assert "unphysical scale" in ols.stdout
+
+    wt_out = str(tmp_path / "wt.model.json")
+    tool("add_clock.py", "--model", MODEL, "--power", run, "--fit", "weighted", "--output", wt_out)
+    scales = json.load(open(wt_out))["clocks"]["900"]["scales"]
+    assert 0.1 <= scales["SM"] <= 1.0 + 1e-9
+    assert 0.95 - 1e-9 <= scales["DRAM"] <= 1.05 + 1e-9
