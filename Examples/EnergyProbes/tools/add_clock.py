@@ -48,7 +48,7 @@ def time_growth(counts, reference_ns, new_ns, busy):
     return at(new_ns) / old if old > 0 else 1.0
 
 
-def fit_scales(model_probes, energies, pj, grow=None, mode="ols", clock=None, cal_clock=None, other_memory=False,
+def fit_scales(model_probes, energies, pj, grow=None, mode="weighted", clock=None, cal_clock=None, other_memory=False,
                power_w=None):
     """Fit SM, L2, and DRAM voltage/clock scaling factors against probe energies at the calibration clock. `grow`: per
     probe, how much longer its DRAM time events are at the new clock (time_growth; default 1)."""
@@ -128,8 +128,9 @@ def main():
     parser.add_argument("--probes", choices=("all", "short"), default="all", help="all shared probes or the 13 short ones")
     parser.add_argument("--calibration", help="--validate run(s) at the new clock, comma-separated: scores the clock")
     parser.add_argument("--reference", help="probe run(s) at the calibration clock from the same campaign, comma-separated")
-    parser.add_argument("--fit", choices=("ols", "bounded", "weighted", "soft_l1"), default="ols",
-                        help="scale fit mode (default ols; bounded/weighted/soft_l1 constrain SM and DRAM scales physically)")
+    parser.add_argument("--fit", choices=("ols", "bounded", "weighted", "soft_l1"), default="weighted",
+                        help="scale fit mode (default weighted; bounded/weighted/soft_l1 constrain SM and DRAM scales "
+                             "physically, ols is unconstrained)")
     parser.add_argument("--output", required=True, help="the model file to write (may be --model)")
     args = parser.parse_args()
 
@@ -208,7 +209,7 @@ def main():
               f"{reference_clock:.0f} MHz, not the model file's probe energies")
         for line in reference_notes.getvalue().splitlines():
             print("  " + line)
-    fit_note = "" if args.fit == "ols" else f", fit {args.fit}"
+    fit_note = "" if args.fit == "weighted" else f", fit {args.fit}"
     print(f"  {len(labels)} probes ({args.probes}{fit_note}): " + ", ".join(f"{d} x{scales[d]:.3f}" for d in CLOCK_DOMAINS)
           + f"; median |error| {100 * np.median(np.abs(errors)):.1f} %, largest {100 * np.max(np.abs(errors)):.1f} %")
     if args.fit == "ols" and not other_memory and (

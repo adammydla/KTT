@@ -1,7 +1,7 @@
 {
  "format": "energyprobes-model",
  "version": 1,
- "created": "2026-12-02T00:26:00Z",
+ "created": "2026-12-09T16:41:35Z",
  "device": {
   "name": "NVIDIA GeForce RTX 3090",
   "compute_capability": "8.6",
@@ -14,7 +14,7 @@
   "power_limit_w": 350.0,
   "power_profiles": null
  },
- "tools": {"commit": "c0a4774a271e1a1da3b0ff2871ea82cbd7c1515c+changes", "events_sha256": "9af799d8b94f70cb05c41cc2442bb57845c437e8dc45e2489206bfb91fac0d5e"},
+ "tools": {"commit": "0ae909a1342a0537558e81edf2eda8472648012d+changes", "events_sha256": "9af799d8b94f70cb05c41cc2442bb57845c437e8dc45e2489206bfb91fac0d5e"},
  "options": {
   "busy_scale_gbs": 95.0,
   "busy_scale_source": "the value fitted on the RTX 3090 (dependent-load runs Instr and LowRate, 2026-11-05), inside this GPU's interval",
@@ -601,7 +601,8 @@
   "baseline_sd_w": 0.14481511087415974,
   "baseline_unknown_temperature_sd_w": 1.29365131841503,
   "dynamic_relative_sd_largest_kernel": {"kernel": "sortreduce", "sd": 0.09706563054364871},
-  "dynamic_bias_sd_between_kernels": 0.0655144007495178
+  "dynamic_bias_sd_between_kernels": 0.0655144007495178,
+  "baseline_between_run_sd_w": 0.8647010805321043
  },
  "application": {
   "format": "energyprobes-app-model",
@@ -670,7 +671,7 @@
  "clocks": {
   "900": {
    "sm_clock_mhz": 900.0,
-   "scales": {"SM": 0.902833, "L2": 0.959567, "DRAM": 1.00438},
+   "scales": {"SM": 0.942151, "L2": 0.959583, "DRAM": 0.983618},
    "baseline": {"mean_w": 114.231, "mean_temperature_c": 67.5513, "slope_w_per_c": 0.474723},
    "fit": {
     "probes": [
@@ -845,9 +846,9 @@
      "DRAM local w4",
      "DRAM copy w16"
     ],
-    "median_abs_error": 0.0290062
+    "median_abs_error": 0.0281565
    },
-   "created": "2026-12-02T00:26:11Z",
+   "created": "2026-12-09T16:41:40Z",
    "sources": [
     {"run": "Clk900_Probes", "file": "Clk900_Probes.csv", "sha256": "ce1ab689fd5c6088c05d2de19e9b2da72d55a6b5423f13fc4ada48bacd00084d"},
     {"run": "Clk900_Probes", "file": "Clk900_Probes_energy_table.json", "sha256": "66399e9970a37f90c697a71abfed67e298bf69f9bc409977d9a8411decd292c3"}
@@ -856,11 +857,11 @@
     {"run": "Clk1200_Probes", "file": "Clk1200_Probes.csv", "sha256": "92c66cb0626e39e48c2bb4ff8eba7d03d8fd2fcd4554831633273b301ca82ea6"},
     {"run": "Clk1200_Probes", "file": "Clk1200_Probes_energy_table.json", "sha256": "8fa513120a3600a4f0859f38f806db9070f35418de0291aebc62663b4da76565"}
    ],
-   "scores": {"dynamic_relative_sd": 0.051093, "dynamic_bias": -0.0260428, "regret_mean": 0.00637838, "regret_max": 0.0287432, "runs": ["Clk900_Val"]}
+   "scores": {"dynamic_relative_sd": 0.050377, "dynamic_bias": -0.016173, "regret_mean": 0.00637838, "regret_max": 0.0287432, "runs": ["Clk900_Val"]}
   },
   "1350": {
    "sm_clock_mhz": 1350.0,
-   "scales": {"SM": 1.04549, "L2": 1.01857, "DRAM": 1.01637},
+   "scales": {"SM": 1.04526, "L2": 1.01823, "DRAM": 1.01538},
    "baseline": {"mean_w": 114.928, "mean_temperature_c": 66.4635, "slope_w_per_c": 0.313131},
    "fit": {
     "probes": [
@@ -900,9 +901,9 @@
      "shared ld.shared w16",
      "shared st.shared w16"
     ],
-    "median_abs_error": 0.0414332
+    "median_abs_error": 0.0411213
    },
-   "created": "2026-12-02T00:26:12Z",
+   "created": "2026-12-09T16:41:40Z",
    "sources": [
     {"run": "Clk1350_Few", "file": "Clk1350_Few.csv", "sha256": "0cfa669e75f691b5c57b15d72bef5d88e0078a69d732431f12cd04ca844e3657"},
     {"run": "Clk1350_Few", "file": "Clk1350_Few_energy_table.json", "sha256": "06c739ec89dc7ba11f83b0e139111296bf6a969c4aa6e37e7178de1a4c3166d5"}
@@ -911,11 +912,11 @@
     {"run": "Clk1200_Probes", "file": "Clk1200_Probes.csv", "sha256": "92c66cb0626e39e48c2bb4ff8eba7d03d8fd2fcd4554831633273b301ca82ea6"},
     {"run": "Clk1200_Probes", "file": "Clk1200_Probes_energy_table.json", "sha256": "8fa513120a3600a4f0859f38f806db9070f35418de0291aebc62663b4da76565"}
    ],
-   "scores": {"dynamic_relative_sd": 0.0534613, "dynamic_bias": 0.0103608, "regret_mean": 0.0159189, "regret_max": 0.0645828, "runs": ["Clk1350_Val"]}
+   "scores": {"dynamic_relative_sd": 0.053436, "dynamic_bias": 0.00985427, "regret_mean": 0.0159189, "regret_max": 0.0645828, "runs": ["Clk1350_Val"]}
   },
   "1500": {
    "sm_clock_mhz": 1500.0,
-   "scales": {"SM": 1.17342, "L2": 1.08532, "DRAM": 0.975547},
+   "scales": {"SM": 1.18932, "L2": 1.08561, "DRAM": 0.981369},
    "baseline": {"mean_w": 119.963, "mean_temperature_c": 69.4551, "slope_w_per_c": 0.959368},
    "fit": {
     "probes": [
@@ -1089,9 +1090,9 @@
      "DRAM local w4",
      "DRAM copy w16"
     ],
-    "median_abs_error": 0.0272164
+    "median_abs_error": 0.0235078
    },
-   "created": "2026-12-02T00:26:12Z",
+   "created": "2026-12-09T16:41:41Z",
    "sources": [
     {"run": "Clk1500_Probes", "file": "Clk1500_Probes.csv", "sha256": "c50b69d4ebc638e8ab53329cafdc699fe050f0f47e083b15814051461263332a"},
     {"run": "Clk1500_Probes", "file": "Clk1500_Probes_energy_table.json", "sha256": "d7d963c5362bf839b43800f23c93ce6ac8b6dd7d26f560a627e30f84bdbe9fa5"}
@@ -1100,11 +1101,11 @@
     {"run": "Clk1200_Probes", "file": "Clk1200_Probes.csv", "sha256": "92c66cb0626e39e48c2bb4ff8eba7d03d8fd2fcd4554831633273b301ca82ea6"},
     {"run": "Clk1200_Probes", "file": "Clk1200_Probes_energy_table.json", "sha256": "8fa513120a3600a4f0859f38f806db9070f35418de0291aebc62663b4da76565"}
    ],
-   "scores": {"dynamic_relative_sd": 0.0552403, "dynamic_bias": -0.00244661, "regret_mean": 0.0106161, "regret_max": 0.0408534, "runs": ["Clk1500_Val"]}
+   "scores": {"dynamic_relative_sd": 0.0555352, "dynamic_bias": 0.00571752, "regret_mean": 0.0106161, "regret_max": 0.0408534, "runs": ["Clk1500_Val"]}
   },
   "1650": {
    "sm_clock_mhz": 1650.0,
-   "scales": {"SM": 1.49203, "L2": 1.30389, "DRAM": 0.971407},
+   "scales": {"SM": 1.49827, "L2": 1.30139, "DRAM": 0.977567},
    "baseline": {"mean_w": 131.303, "mean_temperature_c": 69.4844, "slope_w_per_c": 1.11633},
    "fit": {
     "probes": [
@@ -1139,9 +1140,9 @@
      "compute mufu",
      "shared st.shared w16"
     ],
-    "median_abs_error": 0.033462
+    "median_abs_error": 0.0347239
    },
-   "created": "2026-12-02T00:26:12Z",
+   "created": "2026-12-09T16:41:41Z",
    "sources": [
     {"run": "Clk1650_Few", "file": "Clk1650_Few.csv", "sha256": "f6108d53a1552137ac8240e0d7572b3d3e18b1845eb6097ca544eb2bd4ddc687"},
     {"run": "Clk1650_Few", "file": "Clk1650_Few_energy_table.json", "sha256": "720ddb1dcae45c1137a18dabd3af81091ddc043354494f48985d2d32724baecf"}
@@ -1150,11 +1151,11 @@
     {"run": "Clk1200_Probes", "file": "Clk1200_Probes.csv", "sha256": "92c66cb0626e39e48c2bb4ff8eba7d03d8fd2fcd4554831633273b301ca82ea6"},
     {"run": "Clk1200_Probes", "file": "Clk1200_Probes_energy_table.json", "sha256": "8fa513120a3600a4f0859f38f806db9070f35418de0291aebc62663b4da76565"}
    ],
-   "scores": {"dynamic_relative_sd": 0.05833, "dynamic_bias": 0.0147485, "regret_mean": 0.00656747, "regret_max": 0.0471802, "runs": ["Clk1650_Val"]}
+   "scores": {"dynamic_relative_sd": 0.0584988, "dynamic_bias": 0.0181503, "regret_mean": 0.00656747, "regret_max": 0.0471802, "runs": ["Clk1650_Val"]}
   },
   "1800": {
    "sm_clock_mhz": 1800.0,
-   "scales": {"SM": 1.82602, "L2": 1.67741, "DRAM": 1.03721},
+   "scales": {"SM": 1.83045, "L2": 1.67895, "DRAM": 1.04808},
    "baseline": {"mean_w": 147.442, "mean_temperature_c": 73.0705, "slope_w_per_c": 1.04884},
    "fit": {
     "probes": [
@@ -1247,9 +1248,9 @@
      "L2 st-off64 w4",
      "L1 local w16"
     ],
-    "median_abs_error": 0.0452486
+    "median_abs_error": 0.0425242
    },
-   "created": "2026-12-02T00:26:13Z",
+   "created": "2026-12-09T16:41:42Z",
    "sources": [
     {"run": "Clk1800_Probes", "file": "Clk1800_Probes.csv", "sha256": "b4d67860122463ca6b932995d82c679607e4188a34941b022b73d81757924b27"},
     {"run": "Clk1800_Probes", "file": "Clk1800_Probes_energy_table.json", "sha256": "1a8585adb0648fd9e7ea1ed23f95a5f12cee0c7c5a949e8564e5397a3dc8554d"}
@@ -1258,12 +1259,12 @@
     {"run": "Clk1200_Probes", "file": "Clk1200_Probes.csv", "sha256": "92c66cb0626e39e48c2bb4ff8eba7d03d8fd2fcd4554831633273b301ca82ea6"},
     {"run": "Clk1200_Probes", "file": "Clk1200_Probes_energy_table.json", "sha256": "8fa513120a3600a4f0859f38f806db9070f35418de0291aebc62663b4da76565"}
    ],
-   "scores": {"dynamic_relative_sd": 0.0776227, "dynamic_bias": 0.0595398, "regret_mean": 0.0, "regret_max": 0.0, "runs": ["Clk1800_Val"]}
+   "scores": {"dynamic_relative_sd": 0.0778082, "dynamic_bias": 0.063778, "regret_mean": 0.0, "regret_max": 0.0, "runs": ["Clk1800_Val"]}
   },
   "1200@810": {
    "sm_clock_mhz": 1200.0,
    "memory_clock_mhz": 810.0,
-   "scales": {"SM": 1.00001, "L2": 0.879652, "DRAM": 1.07102},
+   "scales": {"SM": 1.00047, "L2": 0.884136, "DRAM": 1.07592},
    "baseline": {"mean_w": 47.6731, "mean_temperature_c": 58.75, "slope_w_per_c": 0.25873},
    "fit": {
     "probes": [
@@ -1303,19 +1304,19 @@
      "shared ld.shared w16",
      "shared st.shared w16"
     ],
-    "median_abs_error": 0.0561926
+    "median_abs_error": 0.0557571
    },
-   "created": "2026-12-04T23:40:42Z",
+   "created": "2026-12-09T16:41:42Z",
    "sources": [
     {"run": "KN_Probes810", "file": "KN_Probes810.csv", "sha256": "0c84fcba89c02c14235d16e19c28b51773fe0eb505904bf92b7ec7b703974b69"},
     {"run": "KN_Probes810", "file": "KN_Probes810_energy_table.json", "sha256": "422917391d877aabfa774b7edc325dbd05598a7fd52c988e948bcff9ae92f027"}
    ],
-   "scores": {"dynamic_relative_sd": 0.0951656, "dynamic_bias": 0.0205655, "regret_mean": 0.0104441, "regret_max": 0.0343138, "runs": ["KN_Mem810"]}
+   "scores": {"dynamic_relative_sd": 0.0952398, "dynamic_bias": 0.0235122, "regret_mean": 0.0104441, "regret_max": 0.0343138, "runs": ["KN_Mem810"]}
   },
   "1200@5001": {
    "sm_clock_mhz": 1200.0,
    "memory_clock_mhz": 5001.0,
-   "scales": {"SM": 0.976526, "L2": 0.862915, "DRAM": 0.930557},
+   "scales": {"SM": 1.00848, "L2": 0.860017, "DRAM": 0.927769},
    "baseline": {"mean_w": 87.4284, "mean_temperature_c": 63.3431, "slope_w_per_c": 0.25873},
    "fit": {
     "probes": [
@@ -1355,20 +1356,20 @@
      "shared ld.shared w16",
      "shared st.shared w16"
     ],
-    "median_abs_error": 0.0515825
+    "median_abs_error": 0.0489964
    },
-   "created": "2026-12-04T23:40:42Z",
+   "created": "2026-12-09T16:41:42Z",
    "sources": [
     {"run": "KN_Probes5001", "file": "KN_Probes5001.csv", "sha256": "0b05af84eac6f5ddd176e1706f5497ed9daa7275dd5a3dc2f9cb446324dd4cf4"},
     {"run": "KN_Probes5001", "file": "KN_Probes5001_energy_table.json", "sha256": "3f3ab650527b29f3e223fd3c06df43d90f86d7179a20c893952d2b8034563ff7"}
    ],
-   "scores": {"dynamic_relative_sd": 0.0550503, "dynamic_bias": 0.0429258, "regret_mean": 0.00993989, "regret_max": 0.0746169, "runs": ["KN_Mem5001"]}
+   "scores": {"dynamic_relative_sd": 0.0555207, "dynamic_bias": 0.0561152, "regret_mean": 0.00993989, "regret_max": 0.0746169, "runs": ["KN_Mem5001"]}
   }
  },
  "opcode_table": {
   "format": "energyprobes-opcodes",
   "version": 1,
-  "model": "rtx3090_rowwalk.model.json",
+  "model": "rtx3090.model.json",
   "model_events_sha256": "9af799d8b94f70cb05c41cc2442bb57845c437e8dc45e2489206bfb91fac0d5e",
   "model_pipe_pj": {
    "inst alu": 218.47774467569,

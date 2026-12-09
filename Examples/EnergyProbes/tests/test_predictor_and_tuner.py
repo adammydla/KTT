@@ -553,7 +553,10 @@ def test_pair_sd_and_margin_across_clocks_in_both_predictors(tmp_path, validatio
     a = clocked.predict(ra, sa, ta, 1200, strict=False)
     b = clocked.predict(rb, sb, tb, 1350, strict=False)
     b_same = clocked.predict(rb, sb, tb, 1200, strict=False)
-    baseline = float(clocked.uncertainty.get("baseline_sd_w", 0.0))
+    baseline = math.hypot(
+        float(clocked.uncertainty.get("baseline_sd_w", 0.0)),
+        float(clocked.uncertainty.get("baseline_between_run_sd_w") or 0.0),
+    )
     independent = math.hypot(clocked.independent_sd(a, b), clocked.independent_sd(b, a))
     expected = math.sqrt(independent ** 2 + (baseline * a.kernel_s) ** 2 + (baseline * b.kernel_s) ** 2)
     assert clocked.pair_sd(a, b) == pytest.approx(expected, rel=1e-12)

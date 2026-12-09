@@ -54,6 +54,10 @@ def test_the_model_file_is_what_the_reference_runs_give(tmp_path, model):
     assert rebuilt.baseline == model.baseline
     assert rebuilt.required == model.required
     assert rebuilt.uncertainty["dynamic_relative_sd"] == pytest.approx(model.uncertainty["dynamic_relative_sd"], rel=1e-6)
+    assert model.uncertainty["baseline_between_run_sd_w"] > 0
+    assert rebuilt.uncertainty["baseline_between_run_sd_w"] == pytest.approx(
+        model.uncertainty["baseline_between_run_sd_w"], rel=1e-6
+    )
     assert rebuilt.data["fit"]["kernels"]["configurations"] == 6029 and len(rebuilt.data["fit"]["kernels"]["names"]) == 23
     assert "leave one kernel out" in result.stdout
     assert model.uncertainty["dynamic_relative_sd"] == pytest.approx(0.050, abs=0.001)
@@ -126,6 +130,12 @@ def test_rtx2080ti_model_file_is_what_its_runs_give(tmp_path):
     for name, energy in shipped.pj.items():
         assert rebuilt.pj[name] == pytest.approx(energy, rel=1e-6, abs=1e-6), name
     assert rebuilt.uncertainty["dynamic_relative_sd"] == pytest.approx(shipped.uncertainty["dynamic_relative_sd"], rel=1e-6)
+    assert shipped.uncertainty["baseline_between_run_sd_w"] > 0
+    assert rebuilt.uncertainty["baseline_between_run_sd_w"] == pytest.approx(
+        shipped.uncertainty["baseline_between_run_sd_w"], rel=1e-6
+    )
+    assert 0.1 <= shipped.data["clocks"]["900"]["scales"]["SM"] <= 1.0 + 1e-9
+    assert 0.95 - 1e-9 <= shipped.data["clocks"]["900"]["scales"]["DRAM"] <= 1.05 + 1e-9
     assert shipped.device["compute_capability"] == "7.5" and len(shipped.data["probes"]) == 174
     assert shipped.uncertainty["dynamic_relative_sd"] == pytest.approx(0.074, abs=0.002)
     assert sorted(shipped.clocks) == [900.0, 1050.0, 1350.0, 1500.0, 1650.0, 1800.0]
@@ -427,7 +437,7 @@ def test_add_clock_recovers_a_known_scale(tmp_path):
     with open(run + "_energy_table.json", "w") as file:
         json.dump(table, file)
     output = str(tmp_path / "out.model.json")
-    result = tool("add_clock.py", "--model", MODEL, "--power", run, "--output", output)
+    result = tool("add_clock.py", "--model", MODEL, "--power", run, "--fit", "ols", "--output", output)
     entry = json.load(open(output))["clocks"]["1350"]
     for domain in ("SM", "L2", "DRAM"):
         assert entry["scales"][domain] == pytest.approx(1.1, rel=0.01), result.stdout
@@ -459,13 +469,14 @@ def test_add_clock_fits_against_a_reference_run(tmp_path):
     reference = scaled_run("Ref1200", 0.9, 1200.0)
     run = scaled_run("Clk1350", 0.9 * 1.1, 1350.0)
     output = str(tmp_path / "out.model.json")
-    result = tool("add_clock.py", "--model", MODEL, "--power", run, "--reference", reference, "--output", output)
+    result = tool("add_clock.py", "--model", MODEL, "--power", run, "--reference", reference, "--fit", "ols",
+                  "--output", output)
     entry = json.load(open(output))["clocks"]["1350"]
     for domain in ("SM", "L2", "DRAM"):
         assert entry["scales"][domain] == pytest.approx(1.1, rel=0.01), result.stdout
     assert [s["run"] for s in entry["reference"]] == ["Ref1200", "Ref1200"]
     assert "scales against the reference run Ref1200" in result.stdout
-    without = tool("add_clock.py", "--model", MODEL, "--power", run, "--output", output)
+    without = tool("add_clock.py", "--model", MODEL, "--power", run, "--fit", "ols", "--output", output)
     assert json.load(open(output))["clocks"]["1350"]["scales"]["SM"] == pytest.approx(0.99, rel=0.01), without.stdout
     refused = tool("add_clock.py", "--model", MODEL, "--power", run, "--reference", run, "--output", output, check=False)
     assert refused.returncode != 0 and "not at the model's calibration clock" in refused.stdout
@@ -475,7 +486,7 @@ def test_add_clock_scores_the_held_out_clock_as_documented(tmp_path):
     clock = os.path.join(DATA, "clock")
     output = str(tmp_path / "out.model.json")
     result = tool("add_clock.py", "--model", PREVIOUS_MODEL, "--power", os.path.join(clock, "Clk1350_Few"),
-                  "--calibration", os.path.join(clock, "Clk1350_Val"), "--output", output)
+                  "--calibration", os.path.join(clock, "Clk1350_Val"), "--fit", "ols", "--output", output)
     entry = json.load(open(output))["clocks"]["1350"]
     assert len(entry["fit"]["probes"]) == 35
     assert entry["scales"]["SM"] == pytest.approx(1.031, abs=0.002)
@@ -497,7 +508,7 @@ def test_add_clock_takes_the_calibration_slope_when_the_run_has_none(tmp_path):
     with open(run + "_energy_table.json", "w") as file:
         json.dump(table, file)
     output = str(tmp_path / "out.model.json")
-    result = tool("add_clock.py", "--model", MODEL, "--power", run, "--output", output)
+    result = tool("add_clock.py", "--model", MODEL, "--power", run, "--fit", "ols", "--output", output)
     slope = json.load(open(output))["clocks"]["1350"]["baseline"]["slope_w_per_c"]
     assert slope == pytest.approx(energy_predictor.Model.load(MODEL).baseline["slope_w_per_c"], abs=1e-3)
     assert "gave no slope" in result.stdout
@@ -758,7 +769,7 @@ def test_add_clock_adds_a_memory_clock_at_the_calibration_sm_clock(tmp_path):
     with open(run + "_energy_table.json", "w") as file:
         json.dump(table, file)
     output = str(tmp_path / "out.model.json")
-    result = tool("add_clock.py", "--model", MODEL, "--power", run, "--output", output)
+    result = tool("add_clock.py", "--model", MODEL, "--power", run, "--fit", "ols", "--output", output)
     assert "memory 5001 MHz" in result.stdout, result.stdout
     data = json.load(open(output))
     entry = data["clocks"]["1200@5001"]
@@ -800,7 +811,7 @@ def test_add_clock_weighted_prevents_unphysical_scale_at_900mhz(tmp_path):
     assert "unphysical scale" in ols.stdout
 
     wt_out = str(tmp_path / "wt.model.json")
-    tool("add_clock.py", "--model", MODEL, "--power", run, "--fit", "weighted", "--output", wt_out)
+    tool("add_clock.py", "--model", MODEL, "--power", run, "--output", wt_out)
     scales = json.load(open(wt_out))["clocks"]["900"]["scales"]
     assert 0.1 <= scales["SM"] <= 1.0 + 1e-9
     assert 0.95 - 1e-9 <= scales["DRAM"] <= 1.05 + 1e-9
