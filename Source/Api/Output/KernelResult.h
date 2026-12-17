@@ -3,9 +3,14 @@
   */
 #pragma once
 
+#include <limits>
+#include <memory>
+#include <optional>
 #include <vector>
 
 #include <Api/Configuration/KernelConfiguration.h>
+#include <Api/Energy/EnergyPrediction.h>
+#include <Api/Energy/HardwareOperatingPoint.h>
 #include <Api/Output/ComputationResult.h>
 #include <Api/Output/ResultStatus.h>
 #include <KttPlatform.h>
@@ -305,6 +310,27 @@ public:
       */
     void TransferPowerData(const KernelResult& previousResult);
 
+    /** @fn void SetComputationProfilingData(const size_t index, std::unique_ptr<KernelProfilingData> data)
+      * Attaches profiling data to a specific computation result inside this kernel result.
+      * @param index Zero-based computation result index.
+      * @param data Profiling data collected for that launch range.
+      */
+    void SetComputationProfilingData(const size_t index, std::unique_ptr<KernelProfilingData> data);
+
+    void SetEnergyPrediction(const EnergyPrediction& prediction);
+    void ClearEnergyPrediction();
+    bool HasEnergyPrediction() const;
+    const EnergyPrediction& GetEnergyPrediction() const;
+
+    void SetEnergyMeasurement(const EnergyMeasurement& measurement);
+    bool HasEnergyMeasurement() const;
+    const EnergyMeasurement& GetEnergyMeasurement() const;
+
+    void SetOperatingPoint(const HardwareOperatingPoint& operatingPoint);
+    const HardwareOperatingPoint& GetOperatingPoint() const;
+
+    double GetEffectiveEnergyJ() const;
+
 private:
     KernelConfiguration m_Configuration;
     std::vector<ComputationResult> m_Results;
@@ -324,6 +350,9 @@ private:
     Nanoseconds m_KernelOverheadFirstPass; //kernel overhead of the first pass (i.e. full compilation and run without profiling)
     Nanoseconds m_ExtraDurationFirstPass; //extra duration of the first pass 
     ResultStatus m_Status;
+    std::optional<EnergyPrediction> m_EnergyPrediction;
+    std::optional<EnergyMeasurement> m_EnergyMeasurement;
+    HardwareOperatingPoint m_OperatingPoint;
 };
 
 } // namespace ktt

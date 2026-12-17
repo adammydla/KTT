@@ -1,0 +1,16 @@
+{
+ "baseline": {"mean_temperature_c":51.68617021276596,"mean_w":46.33607827547598,"runs":2,"slope_w_per_c":0.0},
+ "board": {"clock_policy_ms_during_run":{"board-limit":0.0,"hw-power-brake":0.0,"hw-thermal":0.0,"reliability":0.0,"sw-power-cap":0.0,"sw-thermal":0.0},"ecc_enabled":null,"memory_power_w":null,"memory_temperature_c":null,"nvlink_low_power":null,"power_profiles_enforced":null,"power_profiles_requested":null,"power_smoothing_enabled":null},
+ "compute_capability": "12.0",
+ "cuda_context": {"generic_compression_supported":true,"l2_fetch_granularity_bytes":64,"l2_persisting_set_aside_bytes":4718592},
+ "device": "NVIDIA GeForce RTX 5050",
+ "fit_min_duty_pct": 25,
+ "fits": [],
+ "idle": [
+  {"label":"idle-noctx","memory_clock_mhz":810.0,"power_w":12.45469680851065,"sm_clock_mhz":1792.0,"temperature_c":45.52127659574468},
+  {"label":"idle-start","memory_clock_mhz":7470.0,"power_w":40.38978835978836,"sm_clock_mhz":1792.0,"temperature_c":47.317460317460316},
+  {"label":"idle-end","memory_clock_mhz":7409.776595744681,"power_w":41.993776595744706,"sm_clock_mhz":1792.0,"temperature_c":51.202127659574465}
+ ],
+ "provenance": {"cuda_driver_version":"13.3","driver_version":"610.43.02","power_limit_w":130.0,"serial":"0","uuid":"GPU-59133419-e20f-cf99-6ff7-79de695357cc"},
+ "sm_clock_mhz": 1792.0
+}

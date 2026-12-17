@@ -16,7 +16,8 @@ TunerMetadata::TunerMetadata(const ComputeEngine& engine) :
     m_ComputeApi(engine.GetComputeApi()),
     m_GlobalSizeType(engine.GetGlobalSizeType()),
     m_PlatformName(engine.GetCurrentPlatformInfo().GetName()),
-    m_DeviceName(engine.GetCurrentDeviceInfo().GetName())
+    m_DeviceName(engine.GetCurrentDeviceInfo().GetName()),
+    m_PciBusId(engine.GetCurrentDeviceInfo().GetPciBusId())
 {
     m_KttVersion = GetKttVersionString();
     m_TimeUnit = TimeConfiguration::GetInstance().GetTimeUnit();
@@ -66,6 +67,11 @@ void TunerMetadata::SetTimeUnit(const TimeUnit unit)
     m_TimeUnit = unit;
 }
 
+void TunerMetadata::SetPciBusId(const std::string& pciBusId)
+{
+    m_PciBusId = pciBusId;
+}
+
 ComputeApi TunerMetadata::GetComputeApi() const
 {
     return m_ComputeApi;
@@ -99,6 +105,11 @@ const std::string& TunerMetadata::GetTimestamp() const
 TimeUnit TunerMetadata::GetTimeUnit() const
 {
     return m_TimeUnit;
+}
+
+const std::string& TunerMetadata::GetPciBusId() const
+{
+    return m_PciBusId;
 }
 
 } // namespace ktt

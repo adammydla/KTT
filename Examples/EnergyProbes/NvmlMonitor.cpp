@@ -4,7 +4,6 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
-#include <limits>
 #include <stdexcept>
 
 #include <cuda.h>
@@ -15,11 +14,48 @@
 #pragma weak nvmlDeviceWorkloadPowerProfileGetCurrentProfiles
 #endif
 
+// Names that the nvml.h of CUDA 12.0 (still in distribution packages) lacks. The field ids are stable and the driver
+// serves them whatever the header; the function only got a new name.
+#ifndef NVML_FI_DEV_POWER_AVERAGE
+#define NVML_FI_DEV_POWER_AVERAGE 185
+#endif
+#ifndef NVML_FI_DEV_POWER_INSTANT
+#define NVML_FI_DEV_POWER_INSTANT 186
+#endif
+#ifndef NVML_POWER_SCOPE_MEMORY
+#define NVML_POWER_SCOPE_MEMORY 2U
+#endif
+#ifndef nvmlClocksEventReasonGpuIdle
+#define nvmlDeviceGetCurrentClocksEventReasons nvmlDeviceGetCurrentClocksThrottleReasons
+#endif
+
+// CUDA 13.3 marks nvmlDeviceGetTemperature as deprecated. Older drivers lack its successor, and the program would not start there.
+#if defined(__GNUC__)
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+
 namespace
 {
 
 constexpr double BufferDrainS = 0.25;
-constexpr double Inf = std::numeric_limits<double>::infinity();
+
+// Fields that the nvml.h of CUDA 12.4 and older lacks are not read (their value is NaN, "not reported"): they only feed
+// diagnostics, and an old driver does not know them either.
+constexpr unsigned int NotInHeader = 0;
+#ifdef NVML_FI_DEV_CLOCKS_EVENT_REASON_SW_THERM_SLOWDOWN
+constexpr unsigned int SwThermalField = NVML_FI_DEV_CLOCKS_EVENT_REASON_SW_THERM_SLOWDOWN;
+constexpr unsigned int HwThermalField = NVML_FI_DEV_CLOCKS_EVENT_REASON_HW_THERM_SLOWDOWN;
+constexpr unsigned int HwPowerBrakeField = NVML_FI_DEV_CLOCKS_EVENT_REASON_HW_POWER_BRAKE_SLOWDOWN;
+#else
+constexpr unsigned int SwThermalField = NotInHeader;
+constexpr unsigned int HwThermalField = NotInHeader;
+constexpr unsigned int HwPowerBrakeField = NotInHeader;
+#endif
+#ifdef NVML_FI_PWR_SMOOTHING_ENABLED
+constexpr unsigned int PowerSmoothingField = NVML_FI_PWR_SMOOTHING_ENABLED;
+#else
+constexpr unsigned int PowerSmoothingField = NotInHeader;
+#endif
 
 const std::vector<ClockReason> ClockReasons = {
     {0x1ULL, "idle", false},
@@ -36,10 +72,10 @@ const std::vector<ClockReason> ClockReasons = {
 const std::vector<std::pair<unsigned int, const char*>>& LimitReasons()
 {
     static const std::vector<std::pair<unsigned int, const char*>> reasons = {
-        {NVML_FI_DEV_CLOCKS_EVENT_REASON_SW_POWER_CAP, "sw-power-cap"},
-        {NVML_FI_DEV_CLOCKS_EVENT_REASON_SW_THERM_SLOWDOWN, "sw-thermal"},
-        {NVML_FI_DEV_CLOCKS_EVENT_REASON_HW_THERM_SLOWDOWN, "hw-thermal"},
-        {NVML_FI_DEV_CLOCKS_EVENT_REASON_HW_POWER_BRAKE_SLOWDOWN, "hw-power-brake"},
+        {NVML_FI_DEV_PERF_POLICY_POWER, "sw-power-cap"},
+        {SwThermalField, "sw-thermal"},
+        {HwThermalField, "hw-thermal"},
+        {HwPowerBrakeField, "hw-power-brake"},
         {NVML_FI_DEV_PERF_POLICY_BOARD_LIMIT, "board-limit"},
         {NVML_FI_DEV_PERF_POLICY_RELIABILITY, "reliability"},
     };
@@ -48,14 +84,15 @@ const std::vector<std::pair<unsigned int, const char*>>& LimitReasons()
 
 double NvmlValueAsDouble(const nvmlValueType_t type, const nvmlValue_t& value)
 {
-    switch (type)
+    constexpr int SignedInt = 5; // NVML_VALUE_TYPE_SIGNED_INT, which the nvml.h of CUDA 12.0 lacks
+    switch (static_cast<int>(type))
     {
     case NVML_VALUE_TYPE_DOUBLE: return value.dVal;
     case NVML_VALUE_TYPE_UNSIGNED_INT: return static_cast<double>(value.uiVal);
     case NVML_VALUE_TYPE_UNSIGNED_LONG: return static_cast<double>(value.ulVal);
     case NVML_VALUE_TYPE_UNSIGNED_LONG_LONG: return static_cast<double>(value.ullVal);
     case NVML_VALUE_TYPE_SIGNED_LONG_LONG: return static_cast<double>(value.sllVal);
-    case NVML_VALUE_TYPE_SIGNED_INT: return static_cast<double>(value.siVal);
+    case SignedInt: return static_cast<double>(static_cast<int>(value.uiVal));
     default: return NaN;
     }
 }
@@ -67,19 +104,25 @@ double FieldNumber(const nvmlFieldValue_t& field)
 
 std::vector<double> ReadFields(nvmlDevice_t device, const std::vector<std::pair<unsigned int, unsigned int>>& ids)
 {
-    std::vector<nvmlFieldValue_t> fields(ids.size());
+    std::vector<double> values(ids.size(), NaN);
+    std::vector<nvmlFieldValue_t> fields;
+    std::vector<size_t> positions;
     for (size_t i = 0; i < ids.size(); ++i)
     {
-        fields[i].fieldId = ids[i].first;
-        fields[i].scopeId = ids[i].second;
+        if (ids[i].first != NotInHeader)
+        {
+            fields.emplace_back();
+            fields.back().fieldId = ids[i].first;
+            fields.back().scopeId = ids[i].second;
+            positions.push_back(i);
+        }
     }
 
-    std::vector<double> values(ids.size(), NaN);
     if (!fields.empty() && nvmlDeviceGetFieldValues(device, static_cast<int>(fields.size()), fields.data()) == NVML_SUCCESS)
     {
-        for (size_t i = 0; i < ids.size(); ++i)
+        for (size_t i = 0; i < fields.size(); ++i)
         {
-            values[i] = FieldNumber(fields[i]);
+            values[positions[i]] = FieldNumber(fields[i]);
         }
     }
     return values;
@@ -154,7 +197,7 @@ nlohmann::json DescribeBoard(nvmlDevice_t device)
     board["ecc_enabled"] = nvmlDeviceGetEccMode(device, &current, &pending) == NVML_SUCCESS
         ? nlohmann::json(current == NVML_FEATURE_ENABLED) : nlohmann::json();
 
-    const std::vector<double> values = ReadFields(device, {{NVML_FI_PWR_SMOOTHING_ENABLED, 0u},
+    const std::vector<double> values = ReadFields(device, {{PowerSmoothingField, 0u},
         {NVML_FI_DEV_MEMORY_TEMP, 0u}, {NVML_FI_DEV_POWER_INSTANT, NVML_POWER_SCOPE_MEMORY},
         {NVML_FI_DEV_NVLINK_GET_POWER_STATE, 0u}});
     board["power_smoothing_enabled"] = flag(values[0]);
@@ -392,6 +435,14 @@ double NvmlMonitor::CurrentSmClockMHz() const
     return nvmlDeviceGetClockInfo(m_Device, NVML_CLOCK_SM, &value) == NVML_SUCCESS ? static_cast<double>(value) : NaN;
 }
 
+std::pair<double, double> NvmlMonitor::TemperatureAndSmClock() const
+{
+    unsigned int value = 0;
+    const double temperatureC = nvmlDeviceGetTemperature(m_Device, NVML_TEMPERATURE_GPU, &value) == NVML_SUCCESS
+        ? static_cast<double>(value) : NaN;
+    return {temperatureC, CurrentSmClockMHz()};
+}
+
 void NvmlMonitor::Start(const std::string& label, const uint64_t intervalMs)
 {
     StopSampling();
@@ -399,6 +450,7 @@ void NvmlMonitor::Start(const std::string& label, const uint64_t intervalMs)
     m_Samples.clear();
     m_Buffer.clear();
     m_LimitedNsAtStart = LimitedNs(m_Device);
+    m_MarkS = NaN;
     m_Begin = std::chrono::steady_clock::now();
     m_BeginEpochUs = static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count());
@@ -443,6 +495,11 @@ bool NvmlMonitor::HasSettled(const double warmupS, const double tailS, const dou
     return PowerSettled(times, powers, energies, warmupS, tailS, maxRelative, false);
 }
 
+void NvmlMonitor::Mark()
+{
+    m_MarkS = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_Begin).count();
+}
+
 TraceSummary NvmlMonitor::Stop(const double tailSeconds)
 {
     const double stopS = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_Begin).count();
@@ -454,33 +511,23 @@ TraceSummary NvmlMonitor::Stop(const double tailSeconds)
         m_AllSamples.emplace_back(m_Label, sample);
     }
 
-    TraceSummary summary = Summarize(m_Samples, tailSeconds);
+    const double fromS = std::isnan(m_MarkS) ? stopS / 2.0 : m_MarkS;
+    TraceSummary summary = Summarize(m_Samples, fromS, tailSeconds);
     summary.windowMs = stopS * 1e3;
     std::sort(m_Buffer.begin(), m_Buffer.end(), [](const BufferSample& a, const BufferSample& b) { return a.timeS < b.timeS; });
     m_Buffer.erase(std::remove_if(m_Buffer.begin(), m_Buffer.end(), [](const BufferSample& b) { return std::isnan(b.powerW); }),
         m_Buffer.end());
 
-    double weighted = 0.0;
-    double weights = 0.0;
-    for (size_t i = 0; i < m_Buffer.size(); ++i)
+    std::vector<double> times;
+    std::vector<double> powers;
+    for (const BufferSample& sample : m_Buffer)
     {
-        const BufferSample& sample = m_Buffer[i];
         m_AllBuffer.emplace_back(m_Label, sample);
-        const double from = i == 0 ? -Inf : (m_Buffer[i - 1].timeS + sample.timeS) / 2.0;
-        const double to = i + 1 == m_Buffer.size() ? Inf : (sample.timeS + m_Buffer[i + 1].timeS) / 2.0;
-        const double weight = std::min(to, stopS) - std::max(from, stopS / 2.0);
-
-        if (weight > 0.0)
-        {
-            weighted += weight * sample.powerW;
-            weights += weight;
-        }
-        if (sample.timeS >= stopS / 2.0 && sample.timeS <= stopS)
-        {
-            ++summary.bufferSamples;
-        }
+        times.push_back(sample.timeS);
+        powers.push_back(sample.powerW);
+        summary.bufferSamples += sample.timeS >= fromS && sample.timeS <= stopS ? 1 : 0;
     }
-    summary.bufferPowerW = weights > 0.0 ? weighted / weights : NaN;
+    summary.bufferPowerW = WindowMeanW(times, powers, fromS, stopS);
 
     const std::vector<double> now = LimitedNs(m_Device);
     for (size_t i = 0; i < now.size() && i < m_LimitedNsAtStart.size(); ++i)
@@ -617,7 +664,7 @@ TraceSample NvmlMonitor::TakeSample(const double timeS) const
     return sample;
 }
 
-TraceSummary NvmlMonitor::Summarize(const std::vector<TraceSample>& samples, const double tailSeconds)
+TraceSummary NvmlMonitor::Summarize(const std::vector<TraceSample>& samples, const double fromS, const double tailSeconds)
 {
     TraceSummary summary;
     if (samples.empty())
@@ -633,14 +680,13 @@ TraceSummary NvmlMonitor::Summarize(const std::vector<TraceSample>& samples, con
         double Get() const { return count > 0 ? sum / static_cast<double>(count) : NaN; }
     };
 
-    const double halfTime = samples.back().timeS / 2.0;
     const TraceSample* firstEnergy = nullptr;
     const TraceSample* lastEnergy = nullptr;
     Mean power, instant, average, clock, memoryClock, temperature, fan;
 
     for (const auto& sample : samples)
     {
-        if (sample.timeS < halfTime)
+        if (sample.timeS < fromS)
         {
             continue;
         }

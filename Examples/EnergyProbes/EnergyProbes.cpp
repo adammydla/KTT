@@ -123,8 +123,8 @@ int RunProbes(const Options& options)
     if (model.runs == 0)
     {
         WriteCsv(rows, options.outputPrefix + ".csv");
-        std::cout << "\nNo power data was collected. Rebuild KTT with --power-usage and run on a GPU that reports power "
-            << "through NVML.\n";
+        std::cout << "\nNo power data was collected: the NVML monitor is off or cannot read this GPU's power (see the "
+            << "warnings above). Without the monitor, KTT must be built with --power-usage.\n";
         return 1;
     }
 

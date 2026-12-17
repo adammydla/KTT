@@ -1,6 +1,9 @@
 #include <fstream>
 
 #include <Api/KttException.h>
+#include <Energy/EnergyTuningOrchestrator.h>
+#include <Energy/ObjectiveComparator.h>
+#include <Energy/ProgramEnergyOptimizer.h>
 #include <ComputeEngine/Cuda/CudaEngine.h>
 #include <ComputeEngine/OpenCl/OpenClEngine.h>
 #include <ComputeEngine/Vulkan/VulkanEngine.h>
@@ -226,6 +229,16 @@ bool TunerCore::GetProfiling()
     return m_KernelRunner->IsProfilingActive();
 }
 
+void TunerCore::SetPowerCollectionMode(const PowerCollectionMode mode)
+{
+    m_ComputeEngine->SetPowerCollectionMode(mode);
+}
+
+PowerCollectionMode TunerCore::GetPowerCollectionMode() const
+{
+    return m_ComputeEngine->GetPowerCollectionMode();
+}
+
 
 void TunerCore::SetValidationMethod(const ValidationMethod method, const double toleranceThreshold)
 {
@@ -295,6 +308,77 @@ std::vector<KernelResult> TunerCore::SimulateKernelTuning(const KernelId id, con
     return m_TuningRunner->SimulateTuning(kernel, results, std::move(stopCondition));
 }
 
+void TunerCore::SetEnergyModel(const EnergyModel& model)
+{
+    if (!model.IsValid())
+    {
+        throw KttException("Cannot set an invalid EnergyModel");
+    }
+    m_EnergyModel = model;
+}
+
+void TunerCore::SetEnergyModel(const std::string& modelPath)
+{
+    m_EnergyModel = EnergyModel::LoadFromFile(modelPath);
+}
+
+bool TunerCore::HasEnergyModel() const
+{
+    return m_EnergyModel.has_value() && m_EnergyModel->IsValid();
+}
+
+const EnergyModel& TunerCore::GetEnergyModel() const
+{
+    if (!HasEnergyModel())
+    {
+        throw KttException("No valid EnergyModel is set on the tuner");
+    }
+    return *m_EnergyModel;
+}
+
+EnergyReport TunerCore::TuneEnergy(const KernelId id, const KernelDimensions& dimensions,
+    std::unique_ptr<StopCondition> stopCondition, const EnergyTuningParameters& params,
+    const std::optional<PreciseMeasurementParameters>& preciseParams)
+{
+    const auto& kernel = m_KernelManager->GetKernel(id);
+    return m_TuningRunner->TuneEnergy(kernel, dimensions, std::move(stopCondition), GetEnergyModel(), params,
+        preciseParams, false, {});
+}
+
+EnergyReport TunerCore::TuneEnergyOptions(const KernelId id, const KernelConfiguration& baseConfiguration,
+    const KernelDimensions& dimensions, std::unique_ptr<StopCondition> stopCondition,
+    const EnergyTuningParameters& params, const std::optional<PreciseMeasurementParameters>& preciseParams)
+{
+    const auto& kernel = m_KernelManager->GetKernel(id);
+    return m_TuningRunner->TuneEnergy(kernel, dimensions, std::move(stopCondition), GetEnergyModel(), params,
+        preciseParams, true, baseConfiguration);
+}
+
+EnergyReport TunerCore::SimulateEnergyTuning(const KernelId id, const std::vector<KernelResult>& results,
+    std::unique_ptr<StopCondition> stopCondition, const EnergyTuningParameters& params)
+{
+    const auto& kernel = m_KernelManager->GetKernel(id);
+    return m_TuningRunner->SimulateEnergyTuning(kernel, results, std::move(stopCondition), GetEnergyModel(), params);
+}
+
+void TunerCore::SetHardwareController(std::shared_ptr<HardwareController> controller)
+{
+    m_HardwareController = controller ? std::move(controller) : std::make_shared<NoOpHardwareController>();
+}
+
+std::shared_ptr<HardwareController> TunerCore::GetHardwareController() const
+{
+    return m_HardwareController;
+}
+
+ProgramEnergyResult TunerCore::TuneProgramEnergy(const std::vector<ProgramKernelSpec>& kernels,
+    const EnergyTuningParameters& params)
+{
+    ProgramEnergyOptimizer optimizer(*m_ComputeEngine, *m_KernelRunner, *m_KernelManager,
+        m_TuningRunner->GetConfigurationManager());
+    return optimizer.TuneProgramEnergy(kernels, GetEnergyModel(), params, m_HardwareController.get());
+}
+
 void TunerCore::SetSearcher(const KernelId id, std::unique_ptr<Searcher> searcher)
 {
     m_TuningRunner->SetSearcher(id, std::move(searcher));
@@ -353,19 +437,17 @@ void TunerCore::SetTimeUnit(const TimeUnit unit)
 
 KernelResult TunerCore::GetBestResult(const std::vector<KernelResult>& results) const
 {
-    if (results.empty())
-    {
-        throw KttException("Unable to select the best result because input vector is empty");
-    }
+    return SelectBestResult(results, EnergyTradeoffPolicy::MinTime(), nullptr);
+}
 
-    ktt::Nanoseconds bestTime = results[0].GetKernelDuration();
-    int bestIdx = 0;
-    for (unsigned int i = 0; i < results.size(); i++)
-        if (results[i].GetKernelDuration() < bestTime) {
-            bestTime = results[i].GetKernelDuration();
-            bestIdx = i;
-        }
-    return results[bestIdx];
+KernelResult TunerCore::GetBestResult(const std::vector<KernelResult>& results, const EnergyTradeoffPolicy& policy) const
+{
+    return SelectBestResult(results, policy, m_EnergyModel.has_value() ? &(*m_EnergyModel) : nullptr);
+}
+
+std::vector<ParetoPoint> TunerCore::GetParetoFront(const std::vector<KernelResult>& results, const double z) const
+{
+    return EnergyTuningOrchestrator::BuildParetoFront(m_EnergyModel.has_value() ? &(*m_EnergyModel) : nullptr, results, z);
 }
 
 void TunerCore::SaveResults(const std::vector<KernelResult>& results, const std::string& filePath, const OutputFormat format,
@@ -517,7 +599,7 @@ void TunerCore::Log(const LoggingLevel level, const std::string& message)
     Logger::GetLogger().Log(level, message);
 }
 
-void TunerCore::InitializeComputeEngine([[maybe_unused]] const PlatformIndex platform, const DeviceIndex device, const ComputeApi api,
+void TunerCore::InitializeComputeEngine([[maybe_unused]] const PlatformIndex platform, [[maybe_unused]] const DeviceIndex device, const ComputeApi api,
     const uint32_t queueCount)
 {
     if (queueCount == 0)

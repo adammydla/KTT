@@ -27,6 +27,7 @@ COUNT_TOLERANCE = 0.05
 COUNT_FAIL = 0.10
 COUNT_SHARE = 0.10
 GROUP_MIN_PROBES = 3
+UNKNOWN_TEMPERATURE_C = 5.0  # as in build_model.py
 PROBE_GROUPS = {"compute": "compute", "none": "compute", "L1": "L1", "shared": "shared", "L2": "L2", "DRAM": "DRAM"}
 
 
@@ -115,6 +116,30 @@ def run_baseline(rows):
     return statistics.mean(p for p, _ in sleeps), statistics.mean(t for _, t in sleeps)
 
 
+def measure_on_kernels(data, runs, run_table):
+    """Divide the bias of `data` over the kernels of `--validate` runs on this GPU out of it, and measure its uncertainty on them,
+    each kernel with the bias of the others. Returns the lines to print."""
+    import build_model  # numpy and scipy, which the rest of this tool does not need
+    import energy_model as m
+    data["kernel_correction"] = {"divide_by": 1.0}
+    model = energy_predictor.Model(data)
+    clock = model.device.get("sm_clock_mhz")
+    rows = {run: m.at_model_clock(m.load_validation(run, run_table), clock)[0] for run in runs}
+    kernels = m.kernel_matrix(rows, float(model.options.get("busy_scale_gbs", energy_events.BUSY_SCALE_GBS)))
+    biases = m.kernel_biases(kernels, lambda kernel: model.pj)
+    data["kernel_correction"] = correction = m.correction_of(biases)
+    per_kernel = {}
+    for kernel in kernels:
+        variant = copy.deepcopy(data)
+        if correction["divide_by"] != 1.0:
+            variant["kernel_correction"]["divide_by"] = m.correction_divisor(*m.mean_bias(m.without(biases, kernel)))
+        per_kernel[kernel] = energy_predictor.Model(variant)
+    uncertainty, lines = build_model.calibrate(energy_predictor.Model(data), runs, dict(run_table, sm_clock_mhz=clock), per_kernel=per_kernel)
+    data["uncertainty"].update(uncertainty, assumed=False)
+    return ["  " + m.describe_correction(correction).replace("of kernels left out of the fit", "on this GPU's kernels")] + [
+        "  " + line for line in lines if any(word in line for word in ("Calibration on", "error of the total", "first choice", "relative sd"))]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", required=True, help="model file (tools/build_model.py)")
@@ -122,14 +147,22 @@ def main():
     parser.add_argument("--write", help="write an adjusted or transferred model file")
     parser.add_argument("--counters", help="prefix of a short profiled run (--quick --profile)")
     parser.add_argument("--other-gpu", metavar="NAME", help="transfer the model to another GPU type named NAME")
+    parser.add_argument("--kernels", metavar="RUNS", help="with --write: --validate runs on this GPU, comma-separated (prefixes). "
+                        "The written model's bias over their kernels is divided out and its uncertainty measured on them. 9 kernels "
+                        "with 8 configurations each are enough (--validate all,heldout,heldout2 --validate-configs 8)")
     parser.add_argument("--use-withheld", action="store_true", help="include clock-mismatched rows (no verdict)")
     parser.add_argument("--verbose", action="store_true", help="print every probe")
     args = parser.parse_args()
+    if args.kernels and not args.write:
+        parser.error("--kernels goes with --write")
 
     model = energy_predictor.Model.load(args.model)
     rows = read_rows(args.run + ".csv")
     found, withheld = compare(model, rows, args.use_withheld)
     print(f"Model {os.path.basename(args.model)}: {model.device.get('name')} at {model.device.get('sm_clock_mhz')} MHz")
+    if args.other_gpu and args.other_gpu.strip().lower() == str(model.device.get("name") or "").strip().lower():
+        print(f"  --other-gpu {args.other_gpu} is the GPU type of the model: judged as the same type, not transferred")
+        args.other_gpu = None
     clocks = [f[4] for f in found if not math.isnan(f[4])]
     if clocks:
         print(f"Run {args.run}: {len(found)} probes compared, SM clock {min(clocks):.0f}-{max(clocks):.0f} MHz"
@@ -164,9 +197,10 @@ def main():
 
     try:
         with open(args.run + "_energy_table.json") as file:
-            board = json.load(file).get("board") or {}
+            run_table = json.load(file)
     except (OSError, ValueError):
-        board = {}
+        run_table = {}
+    board = run_table.get("board") or {}
     mismatch = energy_predictor.profile_mismatch(model.device.get("power_profiles"), board.get("power_profiles_enforced"))
     if mismatch:
         print("  WARNING: " + mismatch)
@@ -255,6 +289,23 @@ def main():
                     float(uncertainty["dynamic_bias_sd_between_kernels"]), spread
                 )
             uncertainty["assumed"] = True
+            # this GPU's baseline rises with the temperature as its run shows, else as the other GPU's, in proportion to the power.
+            # Until 2026-12-17 the other GPU's slope stayed: an RTX 2080 Ti's 1 W/C put an RTX 5050's 46 W baseline 8 W off.
+            share = base_w / expected if base_w > 0 else 1.0
+            slope = number((run_table.get("baseline") or {}).get("slope_w_per_c"))
+            data["baseline"]["slope_w_per_c"] = slope if slope > 0 else float(data["baseline"]["slope_w_per_c"]) * share
+            for key in ("baseline_sd_w", "baseline_between_run_sd_w"):
+                if uncertainty.get(key) is not None:
+                    uncertainty[key] = float(uncertainty[key]) * share
+            uncertainty["baseline_unknown_temperature_sd_w"] = UNKNOWN_TEMPERATURE_C * data["baseline"]["slope_w_per_c"]
+            # what belongs to the other GPU alone: its baselines at other clocks, its idle and copy powers, its opcode table, and the bias
+            # of its kernels against its probes (kernel_correction; --kernels measures this GPU's)
+            left = [name for name in ("clocks", "application", "opcode_table") if data.pop(name, None)]
+            if (data.pop("kernel_correction", None) or {}).get("divide_by", 1.0) != 1.0:
+                left.append("the known bias of its kernels")
+            if left:
+                print(f"  not carried over, {model.device.get('name')}'s own: " + ", ".join(left)
+                      + " (tools/add_clock.py adds clocks measured on this GPU)")
             idle, context_idle = run_idle(rows)
             if not math.isnan(idle):
                 data["baseline"]["idle_w"] = idle
@@ -267,6 +318,14 @@ def main():
         if verdict == "TRANSFER":
             data["adjusted"]["other_gpu"] = args.other_gpu
             data["adjusted"]["factors"] = factors
+        if args.kernels:
+            if not run_table.get("baseline"):
+                raise SystemExit(f"--kernels needs {args.run}_energy_table.json")
+            print("\n".join(measure_on_kernels(data, args.kernels.split(","), run_table)))
+            data["adjusted"]["kernels"] = [os.path.basename(run) for run in args.kernels.split(",")]
+        elif verdict == "TRANSFER":
+            print("  its bias on this GPU's kernels is not known: --kernels measures it and divides it out (10 minutes of --validate; on "
+                  "an RTX 5050 the error of an RTX 3090 model fell from 10 to 4 %)")
         ep_core.write_compact_json(args.write, data)
         scaled = "the factors per part" if factors else f"{factor:.3f}"
         print(f"Wrote {args.write} (energies x {scaled}, baseline {data['baseline']['mean_w']:.1f} W at "

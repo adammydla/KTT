@@ -20,11 +20,19 @@ import energy_diagnose
 import energy_model as m
 import energy_predictor
 from conftest import (
+    ADA,
+    ADA_MODEL,
+    ADA_VALIDATION,
     APP_MODEL,
+    BLACKWELL,
+    BLACKWELL_MODEL,
+    BLACKWELL_NINE,
+    BLACKWELL_VALIDATION,
     CALIBRATION_RUN,
     DATA,
     MODEL,
     MODEL_68718EA4,
+    NEW_GPU_RUNS,
     PREVIOUS_MODEL,
     PREVIOUS_RUNS,
     REFERENCE_ADDED,
@@ -121,28 +129,173 @@ def test_build_model_refuses_an_application_model_of_another_gpu(tmp_path):
     assert result.returncode != 0 and "made on NVIDIA GeForce RTX 3090" in result.stdout
 
 
-def test_rtx2080ti_model_file_is_what_its_runs_give(tmp_path):
-    output = tmp_path / "rebuilt.model.json"
-    result = tool("build_model.py", "--power", "Probes,Lanes", "--counters", "Profile,LanesProfile", "--calibration",
-                  "Validation,Validation2", "--fit-kernels", "Validation,Validation2", "--output", str(output), cwd=TURING)
-    shipped = energy_predictor.Model.load(TURING_MODEL)
-    rebuilt = energy_predictor.Model.load(str(output))
+def rebuilt_equals(output, shipped_path):
+    shipped, rebuilt = energy_predictor.Model.load(shipped_path), energy_predictor.Model.load(str(output))
     for name, energy in shipped.pj.items():
         assert rebuilt.pj[name] == pytest.approx(energy, rel=1e-6, abs=1e-6), name
-    assert rebuilt.uncertainty["dynamic_relative_sd"] == pytest.approx(shipped.uncertainty["dynamic_relative_sd"], rel=1e-6)
-    assert shipped.uncertainty["baseline_between_run_sd_w"] > 0
-    assert rebuilt.uncertainty["baseline_between_run_sd_w"] == pytest.approx(
-        shipped.uncertainty["baseline_between_run_sd_w"], rel=1e-6
-    )
-    assert 0.1 <= shipped.data["clocks"]["900"]["scales"]["SM"] <= 1.0 + 1e-9
-    assert 0.95 - 1e-9 <= shipped.data["clocks"]["900"]["scales"]["DRAM"] <= 1.05 + 1e-9
-    assert shipped.device["compute_capability"] == "7.5" and len(shipped.data["probes"]) == 174
-    assert shipped.uncertainty["dynamic_relative_sd"] == pytest.approx(0.074, abs=0.002)
+    for key in ("dynamic_relative_sd", "baseline_between_run_sd_w"):
+        assert shipped.uncertainty[key] > 0
+        assert rebuilt.uncertainty[key] == pytest.approx(shipped.uncertainty[key], rel=1e-6)
+    return shipped
+
+
+def test_rtx2080ti_model_file_is_what_its_runs_give(tmp_path):
+    output = tmp_path / "rebuilt.model.json"
+    result = tool("build_model.py", *NEW_GPU_RUNS, "--calibration", "Validation,Validation2", "--fit-kernels",
+                  "Validation,Validation2", "--output", str(output), cwd=TURING)
+    shipped = rebuilt_equals(output, TURING_MODEL)
+    assert shipped.device["compute_capability"] == "7.5" and len(shipped.data["probes"]) == 196
+    assert shipped.uncertainty["dynamic_relative_sd"] == pytest.approx(0.077, abs=0.002)
     assert sorted(shipped.clocks) == [900.0, 1050.0, 1350.0, 1500.0, 1650.0, 1800.0]
+    assert 0.1 <= shipped.data["clocks"]["900"]["scales"]["SM"] <= 1.0 + 1e-9
+    for entry in shipped.data["clocks"].values():
+        assert 0.95 - 1e-9 <= entry["scales"]["DRAM"] <= 1.05 + 1e-9
+    for clock in ("900", "1350", "1500", "1650"):
+        assert abs(shipped.data["clocks"][clock]["scores"]["dynamic_bias"]) < 0.021, clock
     assert shipped.data["events"]["inst tensor imma"]["status"] == "as inst tensor"
     assert shipped.pj["inst tensor imma"] == shipped.pj["inst tensor"] > 0
     assert "inst tensor imma" not in shipped.unpriced
     assert "priced as inst tensor" in result.stdout
+
+
+def test_rtx4060ti_model_file_is_what_its_runs_give(tmp_path):
+    output = tmp_path / "rebuilt.model.json"
+    tool("build_model.py", *NEW_GPU_RUNS, "--calibration", ADA_VALIDATION, "--fit-kernels", ADA_VALIDATION, "--output",
+         str(output), cwd=ADA)
+    shipped = rebuilt_equals(output, ADA_MODEL)
+    assert shipped.device["compute_capability"] == "8.9" and len(shipped.data["probes"]) == 197
+    assert shipped.uncertainty["dynamic_relative_sd"] == pytest.approx(0.064, abs=0.002)
+    assert shipped.uncertainty["calibration"]["regret_mean"] < 0.01
+    assert shipped.data["events"]["const L1 miss"]["status"] == "no probe" and not shipped.clocks
+
+
+def test_a_borrowed_models_bias_is_measured_on_a_few_kernels(tmp_path):
+    """The RTX 3090's model on the RTX 5050: a quick run, and 8 configurations of each of its 9 validation kernels (72 in all)."""
+    for run in ("Validation", "ValidationRed"):
+        seen = collections.Counter()
+        with open(os.path.join(BLACKWELL, run + "_validation.csv")) as file, open(tmp_path / f"Few{run}_validation.csv", "w", newline="") as out:
+            reader = csv.DictReader(file)
+            writer = csv.DictWriter(out, fieldnames=reader.fieldnames)
+            writer.writeheader()
+            for row in reader:
+                if row["valid"] == "1" and seen[row["kernel"]] < 8:
+                    seen[row["kernel"]] += 1
+                    writer.writerow(row)
+    written = {}
+    few = ",".join(str(tmp_path / f"Few{run}") for run in ("Validation", "ValidationRed"))
+    for name, extra in (("plain", ()), ("kernels", ("--kernels", few))):
+        path = str(tmp_path / f"{name}.model.json")
+        result = tool("check_model.py", "--model", MODEL, "--run", "Quick", "--other-gpu", "NVIDIA GeForce RTX 5050", *extra, "--write", path,
+                      cwd=BLACKWELL)
+        written[name] = energy_predictor.Model.load(path), result.stdout
+        # the RTX 3090's baselines at other clocks, idle powers and opcode prices say nothing about another GPU
+        assert not {"clocks", "application", "opcode_table"} & set(written[name][0].data)
+        assert "not carried over, NVIDIA GeForce RTX 3090's own: clocks, application, opcode_table" in result.stdout
+    plain, measured = written["plain"][0], written["kernels"][0]
+    assert plain.kernel_correction == 1.0 and plain.uncertainty["assumed"] and "--kernels measures it" in written["plain"][1]
+    assert measured.kernel_correction == pytest.approx(1.37, abs=0.02) and not measured.uncertainty["assumed"]
+    assert measured.pj == plain.pj and "the model divides the energy above the baseline of kernels by 1.37" in written["kernels"][1]
+
+    def error(model):
+        errors = []
+        for run in BLACKWELL_VALIDATION.split(",")[4:]:    # the 14 kernels neither the probes nor the 72 configurations have seen
+            rows = m.load_validation(os.path.join(BLACKWELL, run), {"baseline": {"slope_w_per_c": 0.07}})
+            errors.append(sum(abs(model.predict(r, float(r["kernel_s"]), float(r["temperature_c"]), strict=False).energy_j / r["energy_j"] - 1)
+                              for r in rows) / len(rows))
+        return sum(errors) / len(errors)
+
+    assert error(plain) == pytest.approx(0.102, abs=0.005) and error(measured) == pytest.approx(0.037, abs=0.004)
+    # the RTX 3090's baseline rises 0.26 W/C, this GPU's 0.08 (its own quick run)
+    assert plain.baseline["slope_w_per_c"] == pytest.approx(0.075, abs=0.002)
+    refused = tool("check_model.py", "--model", MODEL, "--run", "Quick", "--kernels", few, cwd=BLACKWELL, check=False)
+    assert refused.returncode == 2 and "--kernels goes with --write" in refused.stdout
+
+
+def test_a_borrowed_model_leaves_its_own_bias_behind(tmp_path):
+    """The RTX 5050's kernels use 14 % less than its probes say; that is no property of the GPU that borrows its model."""
+    path = str(tmp_path / "borrowed.model.json")
+    result = tool("check_model.py", "--model", BLACKWELL_MODEL, "--run", "Quick", "--other-gpu", "NVIDIA GeForce RTX 2080 Ti", "--write", path,
+                  cwd=TURING)
+    assert energy_predictor.Model.load(BLACKWELL_MODEL).kernel_correction > 1.1
+    assert energy_predictor.Model.load(path).kernel_correction == 1.0 and "the known bias of its kernels" in result.stdout
+
+
+def test_rtx5050_model_file_is_what_its_runs_give(tmp_path):
+    """The default build, LowRows included: until 2026-12-17 its probe without measurable energy set both L2 read prices to 0."""
+    output = tmp_path / "rebuilt.model.json"
+    result = tool("build_model.py", *NEW_GPU_RUNS, "--calibration", BLACKWELL_VALIDATION, "--fit-kernels", BLACKWELL_VALIDATION,
+                  "--output", str(output), cwd=BLACKWELL)
+    shipped = rebuilt_equals(output, BLACKWELL_MODEL)
+    assert "DRAM rows-w1 w4: 0.04 W cannot be told from the baseline of 46 W" in result.stdout
+    assert "2 probes below 5 % of the baseline's power" in result.stdout
+    assert shipped.device["compute_capability"] == "12.0" and len(shipped.data["probes"]) == 195
+    assert len(shipped.data["fit"]["kernels"]["names"]) == 23 and shipped.data["fit"]["median_abs_error"] < 0.12
+    assert shipped.pj["L2 read sector"] > 300 and shipped.pj["L2 read request"] > 300
+    correction = shipped.data["kernel_correction"]
+    assert correction == pytest.approx(json.loads(output.read_text())["kernel_correction"])
+    assert correction["divide_by"] == 1 + correction["bias"] == pytest.approx(1.139, abs=0.002) == shipped.kernel_correction
+    assert abs(shipped.uncertainty["dynamic_bias"]) < 0.01    # what is left of it, each kernel corrected by the others
+    calibration = shipped.uncertainty["calibration"]
+    assert calibration["regret_mean"] < 0.001 < 0.005 < calibration["regret_fastest_mean"]
+    assert calibration["total_error"] == pytest.approx(0.033, abs=0.001) and 0.70 < calibration["baseline_share"] < 0.76
+    assert [round(c) for c in sorted(shipped.clocks)] == [899, 1199, 1492, 1939]
+
+
+def blackwell_fit_data():
+    runs = [os.path.join(BLACKWELL, r) for r in ("Probes", "Lanes")]
+    added = [os.path.join(BLACKWELL, r) for r in ("L1", "Reuse1", "Reuse2", "Reuse3", "LowRows")]
+    counters = [os.path.join(BLACKWELL, r) for r in ("Profile", "LanesProfile", "L1Profile", "ReuseProfile", "LowRowsProfile")]
+    with contextlib.redirect_stdout(io.StringIO()):
+        probes, table = m.probe_table(runs, counters, added=added)
+        rows = {r: m.at_model_clock(m.load_validation(os.path.join(BLACKWELL, r), table), table["sm_clock_mhz"])[0]
+                for r in BLACKWELL_NINE.split(",")}
+    return probes, table, m.kernel_matrix(rows)
+
+
+def test_a_probe_without_measurable_energy_cannot_set_the_prices():
+    probes, table, kernels = blackwell_fit_data()
+    labels = {p.label for p in probes}
+    assert "DRAM rows-w1 w4" not in labels and "DRAM rows-w2 w4" in labels
+    weak = [p.label for p in probes if p.energy < p.floor]
+    assert weak == ["compute bar", "L2 chase-c1-w4 w4"]
+    prices = m.fit(probes, kernels)[0]
+    assert prices["L2 read sector"] > 300 and prices["L2 read request"] > 300
+    # what that one probe did: 2.4 pJ per access for traffic that other probes priced at thousands, weighted by 1 / 2.4 pJ
+    like = next(p for p in probes if p.label == "DRAM rows-w4 w4")
+    before = m.fit(probes + [m.Probe("rows-w1", 2.4, like.counts)], kernels)[0]
+    assert before["L2 read sector"] < 100
+    floored = m.fit(probes + [m.Probe("rows-w1", 2.4, like.counts, like.floor)], kernels)[0]
+    assert floored["L2 read sector"] > 300
+    # the reference GPU has no such probe, so its model did not move
+    with contextlib.redirect_stdout(io.StringIO()):
+        reference, _ = m.probe_table([os.path.join(DATA, r) for r in REFERENCE_POWER.split(",")],
+                                     [os.path.join(DATA, r) for r in REFERENCE_COUNTERS.split(",")],
+                                     added=[os.path.join(DATA, r) for r in REFERENCE_ADDED.split(",")])
+    assert all(p.energy > p.floor > 0 for p in reference)
+
+
+def test_the_bias_is_divided_out_only_where_it_is_clear():
+    probes, _, kernels = blackwell_fit_data()
+    left_out = m.leave_kernels_out(probes, kernels)
+    correction, own = m.kernel_correction(probes, kernels, left_out)
+    assert correction["divide_by"] == pytest.approx(1.135, abs=0.002) and correction["kernels"] == 9
+    assert correction["bias"] > 2 * correction["standard_error"] > 0
+    # each kernel's own correction comes from the other eight: pnpoly and bicg have the largest bias, so without them it is smaller
+    assert own["pnpoly"] < correction["divide_by"] < own["nbody"] and own["bicg"] < correction["divide_by"]
+    assert "divides the energy above the baseline of kernels by 1.135" in m.describe_correction(correction)
+    few, own = m.kernel_correction(probes, {k: kernels[k] for k in list(kernels)[:4]}, left_out)
+    assert few["divide_by"] == 1.0 and set(own.values()) == {1.0} and "fewer than 5 kernels" in m.describe_correction(few)
+    assert m.correction_divisor(0.03, 0.02) == 1.0 and m.correction_divisor(-0.06, 0.02) == 0.94
+    one, _ = m.kernel_correction(probes, {"gemm": kernels["gemm"]}, left_out)
+    assert one["standard_error"] is None and json.dumps(one) and "no correction" in m.describe_correction(one)
+
+
+def test_check_model_does_not_transfer_to_the_models_own_gpu_type():
+    plain = tool("check_model.py", "--model", TURING_MODEL, "--run", "Probes", cwd=TURING).stdout
+    named = tool("check_model.py", "--model", TURING_MODEL, "--run", "Probes", "--other-gpu", "NVIDIA GeForce RTX 2080 Ti",
+                 cwd=TURING).stdout
+    assert "PASS: the model fits this GPU" in plain and plain.splitlines()[-1] == named.splitlines()[-1]
+    assert "judged as the same type" in named and "TRANSFER" not in named
 
 
 def test_energy_model_fit_and_scores():
@@ -153,6 +306,7 @@ def test_energy_model_fit_and_scores():
                                    for part in line.split(":", 1)[1].split(",")[:4])
     assert scatter == pytest.approx(5.5, abs=0.3)
     assert abs(bias) < 2 and mape < 3.0 and regret <= 1.0
+    assert "mean regret" in line and "baseline share" in result.stdout and "the baseline is 5" in result.stdout
 
 
 def test_probes_at_one_duty_enter_with_their_row(tmp_path):
@@ -222,16 +376,19 @@ def test_energy_model_reports_its_scope():
     assert "Scope: all clocks" in everything.stdout
 
 
-def test_busy_scale_scan_on_both_gpus():
+def test_busy_scale_scan_on_three_gpus():
     for power, counters, interval, best in (
         (["Probes", "Tensor1"], ["Profile", "ComputeProfile1"], (None, 202.0), (40, 70)),
-        (["rtx2080ti/Probes", "rtx2080ti/Lanes"], ["rtx2080ti/Profile", "rtx2080ti/LanesProfile"], (50.4, 254.0), (100, 200)),
+        (["rtx2080ti/Probes", "rtx2080ti/Lanes"], ["rtx2080ti/Profile", "rtx2080ti/LanesProfile"], (31.7, 254.0), (100, 210)),
+        (["rtx4060ti/Probes", "rtx4060ti/Lanes"], ["rtx4060ti/Profile", "rtx4060ti/LanesProfile"], (20.0, 101.0), (30, 50)),
     ):
         scale, source, result = m.busy_scale_choice([os.path.join(DATA, p) for p in power],
                                                     [os.path.join(DATA, c) for c in counters])
         assert result["needed"] and result["interval"] == interval and best[0] <= result["best"] <= best[1]
         assert scale == 95.0 and "inside this GPU's interval" in source
-    assert json.loads(open(TURING_MODEL).read())["options"]["busy_scale_scan"]["interval_gbs"] == [50.4, 254.0]
+    for path, interval in ((TURING_MODEL, [None, 320.0]), (ADA_MODEL, [15.9, 101.0])):
+        with open(path) as file:
+            assert json.load(file)["options"]["busy_scale_scan"]["interval_gbs"] == interval, path
 
 
 def test_busy_scale_outside_the_interval_is_replaced(tmp_path):
@@ -526,7 +683,7 @@ def test_heldout3_evaluation_of_the_earlier_model_is_on_record():
 def test_frozen_heldout4_evaluation_is_on_record():
     result = tool("energy_model.py", "--power", "Probes,Tensor1,LatSweep1,Rows1", "--counters",
                   "Profile,ComputeProfile1,LatSweepProfile1,RowsProfile1",
-                  "--without-events", "L1 read wavefront,L2 sector miss request,DRAM row walk ns",
+                  "--without-events", "L1 read wavefront,L2 sector miss request,DRAM row walk ns", "--weak-share", "0",
                   "--validation", os.path.join("heldout4", "HeldOut4Frozen1"))
     assert "217 of 217 configurations" in result.stdout
     assert "scatter 2.5 %, bias +3.3 %, total MAPE 3.5 %, max regret 1.2 % (time only 4.8 %)" in result.stdout
@@ -537,7 +694,7 @@ def test_frozen_heldout4_evaluation_is_on_record():
 def test_frozen_heldout5_evaluation_is_on_record():
     result = tool("energy_model.py", "--power", "Probes,Tensor1,LatSweep1,Rows1", "--counters",
                   "Profile,ComputeProfile1,LatSweepProfile1,RowsProfile1",
-                  "--without-events", "L1 read wavefront,L2 sector miss request,DRAM row walk ns",
+                  "--without-events", "L1 read wavefront,L2 sector miss request,DRAM row walk ns", "--weak-share", "0",
                   "--validation", os.path.join("heldout5", "KttMany1"))
     assert "140 of 140 configurations" in result.stdout
     assert "scatter 20.0 %, bias +20.7 %, total MAPE 5.2 %, max regret 0.9 % (time only 5.6 %)" in result.stdout
@@ -549,7 +706,7 @@ def test_data_values_record():
     def biases(mode):
         result = tool("energy_model.py", "--power", "Probes,Tensor1,LatSweep1,Rows1", "--counters",
                       "Profile,ComputeProfile1,LatSweepProfile1,RowsProfile1",
-                      "--without-events", "L1 read wavefront,L2 sector miss request,DRAM row walk ns",
+                      "--without-events", "L1 read wavefront,L2 sector miss request,DRAM row walk ns", "--weak-share", "0",
                       "--validation", os.path.join("datavalues", "Data_" + mode))
         found = re.findall(r"Data_" + mode + r"\s+(\w+)\s+\d+\s+[0-9.]+%\s+([+-][0-9.]+)%", result.stdout)
         return {k: float(b) for k, b in found}, result.stdout

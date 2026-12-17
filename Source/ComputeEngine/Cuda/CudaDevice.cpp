@@ -55,6 +55,12 @@ DeviceInfo CudaDevice::GetInfo() const
     const int computeCapabilityMinor = GetAttribute(CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR);
     result.SetCudaComputeCapabilityMinor(static_cast<uint32_t>(computeCapabilityMinor));
 
+    char pciBusId[64] = {};
+    if (cuDeviceGetPCIBusId(pciBusId, static_cast<int>(sizeof(pciBusId)), m_Device) == CUDA_SUCCESS)
+    {
+        result.SetPciBusId(pciBusId);
+    }
+
     return result;
 }
 

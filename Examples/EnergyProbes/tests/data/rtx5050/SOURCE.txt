@@ -1,0 +1,10 @@
+RTX 5050 (GB207, sm_120, 20 SMs, 8 GB) runs of the 2026-12-09 handoff bundle, measured 2026-12-10 to 12-17 on another server at
+1800 MHz (NVML reads 1792; handoffs_from_different_servers/5050/rtx5050_v2_2026-12-17, HANDOFF_rtx5050_results_2026-12-17.md). Driver
+610.43.02, CUDA 13.3. "reduction" ran on its own (ValidationRed) because of the 8 GB; Unseen_* are the 14 kernels that were an unseen test
+of the 9-kernel model before they entered this fit. DRAM rows-w1 of LowRows walked 20 MiB inside the 24 MiB L2 and drew 0.04 W: the fit
+leaves it out (energy_model.py, UNMEASURABLE_SHARE). models/rtx5050.model.json is built from them:
+  build_model.py --power Probes,Lanes --add-power L1,Reuse1,Reuse2,Reuse3,LowRows
+    --counters Profile,LanesProfile,L1Profile,ReuseProfile,LowRowsProfile --calibration V --fit-kernels V
+    with V = Validation,ValidationRed,Validation2,ValidationRed2 and the 14 Unseen_* runs
+  and add_clock.py at 900, 1200, 1500 and 1950 MHz (--reference Clk1800Ref; those runs are in the folder above, clock_step8_2026-12-16/runs)
+Clk1800Gemm and DefGemm: gemm's rows of Clk1800Val and DefVal (the same configurations at 1800 MHz and at the default clock, 2026-12-17).

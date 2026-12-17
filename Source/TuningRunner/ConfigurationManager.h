@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 
@@ -20,6 +21,10 @@ public:
     ConfigurationManager();
 
     void SetSearcher(const KernelId id, std::unique_ptr<Searcher> searcher);
+    void SetScoreFunction(const KernelId id, ConfigurationData::ScoreFunction scoreFunction);
+    void ClearScoreFunction(const KernelId id);
+    Searcher* GetSearcher(const KernelId id);
+    bool HasMultipleParameterGroups(const KernelId id) const;
     void InitializeData(const Kernel& kernel, const bool isSeparateOptionsGroup = false,
         const KernelConfiguration& baseConfiguration = KernelConfiguration());
     void ClearData(const KernelId id, const bool clearSearcher = false);
@@ -36,6 +41,7 @@ public:
 private:
     std::map<KernelId, std::unique_ptr<Searcher>> m_Searchers;
     std::map<KernelId, std::unique_ptr<ConfigurationData>> m_ConfigurationData;
+    std::map<KernelId, ConfigurationData::ScoreFunction> m_ScoreFunctions;
 };
 
 } // namespace ktt

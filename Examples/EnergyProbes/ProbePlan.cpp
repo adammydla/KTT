@@ -15,6 +15,7 @@ std::vector<ProbeGroup> AllProbeGroups(const Options& options, const Hardware& h
     const uint64_t l1 = footprints.l1;
     const uint64_t l2 = footprints.l2;
     const uint64_t dram = footprints.dram;
+    const uint64_t walk = footprints.dramSharedWalk;
     const uint64_t localDram = WriteLocalFrameBytes * options.blockSize * options.blocksPerSm;
     const std::vector<uint64_t> fullRate = {100};
     const std::pair<std::string, std::vector<uint64_t>> stripes = {"GRID_STRIPES", {footprints.gridStripes}};
@@ -68,6 +69,10 @@ std::vector<ProbeGroup> AllProbeGroups(const Options& options, const Hardware& h
 
     std::vector<uint64_t> opcodes(OpcodeCount);
     std::iota(opcodes.begin(), opcodes.end(), uint64_t{1});
+    for (uint64_t opcode = OpcodeSimpleFirst; opcode <= OpcodeSimpleLast; ++opcode)
+    {
+        opcodes.push_back(opcode);
+    }
 
     return {
         {"global", "global", ProbeKernel::Global,
@@ -99,18 +104,18 @@ std::vector<ProbeGroup> AllProbeGroups(const Options& options, const Hardware& h
         {"constant", "constant", ProbeKernel::Constant, {{"CONST_BYTES", {footprints.constantL1, footprints.constantL15}}},
             {}, options.duties, true, "ld.const (one word per warp access) at the constant L1 and L1.5"},
         {"locality", "locality", ProbeKernel::Scatter,
-            {{"LOAD_OP", {LoadDefault, StoreDefault}}, {"FOOTPRINT", {l2, dram}}, {"WIDTH", {DefaultWidth}},
+            {{"LOAD_OP", {LoadDefault, StoreDefault}}, {"FOOTPRINT", {l2, walk}}, {"WIDTH", {DefaultWidth}},
                 {"RUN_BYTES", {0, 32, 128}}},
-            [dram](Values v) { return v[1] == dram || v[3] <= SectorBytes; }, options.duties, false,
+            [walk](Values v) { return v[1] == walk || v[3] <= SectorBytes; }, options.duties, false,
             "16-byte ld, st in one stream or in runs of 32 B (one sector per L2 request) and 128 B placed apart, at DRAM; "
             "stream and 32 B at L2"},
         {"sub-sector", "sub-sector", ProbeKernel::Partial,
-            {{"LOAD_OP", {LoadDefault, StoreDefault}}, {"FOOTPRINT", {l2, dram}}, {"WIDTH", {4, 8}}, {"SPREAD", {0, 1}}},
-            [dram](Values v) { return v[1] == dram || v[3] != 0; }, options.duties, false,
+            {{"LOAD_OP", {LoadDefault, StoreDefault}}, {"FOOTPRINT", {l2, walk}}, {"WIDTH", {4, 8}}, {"SPREAD", {0, 1}}},
+            [walk](Values v) { return v[1] == walk || v[3] != 0; }, options.duties, false,
             "ld, st of 4, 8 B, every thread walking a sector of its own: the sectors of a warp adjacent or scattered at DRAM, "
             "scattered at L2"},
         {"write-path", "write path", ProbeKernel::Partial,
-            {{"LOAD_OP", {LoadDefault, StoreDefault}}, {"FOOTPRINT", {l2, dram}}, {"WIDTH", {4}}, {"SPREAD", {0, 2, 1}},
+            {{"LOAD_OP", {LoadDefault, StoreDefault}}, {"FOOTPRINT", {l2, walk}}, {"WIDTH", {4}}, {"SPREAD", {0, 2, 1}},
                 {"PARTIAL_WORDS", {1, 8}}},
             {}, fullRate, false, "4-byte ld, st of 1 or 8 words of each sector, with 4, 2 or 1 sectors per L2 request, at L2, DRAM"},
         {"misaligned", "misaligned", ProbeKernel::Global,
@@ -129,8 +134,9 @@ std::vector<ProbeGroup> AllProbeGroups(const Options& options, const Hardware& h
             {{"COMPUTE_OP", {ComputeOpcode}}, {"COMPUTE_OPCODE", opcodes}, {"COMPUTE_CONSTANT", {0, 1}}},
             [](Values v) { return v[2] == 0 || v[1] <= OpcodeLastWithConstant; }, options.duties, false,
             "optional (--only opcodes): single SASS opcodes within their pipes (FADD, FMUL, FFMA and DADD, DMUL, DFMA with "
-            "three registers, IADD3, LOP3, SHF, MUFU EX2/LG2/SIN/RCP/SQRT/TANH, I2F, F2I, POPC, F2F to double and back), the first seven also with "
-            "almost constant operands; checks for tools/opcode_energy.py, not in the fit", true},
+            "three registers, IADD3, LOP3, SHF, MUFU EX2/LG2/SIN/RCP/SQRT/TANH, I2F, F2I, POPC, F2F to double and back, the first seven "
+            "also with almost constant operands; and the simple ones Blackwell runs on ALU Lite: integer and float minimum/maximum, "
+            "compare and select, additions of three and of two operands); checks for tools/opcode_energy.py, not in the fit", true},
         {"reuse", "compute", ProbeKernel::Compute,
             {{"COMPUTE_OP", {ComputeOpcode}}, {"COMPUTE_OPCODE", {3, OpcodeReuseFirst, OpcodeReuseFirst + 1, OpcodeReuseLast}}},
             {}, options.duties, false,
@@ -224,6 +230,12 @@ bool GridWalkReachesL2(const Options& options, const Hardware& hardware, const F
     return true;
 }
 
+uint64_t RowsWalk(const uint64_t footprint, const uint64_t blocks, const uint64_t workingThreadsPerBlock)
+{
+    const uint64_t threads = std::max<uint64_t>(blocks * workingThreadsPerBlock, 1);
+    return threads * FloorPowerOfTwo(std::max<uint64_t>(footprint / 4 / threads, 1)) * 4;
+}
+
 std::vector<ProbeGroup> ProbeGroups(const Options& options, const Hardware& hardware, const Footprints& footprints)
 {
     const std::vector<ProbeGroup> all = AllProbeGroups(options, hardware, footprints);
@@ -305,11 +317,29 @@ void DescribeSetup(const Hardware& hardware, const Options& options, const Footp
         << "L1 size: " << size(hardware.l1Size) << ", L2 size: " << size(hardware.l2Size)
         << (hardware.l2SegmentSize ? ", L2 segment: " + FormatBytes(hardware.l2SegmentSize.value()) : "") << "\n"
         << "Footprints: L1 " << FormatBytes(footprints.l1) << ", L2 " << FormatBytes(footprints.l2) << ", DRAM "
-        << FormatBytes(footprints.dram) << "; constant L1 " << FormatBytes(footprints.constantL1) << ", L1.5 "
+        << FormatBytes(footprints.dram) << (footprints.dramSharedWalk != footprints.dram ? " ("
+            + FormatBytes(footprints.dramSharedWalk) + " for locality, sub-sector and write-path, whose blocks share one walk)" : "")
+        << "; constant L1 " << FormatBytes(footprints.constantL1) << ", L1.5 "
         << FormatBytes(footprints.constantL15) << "\n"
         << "Stripes: the " << options.blocksPerSm << " blocks of an SM access disjoint stripes; footprints from "
         << FormatBytes(footprints.disjointFrom) << " on are split over all " << blocks << " blocks (" << footprints.gridStripes
         << " stripes, " << FormatBytes(footprints.dram / footprints.gridStripes * blocks) << " of the DRAM footprint accessed)\n";
+
+    uint64_t rowsWalk = footprints.dram;
+    for (uint64_t threads = 32; threads <= options.blockSize; threads *= 2)
+    {
+        rowsWalk = std::min(rowsWalk, RowsWalk(footprints.dram, blocks, threads));
+    }
+    std::cout << "Rows: the working threads of the rows probe walk at least " << FormatBytes(rowsWalk) << " together";
+    if (hardware.l2Size.has_value())
+    {
+        std::cout << ", " << Fixed(static_cast<double>(rowsWalk) / static_cast<double>(hardware.l2Size.value()), 1) << " times the L2";
+    }
+    std::cout << "\n";
+    if (hardware.l2Size.has_value() && rowsWalk < 2 * hardware.l2Size.value())
+    {
+        warn("the rows probe walks less than 2x the L2, its rows may be read from L2 instead of DRAM.");
+    }
 
     if (footprints.dram < footprints.disjointFrom)
     {

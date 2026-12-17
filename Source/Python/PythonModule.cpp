@@ -7,6 +7,7 @@
 namespace py = pybind11;
 
 void InitializePythonEnums(py::module_& module);
+void InitializePythonEnergy(py::module_& module);
 void InitializePythonDataHolders(py::module_& module);
 void InitializePythonSearchers(py::module_& module);
 void InitializePythonStopConditions(py::module_& module);
@@ -31,6 +32,7 @@ PYBIND11_MODULE(pyktt, module)
     module.attr("InvalidDuration") = ktt::InvalidDuration;
 
     InitializePythonEnums(module);
+    InitializePythonEnergy(module);
     InitializePythonDataHolders(module);
     InitializePythonSearchers(module);
     InitializePythonStopConditions(module);

@@ -88,8 +88,8 @@ Prediction = collections.namedtuple(
     "Prediction",
     "energy_j sd_j dynamic_j baseline_j kernel_s power_w events shares warnings label "
     "dynamic_sd_j baseline_weight clamped group unscaled_dynamic_j priced_clock_mhz temperature_known "
-    "priced_memory_clock_mhz effective_clock_mhz relative_sd subsystem_j",
-    defaults=(None, 1.0, False, None, None, None, False, None, None, None, None),
+    "priced_memory_clock_mhz effective_clock_mhz relative_sd subsystem_j clock_priced",
+    defaults=(None, 1.0, False, None, None, None, False, None, None, None, None, True),
 )
 Recommendation = collections.namedtuple(
     "Recommendation", "index contenders confident objective values sds front"
@@ -127,6 +127,12 @@ class Model:
             raise ModelError(f"{name}: events this tool does not know: {', '.join(unknown)}")
         self.unpriced = {event for event, entry in data["events"].items() if entry.get("status") == "no probe"}
         self.baseline = data["baseline"]
+        # kernels can use less (or more) than the probes' prices say: what their energy above the baseline is divided by
+        # (tools/build_model.py, from kernels left out of the fit; 2026-12-17). self.pj stay the probes' prices.
+        divisor = (data.get("kernel_correction") or {}).get("divide_by", 1.0)
+        if isinstance(divisor, bool) or not isinstance(divisor, (int, float)) or not 0 < divisor < math.inf:
+            raise ModelError(f"{name}: kernel_correction/divide_by must be a positive number, not {divisor!r}")
+        self.kernel_correction = float(divisor)
 
         # entries at the calibration memory clock (self.clocks, by SM clock) and at other memory clocks
         self.memory_clock = float(self.device.get("memory_clock_mhz") or math.nan)
@@ -198,7 +204,7 @@ class Model:
             if (sm_clock_mhz and not math.isnan(sm_clock_mhz) and sm_clock_mhz > 0
                     and not math.isnan(calibration) and calibration > 0
                     and abs(sm_clock_mhz / calibration - 1) > CLOCK_TOLERANCE):
-                return own[0], own[1], True, float(sm_clock_mhz), cal_sd, abs(sm_clock_mhz - calibration) / calibration
+                return own[0], own[1], False, float(sm_clock_mhz), cal_sd, abs(sm_clock_mhz - calibration) / calibration
             return own[0], own[1], True, calibration, cal_sd, 0.0
         points = sorted([(c, self.clock_scales[c], self.clocks[c][1],
                           cal_sd if math.isnan(self.clock_sd.get(c, math.nan)) else self.clock_sd[c])
@@ -351,7 +357,8 @@ class Model:
         memory = memory_clock_mhz if memory_clock_mhz is not None else counter_table.number(counters.get("memory_clock_mhz"))
         clock, pj, _ = self._at_clock(sm_clock_mhz, memory)
         _, _, sm_priced, priced_memory, eff_clk, base_rel_sd, extrap = self._pricing_info(sm_clock_mhz, memory)
-        parts = {name: counts[name] * pj.get(name, 0.0) * 1e-12 * scale for name in energy_events.EVENTS}
+        parts = {name: counts[name] * pj.get(name, 0.0) * 1e-12 * scale / self.kernel_correction
+                 for name in energy_events.EVENTS}
         dynamic = sum(parts.values())
         unscaled = dynamic / scale
         awake = self.baseline_w(temperature_c, sm_clock_mhz, memory) * kernel_s
@@ -442,7 +449,7 @@ class Model:
             shares=shares, warnings=warnings, label=label, dynamic_sd_j=dynamic_sd, baseline_weight=weight,
             clamped=clamped, group=group, unscaled_dynamic_j=unscaled, priced_clock_mhz=clock,
             temperature_known=temp_known, priced_memory_clock_mhz=priced_memory,
-            effective_clock_mhz=eff_clk, relative_sd=relative, subsystem_j=tuple(subsys),
+            effective_clock_mhz=eff_clk, relative_sd=relative, subsystem_j=tuple(subsys), clock_priced=sm_priced,
         )
 
     def kernel_scale(self, group, predictions, measured_dynamic_j, minimum=3):
@@ -718,15 +725,19 @@ def recommend(model, predictions, objective="energy", z=2.0, max_slowdown=None, 
                           values=values, sds=sds, front=pareto_front(predictions))
 
 
+CLOCK_BEYOND_MODEL = -2.0  # as in Tune.cpp: the SM clock of rows that ran beyond the model's clocks
+
+
 def clock_key(prediction):
     """The operating point of a prediction: (SM clock, memory clock) it is priced at."""
-    clock = getattr(prediction, "priced_clock_mhz", None)
+    clock = getattr(prediction, "priced_clock_mhz", None) if prediction.clock_priced else CLOCK_BEYOND_MODEL
     memory = getattr(prediction, "priced_memory_clock_mhz", None)
     return (0.0 if clock is None or math.isnan(clock) else clock, 0.0 if memory is None else memory)
 
 
 def point_text(key):
-    return f"{key[0]:.0f} MHz" + (f", memory {key[1]:.0f} MHz" if key[1] else "")
+    return ("clocks beyond the model" if key[0] == CLOCK_BEYOND_MODEL else f"{key[0]:.0f} MHz") + (
+        f", memory {key[1]:.0f} MHz" if key[1] else "")
 
 
 def parse_weights(text):
@@ -785,6 +796,26 @@ def lower_hull(predictions, indices):
             hull.pop()
         hull.append(i)
     return hull
+
+
+def within_the_models_clocks(model, predicted):
+    """The predictions at clocks the model prices, if there are others beyond them (as the C++ --predict and --tune): the energy of
+    those is far off, and they would win against right ones. A model has no way to compare them; a measurement has."""
+    beyond = [p for ps in predicted.values() for p in ps if not p.clock_priced]
+    total = sum(len(ps) for ps in predicted.values())
+    if not beyond or len(beyond) == total:
+        return predicted
+    low, high = (f(p.effective_clock_mhz for p in beyond) for f in (min, max))
+    known = sorted([model.clock_mhz()] + list(model.clocks))
+    print(f"NOTICE: {len(beyond)} of {total} configurations ran at {low:.0f}" + (f"-{high:.0f}" if high > low + 0.5 else "")
+          + f" MHz, but the model has prices for {known[0]:.0f}-{known[-1]:.0f} MHz only. Their predicted energy is far off, so it takes "
+          "no part in the choice; --tune-measure (EnergyProbes) compares them by measurement, tools/add_clock.py adds a clock "
+          "(--lenient: compare the predictions anyway)")
+    kept = collections.OrderedDict((kernel, [p for p in ps if p.clock_priced]) for kernel, ps in predicted.items())
+    for kernel in [k for k, ps in kept.items() if not ps]:
+        print(f"{kernel}: every configuration ran at a clock the model has no prices for; left out")
+        del kept[kernel]
+    return kept
 
 
 def program_front(predicted, weights, per_clock=True):
@@ -990,14 +1021,17 @@ def main():
         idle_note = f" (idle {model.idle_power_w():.1f} W)" if model.accounting == "above-idle" else ""
         limit_note = f"{model.power_limit_w:.0f} W" if model.power_limit_w else "none"
         print(f"Model: {model.device.get('name')} at {model.device.get('sm_clock_mhz')} MHz{added}, "
-              f"{sum(1 for v in model.pj.values() if v > 0)} priced events, relative sd of the dynamic energy "
-              f"{100 * float(model.uncertainty['dynamic_relative_sd']):.1f} %, power limit {limit_note}, "
+              f"{sum(1 for v in model.pj.values() if v > 0)} priced events, "
+              + (f"dynamic energy divided by {model.kernel_correction:.3f} (known bias), " if model.kernel_correction != 1.0 else "")
+              + f"relative sd of the dynamic energy {100 * float(model.uncertainty['dynamic_relative_sd']):.1f} %, power limit {limit_note}, "
               f"accounting {model.accounting}{idle_note}")
 
         predicted = collections.OrderedDict(
             (kernel, [model.predict(counters, seconds, temperature, clock, label, strict=not args.lenient, group=kernel,
                                     device_name=device) for label, counters, seconds, temperature, clock in configs])
             for kernel, configs in kernels.items())
+        if not args.lenient and args.objective != "time":
+            predicted = within_the_models_clocks(model, predicted)
         program_clock = choose_program_clock(predicted, args.clock_scope, parse_weights(args.program_weights))
         if len(predicted) > 1 or len({clock_key(p) for ps in predicted.values() for p in ps}) > 1:
             print_tradeoff(model, predicted, parse_weights(args.program_weights), args.clock_scope == "program", args.z)

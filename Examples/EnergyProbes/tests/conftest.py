@@ -16,7 +16,10 @@ DATA = os.path.join(HERE, "data")
 
 MODEL = os.path.join(ROOT, "models", "rtx3090.model.json")
 TURING_MODEL = os.path.join(ROOT, "models", "rtx2080ti.model.json")
+ADA_MODEL = os.path.join(ROOT, "models", "rtx4060ti.model.json")
+BLACKWELL_MODEL = os.path.join(ROOT, "models", "rtx5050.model.json")
 MT4G = os.path.join(ROOT, "models", "NVIDIA_GeForce_RTX_3090.json")
+BLACKWELL_MT4G = os.path.join(ROOT, "models", "NVIDIA_GeForce_RTX_5050.json")
 BINARY = os.environ.get("EP_BINARY", os.path.join(ROOT, "..", "..", "Build", "x86_64_Release", "EnergyProbesCuda"))
 
 MODEL_6CCD32BB = os.path.join(DATA, "model_6ccd32bb", "rtx3090_1200mhz.model.json")
@@ -28,6 +31,8 @@ OPCODE_TABLE = os.path.join(DATA, "model_6ccd32bb", "rtx3090_1200mhz.opcodes.jso
 
 TURING = os.path.join(DATA, "rtx2080ti")
 TURING_V2 = os.path.join(DATA, "rtx2080ti_v2")
+ADA = os.path.join(DATA, "rtx4060ti")
+BLACKWELL = os.path.join(DATA, "rtx5050")
 APPS = os.path.join(DATA, "apps")
 NCU_RUN = os.path.join(DATA, "ncu", "NcuProfile1")
 BUFFER = os.path.join(DATA, "buffer")
@@ -48,6 +53,13 @@ REFERENCE_POOL = ",".join(
     + [f"pool/Sweep{s}_{k}" for s in (1, 2)
        for k in ("atfconv", "bicg", "convolution", "gemm", "ktconvolution", "nbody", "pnpoly", "transpose")]
 )
+NEW_GPU_RUNS = ("--power", "Probes,Lanes", "--add-power", "L1,Reuse1,Reuse2,Reuse3,LowRows",
+                "--counters", "Profile,LanesProfile,L1Profile,ReuseProfile,LowRowsProfile")
+BLACKWELL_NINE = "Validation,ValidationRed,Validation2,ValidationRed2"
+BLACKWELL_VALIDATION = BLACKWELL_NINE + "," + ",".join(
+    "Unseen_" + k for k in ("atax1", "atfconv", "conv2d", "conv3d", "corrstd", "fdtd2d", "gesummv", "jacobi2d", "mvt2", "radixblocks",
+                            "radixoffsets", "sortreduce", "syr2k", "syrk"))
+ADA_VALIDATION = ",".join(f"Validation{n}_{s}" for n in ("", "2") for s in ("all", "heldout", "heldout2"))
 PREVIOUS_RUNS = ("--power", "Probes,Tensor1,LatSweep1,Rows1,Lanes1", "--counters", "Profile2,LanesProfile2")
 
 TENSOR_HFMA2 = "smsp__inst_executed_pipe_tensor_op_hmma_type_hfma2.sum"
@@ -166,16 +178,19 @@ def cpp_harness(tmp_path_factory):
     work = tmp_path_factory.mktemp("cpp_harness")
     source = work / "harness.cpp"
     source.write_text(r'''
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iostream>
 #include <random>
 #include <string>
 #include <vector>
 #include "Common.h"
 #include "EnergyModel.h"
+#include "ConfigurationModel.h"
 
 CounterValues ReadCounters(const char* path)
 {
@@ -260,9 +275,29 @@ int main(int argc, char** argv)
             ClockMismatch("SM", 1200, 1230, sm, 15), ClockMismatch("SM", 1200, 1185, {}, 15),
             ClockMismatch("SM", 1200, 1170, {}, 15), ClockMismatch("memory", 5001, 9751, memory, 50),
             ClockMismatch("memory", 9751, 9501, memory, 50), ClockMismatch("memory", 9751, 9250, memory, 50),
-            ClockMismatch("SM", nan, 1200, sm, 15), ClockMismatch("SM", 1200, nan, sm, 15)
+            ClockMismatch("SM", nan, 1200, sm, 15), ClockMismatch("SM", 1200, nan, sm, 15),
+            // the RTX 5050's clocks lie 7 and 8 MHz apart, and a lock of 1800 MHz reads 1792
+            ClockMismatch("SM", 1800, 1792, {1777, 1785, 1792, 1800, 1807}, 15), ClockMismatch("SM", 1800, 1777, {1777, 1785, 1792, 1800, 1807}, 15)
         };
         for (const auto& c : cases) std::printf("%d|%s\n", c.empty() ? 0 : 1, c.c_str());
+    }
+    else if (mode == "clock_priced")
+    {
+        EnergyModel model(argv[2]);
+        const EnergyPrediction p = model.Predict(ReadCounters(argv[3]), 1.0, NAN, std::atof(argv[4]), false);
+        const bool warned = std::any_of(p.warnings.cbegin(), p.warnings.cend(), [](const std::string& w) { return w.rfind("SM clock", 0) == 0; });
+        std::printf("%d %d\n", p.clockPriced ? 1 : 0, warned ? 1 : 0);
+    }
+    else if (mode == "clock_distance")
+    {
+        // the lists of --tune-clocks: which clock the counter pass takes for a model calibrated at argv[2] MHz (-1: a free clock)
+        double nearest = NAN, least = INFINITY;
+        for (int i = 3; i < argc; ++i)
+        {
+            const double distance = ClockDistance(std::atof(argv[i]), std::atof(argv[2]));
+            if (std::isnan(nearest) || distance < least) { nearest = std::atof(argv[i]); least = distance; }
+        }
+        std::printf("%g %g\n", nearest, least);
     }
     else if (mode == "window_time")
     {
@@ -272,8 +307,110 @@ int main(int argc, char** argv)
         std::printf("%.6f %.6f %.6f %.6f %.6f %.6f\n", WindowKernelS(0.07501, 0.06573, 0.0657),
             WindowKernelS(0.04403, 0.04403, 0.044005), WindowKernelS(0.70e-3, 0.68e-3, 0.1e-3), WindowKernelS(1.2e-3, 0.68e-3, 0.3e-3),
             WindowKernelS(nan, 0.01, 0.01), WindowKernelS(0.6e-3, 0.6e-3, nan));
+        std::printf("%.6f %.6f %.6f\n", LaunchKernelS(0.0287, 0.0179), LaunchKernelS(0.0179, 0.0180), LaunchKernelS(0.0179, nan));
         std::printf("%d%d%d%d%d\n", ClockMoved(1200, 1200) ? 1 : 0, ClockMoved(1200, 1220) ? 1 : 0, ClockMoved(1060, 820) ? 1 : 0,
             ClockMoved(nan, 820) ? 1 : 0, ClockMoved(1800, 1830) ? 1 : 0);
+    }
+    else if (mode == "configuration_model")
+    {
+        // stdin: length cap parameters candidates observations searches; the ranks; "candidate value" per observation; an offset per
+        // candidate; the true values. Prints every candidate's prediction; the next one without and with the offsets, after
+        // skipping the first, and for an improvement beyond 0.3; then for each search how many steps it took to find the lowest value.
+        double length = 0.0, cap = 0.0;
+        size_t parameters = 0, candidates = 0, observations = 0, searches = 0;
+        std::cin >> length >> cap >> parameters >> candidates >> observations >> searches;
+        std::vector<std::vector<float>> ranks(parameters, std::vector<float>(candidates));
+        for (auto& column : ranks) for (float& value : column) std::cin >> value;
+        ConfigurationModel model(ranks, length, cap);
+        std::string text;
+        for (size_t i = 0; i < observations; ++i)
+        {
+            size_t candidate = 0;
+            std::cin >> candidate >> text;
+            model.Add(candidate, std::strtod(text.c_str(), nullptr));
+        }
+        std::vector<double> offset(candidates), truth(candidates);
+        for (double& o : offset) { std::cin >> text; o = std::strtod(text.c_str(), nullptr); }
+        for (double& t : truth) std::cin >> t;
+        for (const auto& [mean, sd] : model.Predict()) std::printf("%.9g %.9g\n", mean, sd);
+        const size_t first = model.Next();
+        const size_t shifted = model.Next(offset);
+        const size_t exploring = model.Next({}, 0.3);
+        model.Skip(first);  // must be left out, and nothing is learned from it
+        std::printf("%zu %zu %zu %zu %zu\n", first, shifted, model.Next(), exploring, model.Observations());
+        const size_t lowest = static_cast<size_t>(std::min_element(truth.cbegin(), truth.cend()) - truth.cbegin());
+        for (size_t s = 0; s < searches; ++s)
+        {
+            std::mt19937 generator(static_cast<unsigned>(s));
+            ConfigurationModel search(ranks, length, cap);
+            while (search.Observations() < 20)
+            {
+                const size_t c = generator() % candidates;
+                if (!search.IsObserved(c)) search.Add(c, truth[c]);
+            }
+            while (!search.IsObserved(lowest))
+            {
+                const size_t c = search.Next();
+                search.Add(c, truth[c]);
+            }
+            std::printf("%zu\n", search.Observations());
+        }
+    }
+    else if (mode == "parameter_ranks")
+    {
+        const std::vector<std::vector<std::pair<std::string, std::string>>> configurations{
+            {{"A", "16"}, {"B", "1"}, {"C", "x"}, {"D", "7"}}, {{"A", "2"}, {"B", "1"}, {"C", "y"}, {"D", "7.5"}},
+            {{"A", "8"}, {"B", "1"}, {"C", "x"}, {"D", "-1"}}};
+        for (const auto& column : ParameterRanks(configurations))
+        {
+            for (const float rank : column) std::printf("%g ", rank);
+            std::printf("\n");
+        }
+    }
+    else if (mode == "measure_window")
+    {
+        // 10 ms launches at 200 W, one idle pause of 150 ms at the baseline's 115 W somewhere in a 1 s run, power samples every
+        // 20 ms: the energy above the baseline per launch, with power and wall time from the same part (MeasureWindow), and as
+        // before 2026-12-16 (power of the second half, wall time of the whole run)
+        for (double pause = -1.0; pause < 0.95; pause += pause < 0.0 ? 1.1 : 0.1)
+        {
+            MeasureWindow window(1.0);
+            double now = 0.0, mark = 0.0;
+            std::vector<std::pair<double, double>> idle;
+            do
+            {
+                if (idle.empty() && pause >= 0.0 && now >= pause)
+                {
+                    idle.emplace_back(now, now + 0.15);
+                    now += 0.15;
+                }
+                now += 0.01;
+                if (window.Launched(now)) mark = now;
+            }
+            while (!window.Done());
+            std::vector<double> t, w;
+            for (double s = 0.0; s <= now + 0.03; s += 0.02)
+            {
+                t.push_back(s);
+                w.push_back(s >= now || (!idle.empty() && s >= idle[0].first && s < idle[0].second) ? 115.0 : 200.0);
+            }
+            const double launches = static_cast<double>(window.Skipped() + window.Launches());
+            std::printf("%.3f %.17g %.17g\n", pause, (WindowMeanW(t, w, mark, now) - 115.0) * window.WallS(),
+                (WindowMeanW(t, w, now / 2.0, now) - 115.0) * now / launches);
+        }
+        // launches of 0.3, 0.6 and 1.4 s in a 1 s run: skipped, measured, wall time per launch; and a run measured whole
+        for (const double kernel : {0.3, 0.6, 1.4})
+        {
+            for (const bool skip : {true, false})
+            {
+                MeasureWindow window(1.0, skip);
+                double now = 0.0;
+                do { now += kernel; window.Launched(now); } while (!window.Done());
+                std::printf("%llu %llu %.6f ", static_cast<unsigned long long>(window.Skipped()),
+                    static_cast<unsigned long long>(window.Launches()), window.WallS());
+            }
+        }
+        std::printf("\n");
     }
     else if (mode == "power_settled")
     {

@@ -30,7 +30,7 @@ from ep_core import (  # noqa: E402,F401
 ASSUMED_RELATIVE_SD = 0.06
 UNKNOWN_TEMPERATURE_C = 5.0
 CLOCK_TOLERANCE = m.CLOCK_TOLERANCE
-MIN_DYNAMIC_SHARE = 0.05
+MIN_DYNAMIC_SHARE = m.MIN_DYNAMIC_SHARE
 
 
 def baseline_scatter(prefixes):
@@ -95,6 +95,7 @@ def tools_commit():
 def calibrate(model, prefixes, table, z=2.0, per_kernel=None):
     """Measure dynamic scatter, bias, decided-pair accuracy, and regrets on `--calibration` runs."""
     groups = []
+    fastest, baseline_shares = [], []
     clock = m.number(table.get("sm_clock_mhz"))
     off_clock = []
     low_share = 0
@@ -125,8 +126,10 @@ def calibrate(model, prefixes, table, z=2.0, per_kernel=None):
                                if m.number(r["dynamic_energy_j"]) >= MIN_DYNAMIC_SHARE * m.number(r["energy_j"])])
             low_share += len(group) - len(errors)
             baseline = np.array([m.number(r["baseline_w"]) * m.number(r["kernel_s"]) for r in group])
-            groups.append((os.path.basename(prefix), kernel, errors, predictions,
-                           np.array([m.number(r["energy_j"]) for r in group]), baseline))
+            measured = np.array([m.number(r["energy_j"]) for r in group])
+            groups.append((os.path.basename(prefix), kernel, errors, predictions, measured, baseline))
+            fastest.append(m._regret(measured, np.array([m.number(r["kernel_s"]) for r in group])))
+            baseline_shares.append(float(np.median(baseline / measured)))
 
     def pooled(selection):
         variances = [g[2].var(ddof=1) for g in selection if len(g[2]) > 2]
@@ -143,8 +146,10 @@ def calibrate(model, prefixes, table, z=2.0, per_kernel=None):
 
     decided = right_decided = undecided = right_undecided = picks = confident = worst = 0
     regrets = []
+    errors_of_total = []
     for _, _, _, predictions, measured, baseline in groups:
         totals = [p.dynamic_j + b for p, b in zip(predictions, baseline)]
+        errors_of_total.append(float(np.mean(np.abs(np.array(totals) / measured - 1))))
         for i, j in itertools.combinations(range(len(totals)), 2):
             sd = relative * math.hypot(predictions[i].dynamic_j, predictions[j].dynamic_j)
             right = (totals[i] < totals[j]) == (measured[i] < measured[j])
@@ -177,6 +182,9 @@ def calibrate(model, prefixes, table, z=2.0, per_kernel=None):
         f"the rest ordered right {100 * right_undecided / max(undecided, 1):.0f} %",
         f"  first choice: regret mean {100 * np.mean(regrets):.2f} %, max {100 * max(regrets):.1f} %; confident in "
         f"{confident} of {picks} kernel runs; with the contenders measured, max regret {100 * worst:.1f} %",
+        f"  the fastest configuration instead: regret mean {100 * np.mean(fastest):.2f} %, max {100 * max(fastest):.1f} %",
+        f"  error of the total energy: {100 * np.mean(errors_of_total):.1f} %; {100 * np.mean(baseline_shares):.0f} % of that "
+        "energy is the baseline, which is measured here",
     ]
     if between is not None:
         lines.append(f"  bias between kernels: sd {100 * between:.1f} % (pairs of configurations of different kernels are "
@@ -205,6 +213,10 @@ def calibrate(model, prefixes, table, z=2.0, per_kernel=None):
             "pairs_undecided_right": right_undecided / max(undecided, 1),
             "regret_mean": float(np.mean(regrets)),
             "regret_max": float(max(regrets)),
+            "regret_fastest_mean": float(np.mean(fastest)),
+            "regret_fastest_max": float(max(fastest)),
+            "total_error": float(np.mean(errors_of_total)),
+            "baseline_share": float(np.mean(baseline_shares)),
             "z": z,
             "left_out_off_clock": len(off_clock),
             "clock_tolerance": CLOCK_TOLERANCE,
@@ -329,6 +341,11 @@ def main():
         },
     }
 
+    left_out, own_correction = {}, {}
+    if kernels:
+        left_out = m.leave_kernels_out(probes, kernels, args.kernel_weight)
+        data["kernel_correction"], own_correction = m.kernel_correction(probes, kernels, left_out, args.kernel_weight)
+
     imma, tensor = data["events"]["inst tensor imma"], data["events"]["inst tensor"]
     if imma["status"] == "no probe" and tensor["status"] == "fitted":
         data["events"]["inst tensor imma"] = {"pj": tensor["pj"], "status": "as inst tensor"}
@@ -355,11 +372,14 @@ def main():
     if kernels:
         print(f"  joint fit with {data['fit']['kernels']['configurations']} configurations of {len(kernels)} kernels "
               f"(weight {args.kernel_weight:g}); probe median error {100 * data['fit']['median_abs_error']:.1f} %")
+    if left_out:
+        print("  " + m.describe_correction(data["kernel_correction"]))
 
     if calibration:
         per_kernel = {}
-        for kernel, prices in (m.leave_kernels_out(probes, kernels, args.kernel_weight) if kernels else {}).items():
+        for kernel, prices in left_out.items():
             variant = copy.deepcopy(data)
+            variant["kernel_correction"]["divide_by"] = own_correction[kernel]
             for name, entry in variant["events"].items():
                 if entry["status"] in ("fitted", "zero"):
                     entry["pj"] = float(prices[name])
@@ -368,7 +388,8 @@ def main():
             per_kernel[kernel] = energy_predictor.Model(variant)
         uncertainty, lines = calibrate(energy_predictor.Model(data), calibration, table, per_kernel=per_kernel)
         if per_kernel:
-            lines.insert(0, "Uncertainty from kernels predicted by a fit without them (leave one kernel out):")
+            lines.insert(0, "Uncertainty from kernels predicted by a fit without them (leave one kernel out)"
+                         + (", corrected by the bias of the others:" if data["kernel_correction"]["divide_by"] != 1.0 else ":"))
         data["uncertainty"].update(uncertainty, assumed=False)
         print("\n".join(lines))
     else:

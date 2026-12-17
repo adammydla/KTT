@@ -7,6 +7,7 @@
 #include <functional>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <set>
@@ -23,6 +24,7 @@
 #include "EnergyModel.h"
 #include "EnergyTuner.h"
 #include "GpuSession.h"
+#include "ModelSearcher.h"
 #include "Modes.h"
 #include "NvmlMonitor.h"
 #include "Options.h"
@@ -55,6 +57,11 @@ struct KernelRows
     std::string kernel;
     std::vector<TuneRow*> rows;
     std::vector<EnergyPrediction> predictions;
+    // Some rows ran at a clock beyond the model's (EnergyPrediction::clockPriced) and others did not: only the latter are compared
+    // by their prediction. The others can still win when they are measured.
+    bool pricedOnly = false;
+
+    bool InChoice(const size_t i) const { return !pricedOnly || predictions[i].clockPriced; }
 };
 
 bool Contains(const std::vector<size_t>& indices, const size_t index)
@@ -125,6 +132,7 @@ void PrintComputation(const KernelRows& k, const EnergyRecommendation& choice)
 // An operating point: SM clock (--tune-clocks), memory clock (--tune-memory-clocks), power limit (--tune-power-limits);
 // 0 where a row has none. A row is a (configuration, point) pair, labelled with its point.
 using Point = std::tuple<double, double, double>;
+constexpr double ClockBeyondModel = -2.0;  // --predict: the SM clock of rows that ran beyond the model's clocks (-1: a free clock)
 
 double Zero(const double value)
 {
@@ -146,7 +154,7 @@ std::string PointText(const Point& point)
     }
     else if (std::get<0>(point) < 0.0)
     {
-        add("free SM clock");
+        add(std::get<0>(point) == ClockBeyondModel ? "clocks beyond the model" : "free SM clock");
     }
     if (std::get<1>(point) > 0.0)
     {
@@ -202,7 +210,13 @@ void PrintClocks(const KernelRows& k, const std::vector<double>& values, const s
         }
         if (best == k.rows.size())
         {
-            std::cout << "    " << std::left << std::setw(26) << PointText(clock) << std::right << "  (no admissible configuration)\n";
+            bool beyond = false;
+            for (size_t i = 0; i < k.rows.size(); ++i)
+            {
+                beyond = beyond || (ClockKey(*k.rows[i]) == clock && !k.InChoice(i));
+            }
+            std::cout << "    " << std::left << std::setw(26) << PointText(clock) << std::right
+                << (beyond ? "  (no prices for this clock)\n" : "  (no admissible configuration)\n");
             continue;
         }
         const EnergyPrediction& p = k.predictions[best];
@@ -525,7 +539,8 @@ Measured MeasureCandidates(const EnergyModel& model, KernelRows& k, const Energy
             gapBelowBaselineW).energyJ;
         std::cout << "    " << std::setw(10) << Text(row.measuredJ, 4) << std::setw(8) << Fixed(row.measuredPowerW, 1)
             << std::setw(10) << Text(row.measuredS * 1e3, 4) << std::setw(9)
-            << Fixed(100.0 * (atMeasurement / row.measuredJ - 1.0), 1) << " %  " << row.configuration << ClockLabel(row)
+            << (k.InChoice(i) ? Fixed(100.0 * (atMeasurement / row.measuredJ - 1.0), 1) : "no") << (k.InChoice(i) ? " %  " : "    ")
+            << row.configuration << ClockLabel(row)
             << "  (" << Role(choice, fastest, extra, i) << ")\n";
         result.rows.push_back(i);
     }
@@ -681,6 +696,7 @@ struct ProgramClock
     Point clock{};
     std::vector<size_t> picks;         // per kernel state (states without a choice: unused), the row at this clock
     std::string missing;               // a kernel without an admissible pair at this clock
+    bool beyond = false;               // the model has no prices for it: never chosen by prediction; picks are each kernel's fastest
     double energyJ = 0.0;
     double timeS = 0.0;
     double value = NaN;
@@ -709,7 +725,7 @@ size_t BestAt(const KernelState& s, const Point& clock)
     size_t best = s.k.rows.size();
     for (size_t i = 0; i < s.k.rows.size(); ++i)
     {
-        if (ClockKey(*s.k.rows[i]) == clock
+        if (ClockKey(*s.k.rows[i]) == clock && s.k.InChoice(i)
             && (best == s.k.rows.size() || s.k.predictions[i].energyJ < s.k.predictions[best].energyJ))
         {
             best = i;
@@ -718,16 +734,33 @@ size_t BestAt(const KernelState& s, const Point& clock)
     return best;
 }
 
+// The kernel's fastest row at a point the model has no prices for (k.rows.size(): it ran within the model's clocks there, or not at
+// all). Such a clock is far above the model's, often at the power limit, where the lowest energy follows the shortest time.
+size_t FastestBeyond(const KernelRows& k, const Point& clock)
+{
+    size_t fastest = k.rows.size();
+    for (size_t i = 0; i < k.rows.size(); ++i)
+    {
+        if (ClockKey(*k.rows[i]) == clock && !k.InChoice(i)
+            && (fastest == k.rows.size() || k.predictions[i].kernelS < k.predictions[fastest].kernelS))
+        {
+            fastest = i;
+        }
+    }
+    return fastest;
+}
+
 // The kernel's choice among some of its rows (the others are not admissible), with its Pareto front among them.
 EnergyRecommendation RecommendAmong(const EnergyModel& model, KernelState& s, const std::vector<size_t>& among,
-    const Options& options)
+    const Options& options, const double maxSlowdown = NaN, const double maxEnergyIncrease = NaN)
 {
     std::vector<EnergyPrediction> subset;
     for (const size_t i : among)
     {
         subset.push_back(s.k.predictions[i]);
     }
-    const EnergyRecommendation sub = model.Recommend(subset, ObjectiveOf(options.objective), options.contenderSd);
+    const EnergyRecommendation sub = model.Recommend(subset, ObjectiveOf(options.objective), options.contenderSd, maxSlowdown,
+        maxEnergyIncrease);
     EnergyRecommendation full;
     full.index = among[sub.index];
     full.values.assign(s.k.rows.size(), NaN);
@@ -788,6 +821,7 @@ size_t ChooseProgramClock(const EnergyModel& model, const std::vector<KernelStat
             if (pick == states[s].k.rows.size())
             {
                 p.missing = states[s].k.kernel;
+                p.beyond = FastestBeyond(states[s].k, clock) < states[s].k.rows.size();
                 break;
             }
             p.picks[s] = pick;
@@ -869,7 +903,8 @@ void PrintProgram(const std::vector<KernelState>& states, const std::vector<Prog
         std::cout << "    " << std::left << std::setw(26) << PointText(p.clock) << std::right;
         if (std::isnan(p.value))
         {
-            std::cout << "  (" << p.missing << " has no admissible configuration at this clock)\n";
+            std::cout << (p.beyond ? "  (the model has no prices for this clock" + std::string(p.candidate ? "; measured below)\n"
+                : "; --tune-measure contenders compares it)\n") : "  (" + p.missing + " has no admissible configuration at this clock)\n");
             continue;
         }
         std::cout << std::setw(11) << Text(p.timeS * 1e3, 4) << std::setw(12) << Text(p.energyJ, 4) << std::setw(10)
@@ -965,9 +1000,11 @@ size_t MeasuredProgramClock(const std::vector<KernelState>& states, std::vector<
     {
         const ProgramClock& p = programs[c];
         std::cout << "    " << std::left << std::setw(26) << PointText(p.clock) << std::right << std::setw(11)
-            << Text(p.measuredS * 1e3, 4) << std::setw(12)
-            << Text(p.measuredJ, 4) << std::setw(9) << Fixed(100.0 * (p.energyJ / p.measuredJ - 1.0), 1) << " %"
-            << (c == final ? "  [final]" : "") << (c == chosen ? "  (the model's choice)" : "") << "\n";
+            << Text(p.measuredS * 1e3, 4) << std::setw(12) << Text(p.measuredJ, 4) << std::setw(9)
+            << (p.beyond ? std::string("no") : Fixed(100.0 * (p.energyJ / p.measuredJ - 1.0), 1)) << (p.beyond ? "  " : " %")
+            << (c == final ? "  [final]" : "") << (c == chosen ? "  (the model's choice)" : "")
+            << (p.beyond ? "  (against the model's choice: " + Fixed(100.0 * (p.measuredJ / programs[chosen].measuredJ - 1.0), 1)
+                + " % energy, " + Fixed(100.0 * (p.measuredS / programs[chosen].measuredS - 1.0), 1) + " % time)" : std::string()) << "\n";
     }
     if (final != chosen)
     {
@@ -986,12 +1023,14 @@ void WriteProgram(const std::string& file, const std::vector<ProgramClock>& prog
     for (size_t c = 0; c < programs.size(); ++c)
     {
         const ProgramClock& p = programs[c];
+        const auto predicted = [&p](const double value) { return CsvValue(std::isnan(p.value) ? NaN : value, 12); };
         output << CsvValue(std::get<0>(p.clock)) << "," << CsvValue(std::get<1>(p.clock)) << "," << CsvValue(std::get<2>(p.clock))
-            << "," << CsvValue(p.energyJ, 12) << "," << CsvValue(p.sdJ, 12) << ","
-            << CsvValue(p.timeS, 12) << "," << CsvValue(p.value, 12) << "," << CsvValue(p.diffSd, 12) << ","
+            << "," << predicted(p.energyJ) << "," << predicted(p.sdJ) << "," << predicted(p.timeS) << "," << predicted(p.value) << ","
+            << predicted(p.diffSd) << ","
             << (c == chosen ? "best" : p.contender ? "contender" : "") << "," << CsvValue(p.measuredJ, 12) << ","
             << CsvValue(p.measuredS, 12) << "," << (c == final && !std::isnan(p.measuredJ) ? "final" : "") << ","
-            << CsvText(p.missing.empty() ? "" : p.missing + " has no admissible configuration") << "\n";
+            << CsvText(p.beyond ? "no prices for this clock" : p.missing.empty() ? "" : p.missing + " has no admissible configuration")
+            << "\n";
     }
 }
 
@@ -1069,7 +1108,7 @@ std::vector<ProgramPoint> ProgramFront(const std::vector<KernelState>& states, c
             std::vector<size_t> rows;
             for (size_t i = 0; i < states[s].k.rows.size(); ++i)
             {
-                if (!perClock || ClockKey(*states[s].k.rows[i]) == clock)
+                if ((!perClock || ClockKey(*states[s].k.rows[i]) == clock) && states[s].k.InChoice(i))
                 {
                     rows.push_back(i);
                 }
@@ -1302,6 +1341,71 @@ void MeasureFront(std::vector<KernelState>& states, const std::vector<ProgramPoi
     std::cout << "Wrote " << file << "\n";
 }
 
+// Whether some rows ran within the model's clocks and others beyond them; says so.
+bool PricesOnlySome(const EnergyModel& model, std::vector<TuneRow>& rows)
+{
+    size_t beyond = 0;
+    size_t within = 0;
+    double low = std::numeric_limits<double>::infinity();
+    double high = 0.0;
+    for (const auto& row : rows)
+    {
+        if (row.predicted && !row.prediction.clockPriced)
+        {
+            ++beyond;
+            low = std::min(low, row.prediction.effectiveClockMHz);
+            high = std::max(high, row.prediction.effectiveClockMHz);
+        }
+        else if (row.predicted)
+        {
+            ++within;
+        }
+    }
+    if (beyond == 0 || within == 0)
+    {
+        return false;
+    }
+    for (auto& row : rows)
+    {
+        if (row.predicted && !row.prediction.clockPriced)
+        {
+            AppendNote(row.note, "beyond the model's clocks");
+        }
+    }
+    std::vector<double> known = model.AddedClocksMHz();
+    known.push_back(model.ClockMHz());
+    const auto [lowest, highest] = std::minmax_element(known.cbegin(), known.cend());
+    std::cout << "NOTICE: " << beyond << " of " << beyond + within << " configurations ran at " << Fixed(low, 0)
+        << (high > low + 0.5 ? "-" + Fixed(high, 0) : std::string()) << " MHz, but the model has prices for " << Fixed(*lowest, 0) << "-"
+        << Fixed(*highest, 0) << " MHz only. Their predicted energy is far off, so it takes no part in the choice; "
+        << "--tune-measure compares them by measurement, tools/add_clock.py adds a clock (--lenient: compare the predictions anyway)\n";
+    return true;
+}
+
+// The picks of a point the model has no prices for: every kernel's fastest configuration there, also where a kernel ran within the
+// model's clocks. False if a kernel has none.
+bool PickFastestBeyond(const std::vector<KernelState>& states, ProgramClock& p)
+{
+    for (size_t s = 0; s < states.size(); ++s)
+    {
+        const KernelRows& k = states[s].k;
+        size_t fastest = k.rows.size();
+        for (size_t i = 0; i < k.rows.size() && states[s].recommended; ++i)
+        {
+            if (ClockKey(*k.rows[i]) == p.clock && (fastest == k.rows.size() || k.predictions[i].kernelS < k.predictions[fastest].kernelS))
+            {
+                fastest = i;
+            }
+        }
+        if (states[s].recommended && fastest == k.rows.size())
+        {
+            return false;
+        }
+        p.picks[s] = states[s].recommended ? fastest : 0;
+    }
+    return true;
+}
+
 int Report(const EnergyModel& fileModel, std::vector<TuneRow>& rows, const Options& options, const std::string& file,
     const Measure& measure = {}, const double gapBelowBaselineW = 0.0)
 {
@@ -1316,8 +1420,9 @@ int Report(const EnergyModel& fileModel, std::vector<TuneRow>& rows, const Optio
         added += (added.empty() ? " (added clocks: " : ", ") + Fixed(mhz, 0);
     }
     std::cout << "\nModel: " << model.DeviceName() << " at " << Fixed(model.ClockMHz(), 0) << " MHz"
-        << (added.empty() ? "" : added + " MHz)") << ", relative sd of the dynamic energy "
-        << Fixed(100.0 * model.RelativeSd(), 1) << " %, power limit "
+        << (added.empty() ? "" : added + " MHz)")
+        << (model.KernelCorrection() != 1.0 ? ", dynamic energy divided by " + Fixed(model.KernelCorrection(), 3) + " (known bias)"
+            : std::string()) << ", relative sd of the dynamic energy " << Fixed(100.0 * model.RelativeSd(), 1) << " %, power limit "
         << (std::isnan(model.PowerLimitW()) ? std::string("none") : Fixed(model.PowerLimitW(), 0) + " W")
         << ", accounting " << options.accounting
         << (model.Accounting() == EnergyAccounting::AboveIdle ? " (idle " + Fixed(model.IdlePowerW(), 1) + " W)" : "") << "\n";
@@ -1344,6 +1449,11 @@ int Report(const EnergyModel& fileModel, std::vector<TuneRow>& rows, const Optio
             AppendNote(row.note, error.what());
         }
     }
+    // the shortest time needs no prices
+    const bool byTimeAlone = ObjectiveOf(options.objective) == EnergyObjective::Time && std::isnan(maxEnergyIncrease);
+    const bool pricedOnly = !options.lenient && !byTimeAlone && PricesOnlySome(model, rows);
+    const bool compareBeyond = static_cast<bool>(measure) && std::isnan(maxSlowdown) && std::isnan(maxEnergyIncrease);
+
     for (const auto& [name, count] : options.programWeights)
     {
         if (std::find(kernels.cbegin(), kernels.cend(), name) == kernels.cend())
@@ -1360,6 +1470,7 @@ int Report(const EnergyModel& fileModel, std::vector<TuneRow>& rows, const Optio
     {
         KernelState s;
         s.k.kernel = kernel;
+        s.k.pricedOnly = pricedOnly;
         for (auto& row : rows)
         {
             if (row.kernel == kernel)
@@ -1390,16 +1501,24 @@ int Report(const EnergyModel& fileModel, std::vector<TuneRow>& rows, const Optio
                 const auto noted = std::find_if(s.all.cbegin(), s.all.cend(), [](const TuneRow* row) { return !row->note.empty(); });
                 throw std::runtime_error(noted != s.all.cend() ? (*noted)->note : "no configuration has a time and counters");
             }
-            s.own = model.Recommend(s.k.predictions, ObjectiveOf(options.objective), options.contenderSd, maxSlowdown,
-                maxEnergyIncrease);
+            std::vector<size_t> among;
+            for (size_t i = 0; i < s.k.rows.size(); ++i)
+            {
+                if (s.k.InChoice(i))
+                {
+                    among.push_back(i);
+                }
+            }
+            if (among.empty())
+            {
+                throw std::runtime_error("every configuration ran at a clock the model has no prices for");
+            }
+            s.own = RecommendAmong(model, s, among, options, maxSlowdown, maxEnergyIncrease);
             s.recommended = true;
             s.choice = s.own;
-            s.fastestPair = static_cast<size_t>(std::min_element(s.k.predictions.cbegin(), s.k.predictions.cend(),
-                [](const EnergyPrediction& a, const EnergyPrediction& b) { return a.kernelS < b.kernelS; })
-                - s.k.predictions.cbegin());
+            s.fastestPair = *std::min_element(among.cbegin(), among.cend(), [&s](const size_t a, const size_t b)
+                { return s.k.predictions[a].kernelS < s.k.predictions[b].kernelS; });
             s.fastest = s.fastestPair;
-            s.front = ParetoFront(s.k.predictions);
-            s.steps = ParetoSteps(model, s.k.predictions, s.front, options.contenderSd);
         }
         catch (const std::exception& error)
         {
@@ -1440,6 +1559,11 @@ int Report(const EnergyModel& fileModel, std::vector<TuneRow>& rows, const Optio
         {
             programChosen = true;
             tradeRows = TradeRows(front);
+            // points the model cannot price are compared by measuring every kernel's fastest configuration there
+            for (ProgramClock& p : programs)
+            {
+                p.candidate = p.beyond && compareBeyond && PickFastestBeyond(states, p);
+            }
             if (plain)
             {
                 // the lowest energy: the clock of ChooseProgramClock, the front's point at that clock
@@ -1521,6 +1645,13 @@ int Report(const EnergyModel& fileModel, std::vector<TuneRow>& rows, const Optio
                 {
                     state.extra.push_back(programs[c].picks[s]);
                 }
+                for (const ProgramClock& p : programs)
+                {
+                    if (p.beyond && p.candidate)
+                    {
+                        state.extra.push_back(p.picks[s]);
+                    }
+                }
             }
         }
     }
@@ -1537,6 +1668,14 @@ int Report(const EnergyModel& fileModel, std::vector<TuneRow>& rows, const Optio
     const uint64_t scaleConfigs = options.tuneScaleConfigs.value_or(options.tune.size() > 1 ? 8 : 0);
     for (auto& s : states)
     {
+        for (const Point& clock : programChosen || !compareBeyond || !s.recommended ? std::set<Point>{} : allClocks)
+        {
+            const size_t fastest = FastestBeyond(s.k, clock);
+            if (fastest < s.k.rows.size())
+            {
+                s.extra.push_back(fastest);
+            }
+        }
         std::cout << "\n" << s.k.kernel << ": " << s.k.rows.size() << " of " << s.all.size()
             << (s.pairs ? " (configuration, clock) pairs" : " configurations") << " predicted, objective " << options.objective
             << (programChosen && s.recommended ? ", at the program's point " + PointText(programs[programChoice].clock) : "")
@@ -1548,8 +1687,9 @@ int Report(const EnergyModel& fileModel, std::vector<TuneRow>& rows, const Optio
         }
         if (s.budget > 0)
         {
-            std::cout << "  " << s.budget << " not profiled: slower than the " << options.counterBudget << " profiled "
-                << "(--counter-budget)\n";
+            std::cout << "  " << s.budget << " not profiled: " << (options.counterOrder == "guided" && !s.pairs
+                ? "they promise less than the " : "slower than the ") << options.counterBudget
+                << " profiled (--counter-budget)\n";
         }
         if (!s.recommended)
         {
@@ -1726,9 +1866,13 @@ int RunPredict(const Options& options)
     // point) pair
     std::set<double> clocks;
     std::set<double> memories;
+    const auto clockOf = [&model](const TuneRow& row)
+    {
+        return model.Predict({}, 1.0, NaN, row.smClockMHz, false).clockPriced ? model.PricedClockMHz(row.smClockMHz) : ClockBeyondModel;
+    };
     for (const auto& row : rows)
     {
-        clocks.insert(model.PricedClockMHz(row.smClockMHz));
+        clocks.insert(clockOf(row));
         if (row.memoryClockMHz > 0.0)
         {
             memories.insert(std::round(row.memoryClockMHz));
@@ -1738,7 +1882,7 @@ int RunPredict(const Options& options)
     {
         for (auto& row : rows)
         {
-            row.tuneClockMHz = model.PricedClockMHz(row.smClockMHz);
+            row.tuneClockMHz = clockOf(row);
             row.tuneMemoryClockMHz = memories.size() > 1 && row.memoryClockMHz > 0.0 ? std::round(row.memoryClockMHz) : NaN;
         }
     }
@@ -1827,9 +1971,8 @@ int RunTune(const Options& options)
     const double preferredMemory = std::isnan(model.MemoryClockMHz()) ? 0.0 : model.MemoryClockMHz();
     const auto score = [&](const Point& p)
     {
-        return (std::get<0>(p) == model.ClockMHz() ? 0 : 4)
-            + (std::get<1>(p) == 0.0 || std::abs(std::get<1>(p) / preferredMemory - 1.0) <= 0.01 ? 0 : 2)
-            + (std::get<2>(p) == *std::max_element(limitList.cbegin(), limitList.cend()) ? 0 : 1);
+        return std::make_tuple(ClockDistance(std::get<0>(p), model.ClockMHz()), ClockDistance(std::get<1>(p), preferredMemory),
+            std::get<2>(p) == *std::max_element(limitList.cbegin(), limitList.cend()) ? 0 : 1);
     };
     const Point counterPoint = *std::min_element(points.cbegin(), points.cend(),
         [&](const Point& a, const Point& b) { return score(a) < score(b); });
@@ -1880,7 +2023,10 @@ int RunTune(const Options& options)
             throw std::runtime_error("--tune-clocks, --tune-memory-clocks and --tune-power-limits need the NVML monitor, which "
                 "could not be opened");
         }
-        const double restore = !std::isnan(options.expectedSmClockMHz) ? options.expectedSmClockMHz : model.ClockMHz();
+        // back to --expect-clock, else to the calibration clock as --tune-clocks writes it (1800, not the 1792 NVML reads)
+        const double restore = !std::isnan(options.expectedSmClockMHz) ? options.expectedSmClockMHz
+            : std::get<0>(counterPoint) > 0.0 && ClockDistance(std::get<0>(counterPoint), model.ClockMHz()) == 0.0
+            ? std::get<0>(counterPoint) : model.ClockMHz();
         std::cout << "Operating points: " << points.size() << " (SM clock x memory clock x power limit); timing at each, "
             << "counters once at " << PointText(counterPoint) << (clocks.empty() ? std::string() : "; the SM clock set with "
             + (options.clockCommand.empty() ? std::string("NVML (reset at exit)") : "--clock-command (back to "
@@ -1906,14 +2052,13 @@ int RunTune(const Options& options)
     if (monitor != nullptr)
     {
         NvmlMonitor* const nvml = monitor.get();
-        const uint64_t traceMs = options.traceIntervalMs;
-        meter.start = [nvml, traceMs, count = 0]() mutable { nvml->Start("tune " + std::to_string(++count), traceMs); };
+        meter = MonitorMeter(*nvml, [count = 0]() mutable { return "tune " + std::to_string(++count); }, options.traceIntervalMs);
         meter.stop = [nvml, buffer, warned = false]() mutable
         {
             const TraceSummary trace = nvml->Stop();
             if (buffer && trace.bufferSamples < MinBufferSamples && !warned)
             {
-                std::cout << "WARNING: " << trace.bufferSamples << " NVML buffer samples in the second half of a "
+                std::cout << "WARNING: " << trace.bufferSamples << " NVML buffer samples in the measured part of a "
                     << "measurement; it uses nvmlDeviceGetPowerUsage instead, which needs --validate-ms 4000\n";
                 warned = true;
             }
@@ -1923,7 +2068,10 @@ int RunTune(const Options& options)
     meter.baselineW = [model, &memoryNowMHz](const double temperatureC, const double smClockMHz)
         { return model.BaselineW(temperatureC, smClockMHz, memoryNowMHz); };
     EnergyTuner energyTuner(tuner, meter);
+    const double kttOverheadS = MeasureKttOverhead(tuner, energyTuner);
 
+    // all kernels first, so that missing host memory for their data shows before any timing
+    std::vector<ktt::KernelId> kernelIds;
     for (const auto& name : options.tune)
     {
         const ValidationKernel kernel = AddValidationKernel(tuner, name, kernelPrefix + "../Examples/");
@@ -1935,8 +2083,12 @@ int RunTune(const Options& options)
         {
             energyTuner.AddKernel(name, kernel.kernel, kernel.definition, kernel.compilerOptions);
         }
-        // either searcher times a space no larger than the count whole (KTT builds the space when tuning starts)
-        if (options.tuneSearch == "mcmc")
+        // every searcher times a space no larger than the count whole (KTT builds the space when tuning starts)
+        if (options.tuneSearch == "model")
+        {
+            tuner.SetSearcher(kernel.kernel, std::make_unique<ModelSearcher>());
+        }
+        else if (options.tuneSearch == "mcmc")
         {
             tuner.SetSearcher(kernel.kernel, std::make_unique<ktt::McmcSearcher>());
         }
@@ -1944,20 +2096,18 @@ int RunTune(const Options& options)
         {
             tuner.SetSearcher(kernel.kernel, std::make_unique<ktt::RandomSearcher>());
         }
+        kernelIds.push_back(kernel.kernel);
+    }
+    for (size_t i = 0; i < options.tune.size(); ++i)
+    {
         const auto timingStart = std::chrono::steady_clock::now();
-        energyTuner.TimeConfigurations(name, timedCount);
-        const uint64_t space = tuner.GetConfigurationsCount(kernel.kernel);
-        std::cout << name << ": " << space << " configurations in its space, " << std::min(space, timedCount) << " timed ("
-            << (timedCount >= space ? "all" : options.tuneSearch) << ") in "
+        energyTuner.TimeConfigurations(options.tune[i], timedCount);
+        const uint64_t space = tuner.GetConfigurationsCount(kernelIds[i]);
+        std::cout << options.tune[i] << ": " << space << " configurations in its space, " << std::min(space, timedCount)
+            << " timed (" << (timedCount >= space ? "all" : options.tuneSearch) << ") in "
             << Fixed(std::chrono::duration<double>(std::chrono::steady_clock::now() - timingStart).count(), 1) << " s\n";
     }
 
-    if (options.tuneMeasure != "none")
-    {
-        const ValidationKernel gap = AddValidationKernel(tuner, LaunchGapKernel, kernelPrefix + "../Examples/");
-        energyTuner.AddKernel(LaunchGapKernel, gap.kernel, gap.definition, gap.compilerOptions);
-        energyTuner.TimeConfigurations(LaunchGapKernel, 1);
-    }
     energyTuner.SetClockFree(std::get<0>(counterPoint) < 0.0);
     if (sustained(counterPoint))
     {
@@ -2033,12 +2183,17 @@ int RunTune(const Options& options)
             !options.tuneMemoryClocksMHz.empty());
         pruning.powerDrop = options.pruneMode == "power" ? PowerDrop : NaN;
         pruning.budget = options.counterBudget;
+        pruning.guided = options.counterOrder == "guided";
+        pruning.launchOverheadS = std::isnan(kttOverheadS) ? pruning.launchOverheadS
+            : std::max(2.0 * kttOverheadS, CounterPruning::MinLaunchOverheadS);
         pruning.maxSlowdown = options.maxSlowdownPct.has_value() ? options.maxSlowdownPct.value() / 100.0 : NaN;
         pruning.otherClocks = points.size() > 1 ? &otherClocks : nullptr;
         pruning.perClock = points.size() > 1 && options.clockScope == "program";
         if (pruning.objective != EnergyObjective::Time && pruning.margin >= 0.0)
         {
-            std::cout << "Counter pass: fastest first; a configuration predicted from its time alone to be more than "
+            std::cout << "Counter pass: " << (pruning.guided && points.size() == 1 ? "the " + std::to_string(
+                CounterPruning::GuidedAfter) + " fastest, then those that promise the lowest " + options.objective : "fastest first")
+                << "; a configuration predicted from its time alone to be more than "
                 << Fixed(100.0 * pruning.margin, 1) << " % above the best " << options.objective << " so far is not "
                 << "profiled (--prune " << options.pruneMode << (options.pruneMode == "power" ? ": the lowest average power "
                 "so far, less " + Fixed(100.0 * PowerDrop, 0) + " %, times its time" : ": the baseline times its time")
@@ -2050,6 +2205,14 @@ int RunTune(const Options& options)
     const auto countersStart = std::chrono::steady_clock::now();
     std::vector<TuneRow> rows = energyTuner.CollectCounters(model.Counters(), options.outputPrefix, pruning);
     const double countersS = std::chrono::duration<double>(std::chrono::steady_clock::now() - countersStart).count();
+    // the empty kernel (MeasureKttOverhead) only serves the power measurements
+    std::optional<TuneRow> gapRow;
+    const auto gapAt = std::find_if(rows.begin(), rows.end(), [](const TuneRow& r) { return r.kernel == LaunchGapKernel; });
+    if (gapAt != rows.end())
+    {
+        gapRow = std::move(*gapAt);
+        rows.erase(gapAt);
+    }
     const auto profiledRows = std::count_if(rows.cbegin(), rows.cend(), [](const TuneRow& r)
         { return !r.counters.empty() || (!r.launches.empty() && !r.launches.front().counters.empty()); });
     std::cout << "Counter pass: " << profiledRows << " of " << rows.size() << " configurations profiled in " << Fixed(countersS, 1)
@@ -2059,7 +2222,7 @@ int RunTune(const Options& options)
         const size_t counted = rows.size();
         for (size_t i = 0; i < counted; ++i)
         {
-            setFields(rows[i], rows[i].kernel == LaunchGapKernel ? Point{} : counterPoint);
+            setFields(rows[i], counterPoint);
         }
         for (auto& other : otherClocks)
         {
@@ -2111,7 +2274,7 @@ int RunTune(const Options& options)
             const TuneRow* heat = nullptr;
             for (const auto& r : rows)
             {
-                if (r.kernel != LaunchGapKernel && r.kernelS > 0.0 && (heat == nullptr || r.kernel == heat->kernel)
+                if (r.kernelS > 0.0 && (heat == nullptr || r.kernel == heat->kernel)
                     && (ClockKey(r) == Point{} || ClockKey(r) == counterPoint)
                     && (heat == nullptr || r.kernelS < heat->kernelS))
                 {
@@ -2131,8 +2294,7 @@ int RunTune(const Options& options)
                     << " C\n";
             }
         }
-        const auto gapRow = std::find_if(rows.begin(), rows.end(), [](const TuneRow& r) { return r.kernel == LaunchGapKernel; });
-        if (gapRow != rows.end())
+        if (gapRow.has_value())
         {
             energyTuner.MeasurePower(*gapRow, seconds);
             if (gapRow->measuredPowerW > 0.0)
@@ -2144,7 +2306,6 @@ int RunTune(const Options& options)
                 std::cout << "Power between launches: " << Text(gapRow->measuredPowerW, 4) << " W, " << Text(below, 3)
                     << " W below the model's baseline\n";
             }
-            rows.erase(gapRow);
         }
         measure = [&energyTuner, &clockSwitch, seconds](TuneRow& row)
         {

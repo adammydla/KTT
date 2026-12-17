@@ -6,6 +6,7 @@
 #include <Tuner.h>
 
 #include <Api/Searcher/DeterministicSearcher.h>
+#include <Api/Searcher/EnergyGuidedSearcher.h>
 #include <Api/Searcher/McmcSearcher.h>
 #include <Api/Searcher/RandomSearcher.h>
 
@@ -20,3 +21,12 @@
 #include <Api/ComputeInterface.h>
 
 #include <Api/Configuration/PreciseMeasurementParameters.h>
+
+#include <Api/Energy/EnergyObjective.h>
+#include <Api/Energy/HardwareOperatingPoint.h>
+#include <Api/Energy/HardwareController.h>
+#include <Api/Energy/EnergyPrediction.h>
+#include <Api/Energy/EnergyModel.h>
+#include <Api/Energy/EnergyTuningParameters.h>
+#include <Api/Energy/EnergyReport.h>
+#include <Api/Energy/ProgramEnergyResult.h>

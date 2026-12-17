@@ -84,7 +84,7 @@ CudaEngine::CudaEngine(const DeviceIndex deviceIndex, const uint32_t queueCount)
 #endif // KTT_PROFILING_CUPTI
 
 #if defined(KTT_POWER_USAGE_NVML)
-    m_PowerManager = std::make_unique<NvmlPowerManager>(*m_Context, m_DeviceIndex);
+    m_PowerManager = std::make_unique<NvmlPowerManager>(*m_Context, m_DeviceIndex, m_DeviceInfo.GetPciBusId());
 #endif // KTT_POWER_USAGE_NVML
 }
 
@@ -142,7 +142,7 @@ CudaEngine::CudaEngine(const ComputeApiInitializer& initializer, std::vector<Que
 #endif // KTT_PROFILING_CUPTI
 
 #if defined(KTT_POWER_USAGE_NVML)
-    m_PowerManager = std::make_unique<NvmlPowerManager>(*m_Context, m_DeviceIndex);
+    m_PowerManager = std::make_unique<NvmlPowerManager>(*m_Context, m_DeviceIndex, m_DeviceInfo.GetPciBusId());
 #endif // KTT_POWER_USAGE_NVML
 }
 
@@ -216,31 +216,33 @@ ComputeActionId CudaEngine::RunKernelAsync(const KernelComputeData& data, const 
     const auto& stream = *m_Streams[queueId];
     timer.Stop();
 
+    bool inLauncherProfiling = false;
+#if defined(KTT_PROFILING_CUPTI)
+    inLauncherProfiling = (m_LauncherCuptiPass != nullptr);
+#endif // KTT_PROFILING_CUPTI
+    const bool allowPreciseTiming = !inLauncherProfiling && preciseParams.has_value();
+
 #if defined(KTT_POWER_USAGE_NVML)
-    // Power measurement is available - use full functionality
+    const bool collectPerLaunchPower = !inLauncherProfiling && powerMeasurementAllowed
+        && (m_Configuration.GetPowerCollectionMode() == PowerCollectionMode::PerLaunch);
     std::unique_ptr<NvmlPowerSubscription> subscription;
     std::vector<uint32_t> sumPwr;
     std::vector<double> sumTemp;
     std::vector<uint32_t> sumSMFreq;
     std::vector<uint32_t> sumMemFreq;
     std::vector<int32_t> sumFanSpeed;
-    if (powerMeasurementAllowed) {
+    if (collectPerLaunchPower) {
         subscription = std::make_unique<NvmlPowerSubscription>(*m_PowerManager);
-        //uint64_t energyBegin = m_PowerManager->GetTotalDeviceEnergy();
     }
-    // Robust power measurement timer - only used when preciseParams is provided
     Timer pwrTimer;
-    if (powerMeasurementAllowed && preciseParams.has_value())
+    if (collectPerLaunchPower && allowPreciseTiming)
     {
         pwrTimer.Start();
     }
-    
+
     auto action = kernel->Launch(stream, data.GetGlobalSize(), data.GetLocalSize(), arguments, sharedMemorySize);
-    // Track number of iterations for power measurement (default: 1 for simple measurement)
     int consideredIters = 1;
-    // Robust power measurement - run kernel multiple times until power stabilizes
-    // This is only done when powerMeasurementAllowed and preciseParams is provided
-    if (powerMeasurementAllowed && preciseParams.has_value())
+    if (collectPerLaunchPower && allowPreciseTiming)
     {
         action->WaitForFinish();
         std::vector<ktt::Nanoseconds> durationSamples;
@@ -249,14 +251,13 @@ ComputeActionId CudaEngine::RunKernelAsync(const KernelComputeData& data, const 
         unsigned long long execs = 1;
         bool looping = true;
         const auto& params = preciseParams.value();
-        
-        // Collect first power sample after initial kernel execution
+
         sumPwr.push_back(m_PowerManager->GetPowerUsage());
         sumTemp.push_back(m_PowerManager->GetTemperature());
         sumSMFreq.push_back(m_PowerManager->GetSMFrequency());
         sumMemFreq.push_back(m_PowerManager->GetMemoryFrequency());
         sumFanSpeed.push_back(m_PowerManager->GetFanSpeed());
-        
+
         while (looping) {
             auto a = kernel->Launch(stream, data.GetGlobalSize(), data.GetLocalSize(), arguments, sharedMemorySize);
             a->WaitForFinish();
@@ -268,21 +269,15 @@ ComputeActionId CudaEngine::RunKernelAsync(const KernelComputeData& data, const 
             sumFanSpeed.push_back(m_PowerManager->GetFanSpeed());
             execs++;
 
-            // decide whether loop or stop
-            // While we haven't reached minTime OR we have fewer than 2 considered iterations,
-            // we increment consideredIters and continue looping
             if ((pwrTimer.GetCheckpointTime() < (unsigned long)params.minTimeMs * (unsigned long)1000000) || (consideredIters < 2)) {
                 consideredIters++;
             }
             else {
-                // the smallest amount of time already passed, check whether we are over the maximal budget
                 if (pwrTimer.GetCheckpointTime() > (unsigned long)params.maxTimeMs * (unsigned long)1000000) {
                     Logger::LogWarning("The power measuring budget has been exhausted without reaching target precision.");
                     looping = false;
                 }
                 else {
-                    // check whether we are precise enough
-                    // Only check the last 'consideredIters' samples for stability
                     looping = false;
                     int powerAverage = std::accumulate(sumPwr.cend()-consideredIters, sumPwr.cend(), 0) / consideredIters;
                     for (auto i = sumPwr.cend()-consideredIters; i != sumPwr.cend(); i++) {
@@ -293,33 +288,46 @@ ComputeActionId CudaEngine::RunKernelAsync(const KernelComputeData& data, const 
             }
         }
         pwrTimer.Stop();
-        // pwrTimer starts before the first kernel launch (line ~225), so the recorded
-        // overhead includes the initial execution and first NVML sample collection in
-        // addition to the stabilization while-loop. This is intentional: the entire
-        // precise-measurement block is treated as overhead.
         action->IncreasePreciseMeasurementOverhead(pwrTimer.GetElapsedTime());
 
-        // Calculate duration and standard deviation using utility methods
         const auto measurementResult = PreciseMeasurementParameters::ComputeDurationAndStdev(
             durationSamples, params.durationCalculationMethod);
-        
+
         action->SetDurationFromMultirun(measurementResult.duration);
         action->SetDurationStdev(measurementResult.standardDeviation);
 
         Logger::LogInfo("Power has been measured from " + std::to_string(consideredIters) + " kernel runs (out of " + std::to_string(execs) + " runs)");
     }
+    else if (collectPerLaunchPower)
+    {
+        action->WaitForFinish();
+        sumPwr.push_back(m_PowerManager->GetPowerUsage());
+        sumTemp.push_back(m_PowerManager->GetTemperature());
+        sumSMFreq.push_back(m_PowerManager->GetSMFrequency());
+        sumMemFreq.push_back(m_PowerManager->GetMemoryFrequency());
+        sumFanSpeed.push_back(m_PowerManager->GetFanSpeed());
+    }
+    else if (allowPreciseTiming)
+    {
+        Timer preciseMeasurementTimer;
+        preciseMeasurementTimer.Start();
+        const auto& params = preciseParams.value();
+        const auto result = MeasurementUtility::ExecuteWithStableTiming(
+            [&]() -> Nanoseconds {
+                auto a = kernel->Launch(stream, data.GetGlobalSize(), data.GetLocalSize(), arguments, sharedMemorySize);
+                a->WaitForFinish();
+                return a->GetDuration();
+            },
+            params,
+            "CUDA");
 
-    if (powerMeasurementAllowed) {
-        // Simple power measurement (single execution) - used when preciseParams is NOT provided
-        if (!preciseParams.has_value())
-        {
-            action->WaitForFinish();
-            sumPwr.push_back(m_PowerManager->GetPowerUsage());
-            sumTemp.push_back(m_PowerManager->GetTemperature());
-            sumSMFreq.push_back(m_PowerManager->GetSMFrequency());
-            sumMemFreq.push_back(m_PowerManager->GetMemoryFrequency());
-            sumFanSpeed.push_back(m_PowerManager->GetFanSpeed());
-        }
+        action->SetDurationFromMultirun(result.duration);
+        action->SetDurationStdev(result.standardDeviation);
+        preciseMeasurementTimer.Stop();
+        action->IncreasePreciseMeasurementOverhead(preciseMeasurementTimer.GetElapsedTime());
+    }
+
+    if (collectPerLaunchPower) {
         const uint32_t powerUsage = static_cast<uint32_t>(std::accumulate(sumPwr.cend()-consideredIters, sumPwr.cend(), 0)) / static_cast<uint32_t>(consideredIters);
         action->SetPowerUsage(powerUsage);
         const double temperature = std::accumulate(sumTemp.cend()-consideredIters, sumTemp.cend(), 0) / static_cast<double>(consideredIters);
@@ -328,7 +336,6 @@ ComputeActionId CudaEngine::RunKernelAsync(const KernelComputeData& data, const 
         action->SetSMFrequency(smFrequency);
         const uint32_t memFrequency = static_cast<uint32_t>(std::accumulate(sumMemFreq.cend()-consideredIters, sumMemFreq.cend(), 0)) / static_cast<uint32_t>(consideredIters);
         action->SetMemoryFrequency(memFrequency);
-        // Calculate average fan speed (if first sample is -1, fan speed is not supported)
         int32_t fanSpeed = -1;
         if (!sumFanSpeed.empty() && sumFanSpeed[0] != -1)
         {
@@ -340,7 +347,7 @@ ComputeActionId CudaEngine::RunKernelAsync(const KernelComputeData& data, const 
     // Power measurement is NOT available - use preciseParams for stable timing only
     auto action = kernel->Launch(stream, data.GetGlobalSize(), data.GetLocalSize(), arguments, sharedMemorySize);
     
-    if (preciseParams.has_value())
+    if (allowPreciseTiming)
     {
         Timer preciseMeasurementTimer;
         preciseMeasurementTimer.Start();
@@ -591,6 +598,127 @@ bool CudaEngine::IsProfilingActive() const
 void CudaEngine::SetProfiling(const bool profiling)
 {
     m_Configuration.SetProfiling(profiling);
+}
+
+void CudaEngine::SetPowerCollectionMode(const PowerCollectionMode mode)
+{
+    m_Configuration.SetPowerCollectionMode(mode);
+}
+
+PowerCollectionMode CudaEngine::GetPowerCollectionMode() const
+{
+#ifdef KTT_POWER_USAGE_NVML
+    return m_Configuration.GetPowerCollectionMode();
+#else
+    return PowerCollectionMode::Disabled;
+#endif // KTT_POWER_USAGE_NVML
+}
+
+bool CudaEngine::SupportsPowerWindowMeasurement() const
+{
+#ifdef KTT_POWER_USAGE_NVML
+    return true;
+#else
+    return false;
+#endif // KTT_POWER_USAGE_NVML
+}
+
+EnergyMeasurement CudaEngine::MeasurePowerWindow([[maybe_unused]] const std::function<uint64_t()>& runBatch,
+    [[maybe_unused]] const double minSeconds)
+{
+#ifdef KTT_POWER_USAGE_NVML
+    if (!m_PowerManager)
+    {
+        throw KttException("NVML power manager is not initialized");
+    }
+    return m_PowerManager->MeasureWindow(runBatch, minSeconds);
+#else
+    throw KttException("Support for NVML power measurement is not included in this build of KTT");
+#endif // KTT_POWER_USAGE_NVML
+}
+
+DeviceTelemetrySnapshot CudaEngine::QueryDeviceTelemetry() const
+{
+#ifdef KTT_POWER_USAGE_NVML
+    return m_PowerManager ? m_PowerManager->QueryTelemetry() : DeviceTelemetrySnapshot{};
+#else
+    return {};
+#endif // KTT_POWER_USAGE_NVML
+}
+
+bool CudaEngine::SupportsLauncherProfiling() const
+{
+#ifdef KTT_PROFILING_CUPTI
+    return true;
+#else
+    return false;
+#endif // KTT_PROFILING_CUPTI
+}
+
+void CudaEngine::BeginLauncherProfiling([[maybe_unused]] const uint32_t maxRanges)
+{
+#ifdef KTT_PROFILING_CUPTI
+    AbortLauncherProfiling();
+    m_CuptiInstances.clear();
+    m_Context->Synchronize();
+    const auto configuration = m_MetricInterface->CreateMetricConfiguration(maxRanges);
+    m_LauncherCuptiInstance = std::make_unique<CuptiInstance>(*m_Context, configuration);
+#else
+    throw KttException("Whole-launcher CUPTI profiling is not included in this build of KTT");
+#endif // KTT_PROFILING_CUPTI
+}
+
+void CudaEngine::BeginLauncherProfilingPass()
+{
+#ifdef KTT_PROFILING_CUPTI
+    if (!m_LauncherCuptiInstance)
+    {
+        throw KttException("Cannot begin launcher profiling pass before BeginLauncherProfiling()");
+    }
+    m_Context->Synchronize();
+    m_LauncherCuptiPass = std::make_unique<CuptiPass>(*m_LauncherCuptiInstance);
+#else
+    throw KttException("Whole-launcher CUPTI profiling is not included in this build of KTT");
+#endif // KTT_PROFILING_CUPTI
+}
+
+bool CudaEngine::EndLauncherProfilingPass()
+{
+#ifdef KTT_PROFILING_CUPTI
+    if (!m_LauncherCuptiInstance)
+    {
+        throw KttException("Cannot end launcher profiling pass without an active launcher session");
+    }
+    m_Context->Synchronize();
+    m_LauncherCuptiPass.reset();
+    return m_LauncherCuptiInstance->IsDataReady();
+#else
+    throw KttException("Whole-launcher CUPTI profiling is not included in this build of KTT");
+#endif // KTT_PROFILING_CUPTI
+}
+
+std::vector<std::unique_ptr<KernelProfilingData>> CudaEngine::FinishLauncherProfiling()
+{
+#ifdef KTT_PROFILING_CUPTI
+    if (!m_LauncherCuptiInstance)
+    {
+        throw KttException("Cannot finish launcher profiling without an active launcher session");
+    }
+    m_LauncherCuptiPass.reset();
+    auto data = m_MetricInterface->GenerateProfilingDataPerRange(m_LauncherCuptiInstance->GetConfiguration());
+    m_LauncherCuptiInstance.reset();
+    return data;
+#else
+    throw KttException("Whole-launcher CUPTI profiling is not included in this build of KTT");
+#endif // KTT_PROFILING_CUPTI
+}
+
+void CudaEngine::AbortLauncherProfiling()
+{
+#ifdef KTT_PROFILING_CUPTI
+    m_LauncherCuptiPass.reset();
+    m_LauncherCuptiInstance.reset();
+#endif // KTT_PROFILING_CUPTI
 }
 
 TransferActionId CudaEngine::UploadArgument(KernelArgument& kernelArgument, const QueueId queueId)

@@ -37,6 +37,8 @@ struct ProbeGroup
 
 uint64_t GridWalkPerSm(uint64_t footprint, uint64_t multiprocessors, uint64_t blocksPerSm, uint64_t sectorsPerBlock);
 bool GridWalkReachesL2(const Options& options, const Hardware& hardware, const Footprints& footprints);
+// What the rows probe walks of its footprint: every working thread a row of its own, of a power of two of words (kernels/Latency.cu).
+uint64_t RowsWalk(uint64_t footprint, uint64_t blocks, uint64_t workingThreadsPerBlock);
 std::vector<ProbeGroup> ProbeGroups(const Options& options, const Hardware& hardware, const Footprints& footprints);
 const std::vector<std::string>& ProbeGroupNames();
 size_t Configurations(const ProbeGroup& group);

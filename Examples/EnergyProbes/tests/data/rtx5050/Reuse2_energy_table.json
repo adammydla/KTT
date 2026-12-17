@@ -1,0 +1,21 @@
+{
+ "baseline": {"mean_temperature_c":52.5,"mean_w":46.35030526315794,"runs":2,"slope_w_per_c":0.0},
+ "board": {"clock_policy_ms_during_run":{"board-limit":0.0,"hw-power-brake":0.0,"hw-thermal":0.0,"reliability":0.0,"sw-power-cap":0.0,"sw-thermal":0.0},"ecc_enabled":null,"memory_power_w":null,"memory_temperature_c":null,"nvlink_low_power":null,"power_profiles_enforced":null,"power_profiles_requested":null,"power_smoothing_enabled":null},
+ "compute_capability": "12.0",
+ "cuda_context": {"generic_compression_supported":true,"l2_fetch_granularity_bytes":64,"l2_persisting_set_aside_bytes":4718592},
+ "device": "NVIDIA GeForce RTX 5050",
+ "fit_min_duty_pct": 25,
+ "fits": [
+  {"duties":"100/25","fixed_w":-0.5154243901788558,"footprint_bytes":0,"level":"compute","operation":"opcode-ffma-reuse1","pj_per_access":6.152137225495708,"r2":null,"width_bytes":0},
+  {"duties":"100/25","fixed_w":-0.4861815830662053,"footprint_bytes":0,"level":"compute","operation":"opcode-ffma-reuse2","pj_per_access":5.76601566951005,"r2":null,"width_bytes":0},
+  {"duties":"100/25","fixed_w":-0.3790527537084394,"footprint_bytes":0,"level":"compute","operation":"opcode-ffma-rr","pj_per_access":7.409447290377947,"r2":null,"width_bytes":0},
+  {"duties":"100/25","fixed_w":-0.3977528241685562,"footprint_bytes":0,"level":"compute","operation":"opcode-ffma-same","pj_per_access":7.011068936698381,"r2":null,"width_bytes":0}
+ ],
+ "idle": [
+  {"label":"idle-noctx","memory_clock_mhz":810.0,"power_w":12.184691489361681,"sm_clock_mhz":1792.0,"temperature_c":44.51063829787234},
+  {"label":"idle-start","memory_clock_mhz":8373.857142857143,"power_w":40.584365079365206,"sm_clock_mhz":1792.0,"temperature_c":46.883597883597886},
+  {"label":"idle-end","memory_clock_mhz":8174.968085106383,"power_w":41.887085106382976,"sm_clock_mhz":1792.0,"temperature_c":50.558510638297875}
+ ],
+ "provenance": {"cuda_driver_version":"13.3","driver_version":"610.43.02","power_limit_w":130.0,"serial":"0","uuid":"GPU-59133419-e20f-cf99-6ff7-79de695357cc"},
+ "sm_clock_mhz": 1792.0
+}

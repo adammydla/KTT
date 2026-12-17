@@ -1,10 +1,18 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 
 #include <Api/ComputeApiInitializer.h>
+#include <Api/Energy/EnergyModel.h>
+#include <Api/Energy/EnergyObjective.h>
+#include <Api/Energy/EnergyPrediction.h>
+#include <Api/Energy/EnergyReport.h>
+#include <Api/Energy/EnergyTuningParameters.h>
+#include <Api/Energy/HardwareController.h>
+#include <Api/Energy/ProgramEnergyResult.h>
 #include <ComputeEngine/ComputeApi.h>
 #include <ComputeEngine/ComputeEngine.h>
 #include <Kernel/KernelManager.h>
@@ -78,6 +86,8 @@ public:
         const std::vector<BufferOutputDescriptor>& output);
     void SetProfiling(const bool flag);
     bool GetProfiling();
+    void SetPowerCollectionMode(const PowerCollectionMode mode);
+    PowerCollectionMode GetPowerCollectionMode() const;
     void SetValidationMethod(const ValidationMethod method, const double toleranceThreshold);
     void SetValidationMode(const ValidationMode mode);
     void SetValidationRange(const ArgumentId& id, const size_t range);
@@ -97,6 +107,21 @@ public:
         const bool recomputeReference, const std::optional<PreciseMeasurementParameters>& preciseParams = std::nullopt);
     std::vector<KernelResult> SimulateKernelTuning(const KernelId id, const std::vector<KernelResult>& results,
         std::unique_ptr<StopCondition> stopCondition);
+    void SetEnergyModel(const EnergyModel& model);
+    void SetEnergyModel(const std::string& modelPath);
+    bool HasEnergyModel() const;
+    const EnergyModel& GetEnergyModel() const;
+    EnergyReport TuneEnergy(const KernelId id, const KernelDimensions& dimensions, std::unique_ptr<StopCondition> stopCondition,
+        const EnergyTuningParameters& params, const std::optional<PreciseMeasurementParameters>& preciseParams = std::nullopt);
+    EnergyReport TuneEnergyOptions(const KernelId id, const KernelConfiguration& baseConfiguration,
+        const KernelDimensions& dimensions, std::unique_ptr<StopCondition> stopCondition,
+        const EnergyTuningParameters& params, const std::optional<PreciseMeasurementParameters>& preciseParams = std::nullopt);
+    EnergyReport SimulateEnergyTuning(const KernelId id, const std::vector<KernelResult>& results,
+        std::unique_ptr<StopCondition> stopCondition, const EnergyTuningParameters& params);
+    void SetHardwareController(std::shared_ptr<HardwareController> controller);
+    std::shared_ptr<HardwareController> GetHardwareController() const;
+    ProgramEnergyResult TuneProgramEnergy(const std::vector<ProgramKernelSpec>& kernels,
+        const EnergyTuningParameters& params);
     void SetSearcher(const KernelId id, std::unique_ptr<Searcher> searcher);
     void InitializeConfigurationData(const KernelId id);
     void ClearConfigurationData(const KernelId id);
@@ -106,6 +131,8 @@ public:
     std::string GetKernelSource(const KernelId id, const KernelConfiguration& configuration) const;
     std::string GetKernelDefinitionSource(const KernelDefinitionId id, const KernelConfiguration& configuration) const;
     KernelResult GetBestResult(const std::vector<KernelResult>& results) const;
+    KernelResult GetBestResult(const std::vector<KernelResult>& results, const EnergyTradeoffPolicy& policy) const;
+    std::vector<ParetoPoint> GetParetoFront(const std::vector<KernelResult>& results, const double z = 2.0) const;
 
     // Result printing
     static void SetTimeUnit(const TimeUnit unit);
@@ -144,6 +171,8 @@ private:
     std::unique_ptr<ComputeEngine> m_ComputeEngine;
     std::unique_ptr<KernelRunner> m_KernelRunner;
     std::unique_ptr<TuningRunner> m_TuningRunner;
+    std::optional<EnergyModel> m_EnergyModel;
+    std::shared_ptr<HardwareController> m_HardwareController = std::make_shared<NoOpHardwareController>();
 
     void InitializeComputeEngine(const PlatformIndex platform, const DeviceIndex device, const ComputeApi api, const uint32_t queueCount);
     void InitializeComputeEngine(const ComputeApi api, const ComputeApiInitializer& initializer, std::vector<QueueId>& assignedQueueIds);

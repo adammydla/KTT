@@ -97,6 +97,7 @@ void InitializePythonEnums(py::module_& module)
 
     py::enum_<ktt::OutputFormat>(module, "OutputFormat")
         .value("JSON", ktt::OutputFormat::JSON)
+        .value("JSON_T4", ktt::OutputFormat::JSON_T4)
         .value("XML", ktt::OutputFormat::XML);
 
     py::enum_<ktt::ParameterValueType>(module, "ParameterValueType")

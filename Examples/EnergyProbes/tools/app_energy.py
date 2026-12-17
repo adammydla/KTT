@@ -871,7 +871,7 @@ def score_app(name, run, model, app_model, opcode_table=None, model_baseline=Fal
                 executed[opcode] = executed.get(opcode, 0.0) + scale * count
             if opcode_table:
                 opcode_j += scale * opcode_correction_j(profiled["opcode_modifiers"], opcode_table,
-                                                        profiled.get("opcode_threads"))
+                                                        profiled.get("opcode_threads")) / model.kernel_correction
             k = per_kernel.setdefault(short_name(op_name),
                                       {"launches": 0, "time_s": 0.0, "energy_j": 0.0, "dynamic_j": 0.0})
             k["launches"] += 1

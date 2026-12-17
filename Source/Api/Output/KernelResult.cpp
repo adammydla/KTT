@@ -1,5 +1,8 @@
+#include <cmath>
+#include <limits>
+
 #include <Api/Output/KernelResult.h>
-#include "KernelResult.h"
+#include <Api/KttException.h>
 
 namespace ktt
 {
@@ -415,6 +418,116 @@ void KernelResult::TransferPowerData(const KernelResult& previousResult)
             m_Results[i].SetFanSpeed(
                 previousResult.GetResults()[i].GetFanSpeed());
     }
+}
+
+void KernelResult::SetComputationProfilingData(const size_t index, std::unique_ptr<KernelProfilingData> data)
+{
+    if (index >= m_Results.size())
+    {
+        throw KttException("ComputationResult index out of bounds in SetComputationProfilingData: " + std::to_string(index));
+    }
+    m_Results[index].SetProfilingData(std::move(data));
+}
+
+void KernelResult::SetEnergyPrediction(const EnergyPrediction& prediction)
+{
+    m_EnergyPrediction = prediction;
+}
+
+void KernelResult::ClearEnergyPrediction()
+{
+    m_EnergyPrediction.reset();
+}
+
+bool KernelResult::HasEnergyPrediction() const
+{
+    return m_EnergyPrediction.has_value();
+}
+
+const EnergyPrediction& KernelResult::GetEnergyPrediction() const
+{
+    if (!HasEnergyPrediction())
+    {
+        throw KttException("Energy prediction can only be retrieved after prior check that it exists");
+    }
+    return *m_EnergyPrediction;
+}
+
+void KernelResult::SetEnergyMeasurement(const EnergyMeasurement& measurement)
+{
+    m_EnergyMeasurement = measurement;
+}
+
+bool KernelResult::HasEnergyMeasurement() const
+{
+    return m_EnergyMeasurement.has_value();
+}
+
+const EnergyMeasurement& KernelResult::GetEnergyMeasurement() const
+{
+    if (!HasEnergyMeasurement())
+    {
+        throw KttException("Energy measurement can only be retrieved after prior check that it exists");
+    }
+    return *m_EnergyMeasurement;
+}
+
+void KernelResult::SetOperatingPoint(const HardwareOperatingPoint& operatingPoint)
+{
+    m_OperatingPoint = operatingPoint;
+}
+
+const HardwareOperatingPoint& KernelResult::GetOperatingPoint() const
+{
+    return m_OperatingPoint;
+}
+
+double KernelResult::GetEffectiveEnergyJ() const
+{
+    if (m_EnergyMeasurement.has_value() && m_EnergyMeasurement->IsValid())
+    {
+        return m_EnergyMeasurement->energyJ;
+    }
+    if (m_EnergyPrediction.has_value() && std::isfinite(m_EnergyPrediction->energyJ))
+    {
+        return m_EnergyPrediction->energyJ;
+    }
+
+    double measuredSum = 0.0;
+    bool hasMeasured = false;
+    for (const auto& comp : m_Results)
+    {
+        if (comp.HasMeasuredEnergyData() && std::isfinite(comp.GetMeasuredEnergyJ()))
+        {
+            measuredSum += comp.GetMeasuredEnergyJ();
+            hasMeasured = true;
+        }
+    }
+    if (hasMeasured)
+    {
+        return measuredSum;
+    }
+
+    double polledSum = 0.0;
+    bool hasPolled = false;
+    for (const auto& comp : m_Results)
+    {
+        if (comp.HasPowerData())
+        {
+            const double e = comp.GetEnergyConsumption();
+            if (std::isfinite(e))
+            {
+                polledSum += e;
+                hasPolled = true;
+            }
+        }
+    }
+    if (hasPolled)
+    {
+        return polledSum;
+    }
+
+    return std::numeric_limits<double>::quiet_NaN();
 }
 
 } // namespace ktt

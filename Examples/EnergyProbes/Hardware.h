@@ -33,6 +33,7 @@ struct Footprints
     uint64_t l1 = 0;
     uint64_t l2 = 0;
     uint64_t dram = 0;
+    uint64_t dramSharedWalk = 0;  // DRAM footprint of the probes whose blocks share one walk: locality, sub-sector, write-path
     uint64_t gridStripes = 1;
     uint64_t disjointFrom = 0;
     uint64_t constantL1 = 0;

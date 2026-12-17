@@ -23,6 +23,8 @@
 #define OPCODE_INTEGER (COMPUTE_OPCODE >= 7 && COMPUTE_OPCODE <= 9)
 #define OPCODE_MUFU (COMPUTE_OPCODE >= 10 && COMPUTE_OPCODE <= 15)
 #define OPCODE_REUSE (COMPUTE_OPCODE >= 20 && COMPUTE_OPCODE <= 22)
+#define OPCODE_SIMPLE (COMPUTE_OPCODE >= 23 && COMPUTE_OPCODE <= 28)
+#define OPCODE_SIMPLE_FLOAT (COMPUTE_OPCODE == 24 || COMPUTE_OPCODE == 26)
 
 #if COMPUTE_OP == 5
 #if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 800
@@ -169,17 +171,19 @@ extern "C" __global__ void probeCompute(u32* __restrict__ sink, u64* __restrict_
     const float c = __uint_as_float(operandC);
     SEED_CHAOTIC_F32(value, INDEXED_VALUES);
 #elif COMPUTE_OP == 17
-#if COMPUTE_OPCODE < 1 || COMPUTE_OPCODE > 22
-#error "COMPUTE_OPCODE must be 1-22"
+#if COMPUTE_OPCODE < 1 || COMPUTE_OPCODE > 28
+#error "COMPUTE_OPCODE must be 1-28"
 #endif
-#if OPCODE_FLOAT || OPCODE_MUFU || COMPUTE_OPCODE == 17 || COMPUTE_OPCODE == 19 || OPCODE_REUSE
+#if OPCODE_FLOAT || OPCODE_MUFU || COMPUTE_OPCODE == 17 || COMPUTE_OPCODE == 19 || OPCODE_REUSE || OPCODE_SIMPLE_FLOAT
     float value[COMPUTE_CHAINS];
     const float c = __uint_as_float(operandC);
 #elif OPCODE_DOUBLE
     double value[COMPUTE_CHAINS];
 #else
     u32 value[COMPUTE_CHAINS];
+#if !OPCODE_SIMPLE
     const u32 a = operandA;
+#endif
 #endif
 #if OPCODE_FLOAT || OPCODE_DOUBLE
 #if OPCODE_FLOAT
@@ -225,6 +229,29 @@ extern "C" __global__ void probeCompute(u32* __restrict__ sink, u64* __restrict_
             addend[i][j] = __uint_as_float(ThroughMemory(slot, __float_as_uint(baseAddend[j])));
         }
         value[i] = __uint_as_float((0x3f800000u | (mix(seed + i) >> 10)) & payloadMask);
+    }
+#elif OPCODE_SIMPLE
+    // below[k] < above[j] for all k and j: minima and maxima take turns, so every one of them changes the value to another operand;
+    // the compares see values on both sides of theirs
+#if OPCODE_SIMPLE_FLOAT
+    float below[OPCODE_OPERANDS], above[OPCODE_OPERANDS];
+#else
+    u32 below[OPCODE_OPERANDS], above[OPCODE_OPERANDS];
+#endif
+    for (int k = 0; k < OPCODE_OPERANDS; ++k)
+    {
+        const u32 bits = mix(seed + 64 + k) & payloadMask;
+#if OPCODE_SIMPLE_FLOAT
+        below[k] = -__uint_as_float(0x3f800000u | (bits >> 9));
+        above[k] = __uint_as_float(0x3f800000u | (mix(bits) >> 9));
+#else
+        below[k] = bits >> 1;
+        above[k] = mix(bits) | 0x80000000u;
+#endif
+    }
+    for (int i = 0; i < COMPUTE_CHAINS; ++i)
+    {
+        value[i] = above[i];
     }
 #elif OPCODE_INTEGER
     u32 operand[OPCODE_OPERANDS];
@@ -349,7 +376,7 @@ extern "C" __global__ void probeCompute(u32* __restrict__ sink, u64* __restrict_
 #elif COMPUTE_OPCODE == 3 || COMPUTE_OPCODE == 6
                     value[i] = fma(value[i], factor[k], addend[k]);
 #elif COMPUTE_OPCODE == 7
-                    value[i] += operand[k];
+                    value[i] = Opaque(value[i] + operand[k]);  // CUDA 13.3 adds a chain's operands once, outside the loop, if it can
 #elif COMPUTE_OPCODE == 8
                     value[i] ^= operand[k];
 #elif COMPUTE_OPCODE == 9
@@ -369,6 +396,17 @@ extern "C" __global__ void probeCompute(u32* __restrict__ sink, u64* __restrict_
                     value[i] = fmaf(value[i], factor[0][k / 4], addend[i][k / 4]);
 #elif COMPUTE_OPCODE == 22
                     value[i] = fmaf(value[i], factor[0][k / 4], addend[0][k / 4]);
+#elif COMPUTE_OPCODE == 23
+                    value[i] = u % 2 == 0 ? min(value[i], below[k]) : max(value[i], above[k]);
+#elif COMPUTE_OPCODE == 24
+                    value[i] = u % 2 == 0 ? fminf(value[i], below[k]) : fmaxf(value[i], above[k]);
+#elif COMPUTE_OPCODE == 25 || COMPUTE_OPCODE == 26
+                    value[i] = value[i] < (k % 2 == 0 ? below[k] : above[k]) ? above[(k + 5) % OPCODE_OPERANDS]
+                        : below[(k + 11) % OPCODE_OPERANDS];
+#elif COMPUTE_OPCODE == 27
+                    value[i] = Opaque(Opaque(value[i] + below[k]) + above[k]);
+#elif COMPUTE_OPCODE == 28
+                    value[i] = u % 2 == 0 ? value[i] + below[k] : value[i] ^ above[k];  // in turns, so that they cannot be merged
 #elif COMPUTE_OPCODE == 19
                     value[i] = fmaf(value[i], value[i], c);
                     {
@@ -443,11 +481,11 @@ extern "C" __global__ void probeCompute(u32* __restrict__ sink, u64* __restrict_
 #elif COMPUTE_OP == 9
     REDUCE_XOR(COMPUTE_CHAINS, __float_as_uint(copies[i]));
 #elif COMPUTE_OP == 17
-#if OPCODE_FLOAT || OPCODE_REUSE
+#if OPCODE_FLOAT || OPCODE_REUSE || OPCODE_SIMPLE_FLOAT
     REDUCE_XOR(COMPUTE_CHAINS, __float_as_uint(value[i]));
 #elif OPCODE_DOUBLE
     REDUCE_XOR(COMPUTE_CHAINS, static_cast<u32>(__double_as_longlong(value[i])));
-#elif OPCODE_INTEGER
+#elif OPCODE_INTEGER || OPCODE_SIMPLE
     REDUCE_XOR(COMPUTE_CHAINS, value[i]);
 #else
     REDUCE_XOR(COMPUTE_CHAINS, folded[i]);

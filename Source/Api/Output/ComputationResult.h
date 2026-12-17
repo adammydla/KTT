@@ -106,6 +106,12 @@ public:
       */
     void SetDurationStdev(const double durationStdev);
 
+    /** @fn void SetMeasuredEnergyJ(const double energyJoules)
+      * Fills directly measured energy consumption in joules (e.g., from NVML hardware sample buffers).
+      * @param energyJoules Measured energy consumption in joules.
+      */
+    void SetMeasuredEnergyJ(const double energyJoules);
+
     /** @fn const std::string& GetKernelFunction() const
       * Returns name of a kernel function tied to the result.
       * @return Name of a kernel function tied to the result.
@@ -263,6 +269,18 @@ public:
       */
     double GetDurationStdev() const;
 
+    /** @fn bool HasMeasuredEnergyData() const
+      * Checks whether result contains directly measured energy consumption data in joules.
+      * @return True if directly measured energy data is available. False otherwise.
+      */
+    bool HasMeasuredEnergyData() const;
+
+    /** @fn double GetMeasuredEnergyJ() const
+      * Retrieves directly measured energy consumption in joules. Should only be called after prior check for valid data.
+      * @return Directly measured energy consumption in joules.
+      */
+    double GetMeasuredEnergyJ() const;
+
     /** @fn ComputationResult& operator=(const ComputationResult& other)
       * Copy assignment operator.
       * @param other Result from which the data will be copied.
@@ -286,6 +304,7 @@ private:
     std::optional<uint32_t> m_MemFrequency;
     std::optional<int32_t> m_FanSpeed;
     std::optional<double> m_DurationStdev;
+    std::optional<double> m_MeasuredEnergyJ;
 };
 
 } // namespace ktt

@@ -1,10 +1,40 @@
+#include <cmath>
+#include <limits>
+
 #include <Output/TimeConfiguration/TimeConfiguration.h>
 #include <Output/JsonConverters.h>
 #include <Utility/ErrorHandling/Assert.h>
 
 namespace ktt
 {
-    
+
+namespace
+{
+
+void SetFiniteDouble(json& j, const char* key, const double value)
+{
+    if (std::isfinite(value))
+    {
+        j[key] = value;
+    }
+}
+
+double ReadOptionalDouble(const json& j, const char* key, const double defaultVal = std::numeric_limits<double>::quiet_NaN())
+{
+    if (!j.contains(key) || j.at(key).is_null())
+    {
+        return defaultVal;
+    }
+    return j.at(key).get<double>();
+}
+
+bool HasNonDefaultOperatingPoint(const HardwareOperatingPoint& op)
+{
+    return op.freeClock || op.smClockMHz.has_value() || op.memoryClockMHz.has_value() || op.powerLimitW.has_value();
+}
+
+} // namespace
+
 void to_json(json& j, const TunerMetadata& metadata)
 {
     j = json
@@ -17,6 +47,10 @@ void to_json(json& j, const TunerMetadata& metadata)
         {"Timestamp", metadata.GetTimestamp()},
         {"TimeUnit", metadata.GetTimeUnit()},
     };
+    if (!metadata.GetPciBusId().empty())
+    {
+        j["PciBusId"] = metadata.GetPciBusId();
+    }
 }
 
 void from_json(const json& j, TunerMetadata& metadata)
@@ -28,6 +62,10 @@ void from_json(const json& j, TunerMetadata& metadata)
     metadata.SetKttVersion(j.at("KttVersion").get<std::string>());
     metadata.SetTimestamp(j.at("Timestamp").get<std::string>());
     metadata.SetTimeUnit(j.at("TimeUnit").get<TimeUnit>());
+    if (j.contains("PciBusId") && j.at("PciBusId").is_string())
+    {
+        metadata.SetPciBusId(j.at("PciBusId").get<std::string>());
+    }
 }
 
 void to_json(json& j, const DimensionVector& vector)
@@ -315,6 +353,11 @@ void to_json(json& j, const ComputationResult& result)
     {
         j["DurationStdev"] = time.ConvertFromNanosecondsDouble(result.GetDurationStdev());
     }
+
+    if (result.HasMeasuredEnergyData())
+    {
+        j["MeasuredEnergyJ"] = result.GetMeasuredEnergyJ();
+    }
 }
 
 void from_json(const json& j, ComputationResult& result)
@@ -374,9 +417,16 @@ void from_json(const json& j, ComputationResult& result)
 
     if (j.contains("Temperature"))
     {
-        uint32_t temperature;
-	j.at("Temperature").get_to(temperature);
-	result.SetTemperature(temperature);
+        double temperature;
+        j.at("Temperature").get_to(temperature);
+        result.SetTemperature(temperature);
+    }
+
+    if (j.contains("MeasuredEnergyJ"))
+    {
+        double measuredEnergyJ;
+        j.at("MeasuredEnergyJ").get_to(measuredEnergyJ);
+        result.SetMeasuredEnergyJ(measuredEnergyJ);
     }
 
     if (j.contains("SMFrequency"))
@@ -401,6 +451,183 @@ void from_json(const json& j, ComputationResult& result)
     }
 }
 
+void to_json(json& j, const HardwareOperatingPoint& point)
+{
+    j = json{{"FreeClock", point.freeClock}};
+    if (point.smClockMHz.has_value() && std::isfinite(*point.smClockMHz))
+    {
+        j["SmClockMHz"] = *point.smClockMHz;
+    }
+    if (point.memoryClockMHz.has_value() && std::isfinite(*point.memoryClockMHz))
+    {
+        j["MemoryClockMHz"] = *point.memoryClockMHz;
+    }
+    if (point.powerLimitW.has_value() && std::isfinite(*point.powerLimitW))
+    {
+        j["PowerLimitW"] = *point.powerLimitW;
+    }
+}
+
+void from_json(const json& j, HardwareOperatingPoint& point)
+{
+    point = HardwareOperatingPoint{};
+    if (j.contains("FreeClock"))
+    {
+        j.at("FreeClock").get_to(point.freeClock);
+    }
+    if (j.contains("SmClockMHz") && !j.at("SmClockMHz").is_null())
+    {
+        point.smClockMHz = j.at("SmClockMHz").get<double>();
+    }
+    if (j.contains("MemoryClockMHz") && !j.at("MemoryClockMHz").is_null())
+    {
+        point.memoryClockMHz = j.at("MemoryClockMHz").get<double>();
+    }
+    if (j.contains("PowerLimitW") && !j.at("PowerLimitW").is_null())
+    {
+        point.powerLimitW = j.at("PowerLimitW").get<double>();
+    }
+}
+
+void to_json(json& j, const EnergyPrediction& prediction)
+{
+    j = json
+    {
+        {"Label", prediction.label},
+        {"Clamped", prediction.clamped},
+        {"Group", prediction.group},
+        {"ClockPriced", prediction.clockPriced},
+        {"TemperatureKnown", prediction.temperatureKnown},
+        {"SubsystemJ", prediction.subsystemJ}
+    };
+    SetFiniteDouble(j, "EnergyJ", prediction.energyJ);
+    SetFiniteDouble(j, "SdJ", prediction.sdJ);
+    SetFiniteDouble(j, "DynamicJ", prediction.dynamicJ);
+    SetFiniteDouble(j, "BaselineJ", prediction.baselineJ);
+    SetFiniteDouble(j, "KernelS", prediction.kernelS);
+    SetFiniteDouble(j, "DynamicSdJ", prediction.dynamicSdJ);
+    SetFiniteDouble(j, "BaselineWeight", prediction.baselineWeight);
+    SetFiniteDouble(j, "UnscaledDynamicJ", prediction.unscaledDynamicJ);
+    SetFiniteDouble(j, "PricedClockMHz", prediction.pricedClockMHz);
+    SetFiniteDouble(j, "PricedMemoryClockMHz", prediction.pricedMemoryClockMHz);
+    SetFiniteDouble(j, "BusyS", prediction.busyS);
+    SetFiniteDouble(j, "GapJ", prediction.gapJ);
+    SetFiniteDouble(j, "EffectiveClockMHz", prediction.effectiveClockMHz);
+    SetFiniteDouble(j, "RelativeSd", prediction.relativeSd);
+    SetFiniteDouble(j, "ClampedDynamicSdJ", prediction.clampedDynamicSdJ);
+    SetFiniteDouble(j, "UnclampedDynamicJ", prediction.unclampedDynamicJ);
+    SetFiniteDouble(j, "GapSdJ", prediction.gapSdJ);
+
+    if (!prediction.events.empty())
+    {
+        json jEvents = json::array();
+        for (const auto& ev : prediction.events)
+        {
+            jEvents.push_back(json{{"Name", ev.first}, {"Value", ev.second}});
+        }
+        j["Events"] = std::move(jEvents);
+    }
+    if (!prediction.warnings.empty())
+    {
+        j["Warnings"] = prediction.warnings;
+    }
+    if (!prediction.launchJ.empty())
+    {
+        json jLaunches = json::array();
+        for (const auto& item : prediction.launchJ)
+        {
+            jLaunches.push_back(json{{"Name", item.first}, {"Value", item.second}});
+        }
+        j["LaunchJ"] = std::move(jLaunches);
+    }
+}
+
+void from_json(const json& j, EnergyPrediction& prediction)
+{
+    prediction = EnergyPrediction{};
+    prediction.label = j.value("Label", std::string());
+    prediction.energyJ = ReadOptionalDouble(j, "EnergyJ", 0.0);
+    prediction.sdJ = ReadOptionalDouble(j, "SdJ", 0.0);
+    prediction.dynamicJ = ReadOptionalDouble(j, "DynamicJ", 0.0);
+    prediction.baselineJ = ReadOptionalDouble(j, "BaselineJ", 0.0);
+    prediction.kernelS = ReadOptionalDouble(j, "KernelS", 0.0);
+    prediction.dynamicSdJ = ReadOptionalDouble(j, "DynamicSdJ", 0.0);
+    prediction.baselineWeight = ReadOptionalDouble(j, "BaselineWeight", 1.0);
+    prediction.clamped = j.value("Clamped", false);
+    prediction.group = j.value("Group", std::string());
+    prediction.unscaledDynamicJ = ReadOptionalDouble(j, "UnscaledDynamicJ", 0.0);
+    prediction.pricedClockMHz = ReadOptionalDouble(j, "PricedClockMHz");
+    prediction.pricedMemoryClockMHz = ReadOptionalDouble(j, "PricedMemoryClockMHz");
+    prediction.clockPriced = j.value("ClockPriced", true);
+    prediction.temperatureKnown = j.value("TemperatureKnown", false);
+    prediction.busyS = ReadOptionalDouble(j, "BusyS", 0.0);
+    prediction.gapJ = ReadOptionalDouble(j, "GapJ", 0.0);
+    prediction.effectiveClockMHz = ReadOptionalDouble(j, "EffectiveClockMHz");
+    prediction.relativeSd = ReadOptionalDouble(j, "RelativeSd");
+    prediction.clampedDynamicSdJ = ReadOptionalDouble(j, "ClampedDynamicSdJ", 0.0);
+    prediction.unclampedDynamicJ = ReadOptionalDouble(j, "UnclampedDynamicJ", 0.0);
+    prediction.gapSdJ = ReadOptionalDouble(j, "GapSdJ", 0.0);
+
+    if (j.contains("SubsystemJ") && j.at("SubsystemJ").is_array())
+    {
+        const auto& arr = j.at("SubsystemJ");
+        for (size_t i = 0; i < prediction.subsystemJ.size() && i < arr.size(); ++i)
+        {
+            prediction.subsystemJ[i] = arr[i].get<double>();
+        }
+    }
+    if (j.contains("Events") && j.at("Events").is_array())
+    {
+        for (const auto& item : j.at("Events"))
+        {
+            prediction.events.emplace_back(item.at("Name").get<std::string>(), item.at("Value").get<double>());
+        }
+    }
+    if (j.contains("Warnings") && j.at("Warnings").is_array())
+    {
+        prediction.warnings = j.at("Warnings").get<std::vector<std::string>>();
+    }
+    if (j.contains("LaunchJ") && j.at("LaunchJ").is_array())
+    {
+        for (const auto& item : j.at("LaunchJ"))
+        {
+            prediction.launchJ.emplace_back(item.at("Name").get<std::string>(), item.at("Value").get<double>());
+        }
+    }
+}
+
+void to_json(json& j, const EnergyMeasurement& measurement)
+{
+    j = json
+    {
+        {"SampleCount", measurement.sampleCount},
+        {"Method", measurement.method}
+    };
+    SetFiniteDouble(j, "PowerW", measurement.powerW);
+    SetFiniteDouble(j, "DurationS", measurement.durationS);
+    SetFiniteDouble(j, "WallS", measurement.wallS);
+    SetFiniteDouble(j, "BusyFraction", measurement.busyFraction);
+    SetFiniteDouble(j, "EnergyJ", measurement.energyJ);
+    SetFiniteDouble(j, "TemperatureC", measurement.temperatureC);
+    SetFiniteDouble(j, "SmClockMHz", measurement.smClockMHz);
+    SetFiniteDouble(j, "MemoryClockMHz", measurement.memoryClockMHz);
+}
+
+void from_json(const json& j, EnergyMeasurement& measurement)
+{
+    measurement = EnergyMeasurement{};
+    measurement.powerW = ReadOptionalDouble(j, "PowerW");
+    measurement.durationS = ReadOptionalDouble(j, "DurationS");
+    measurement.wallS = ReadOptionalDouble(j, "WallS");
+    measurement.busyFraction = ReadOptionalDouble(j, "BusyFraction");
+    measurement.energyJ = ReadOptionalDouble(j, "EnergyJ");
+    measurement.temperatureC = ReadOptionalDouble(j, "TemperatureC");
+    measurement.smClockMHz = ReadOptionalDouble(j, "SmClockMHz");
+    measurement.memoryClockMHz = ReadOptionalDouble(j, "MemoryClockMHz");
+    measurement.sampleCount = j.value("SampleCount", size_t{0});
+    measurement.method = j.value("Method", std::string());
+}
+
 void to_json(json& j, const KernelResult& result)
 {
     const auto& time = TimeConfiguration::GetInstance();
@@ -422,6 +649,19 @@ void to_json(json& j, const KernelResult& result)
         {"ComputationResults", result.GetResults()},
         {"Timestamp", result.GetTimestamp()}
     };
+
+    if (result.HasEnergyPrediction())
+    {
+        j["EnergyPrediction"] = result.GetEnergyPrediction();
+    }
+    if (result.HasEnergyMeasurement())
+    {
+        j["EnergyMeasurement"] = result.GetEnergyMeasurement();
+    }
+    if (HasNonDefaultOperatingPoint(result.GetOperatingPoint()))
+    {
+        j["OperatingPoint"] = result.GetOperatingPoint();
+    }
 }
 
 void from_json(const json& j, KernelResult& result)
@@ -471,6 +711,19 @@ void from_json(const json& j, KernelResult& result)
         j.at("PreciseMeasurementOverhead").get_to(preciseMeasurementOverhead);
     const Nanoseconds preciseMeasurementOverheadNs = time.ConvertToNanosecondsDouble(preciseMeasurementOverhead);
     result.SetPreciseMeasurementOverhead(preciseMeasurementOverheadNs);
+
+    if (j.contains("EnergyPrediction") && !j.at("EnergyPrediction").is_null())
+    {
+        result.SetEnergyPrediction(j.at("EnergyPrediction").get<EnergyPrediction>());
+    }
+    if (j.contains("EnergyMeasurement") && !j.at("EnergyMeasurement").is_null())
+    {
+        result.SetEnergyMeasurement(j.at("EnergyMeasurement").get<EnergyMeasurement>());
+    }
+    if (j.contains("OperatingPoint") && !j.at("OperatingPoint").is_null())
+    {
+        result.SetOperatingPoint(j.at("OperatingPoint").get<HardwareOperatingPoint>());
+    }
 }
 
 } // namespace ktt

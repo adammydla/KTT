@@ -174,7 +174,7 @@ Footprints ChooseFootprints(const Hardware& hardware, const Options& options)
     {
         const uint64_t usable = hardware.l2SegmentSize.has_value()
             ? std::min(hardware.l2Size.value(), hardware.l2SegmentSize.value()) : hardware.l2Size.value();
-        result.l2 = FloorPowerOfTwo(usable / 2);
+        result.l2 = FloorPowerOfTwo(usable / 8 * 3);
     }
     else
     {
@@ -182,12 +182,16 @@ Footprints ChooseFootprints(const Hardware& hardware, const Options& options)
     }
     result.l2 = std::max(result.l2, 2 * result.l1);
 
-    result.dram = std::max(hardware.l2Size.has_value() ? CeilPowerOfTwo(8 * hardware.l2Size.value()) : GiB, 256 * MiB);
-    result.dram = std::min(result.dram, 2 * GiB);
-    if (hardware.globalMemory > 0)
+    // Blocks that share one walk drift apart and re-read what another block brought into L2: at 8 times the L2, half of the
+    // sectors (RTX 4060 Ti, 32 MiB of L2, 2026-12-13); on the RTX 3090 29 % at 5 times, 6 % at 21 and 3 % at 43 times.
+    const auto dramFootprint = [&hardware](const uint64_t l2Multiple)
     {
-        result.dram = std::min(result.dram, FloorPowerOfTwo(hardware.globalMemory / 4));
-    }
+        const uint64_t wanted = hardware.l2Size.has_value() ? CeilPowerOfTwo(l2Multiple * hardware.l2Size.value()) : GiB;
+        const uint64_t limit = hardware.globalMemory > 0 ? FloorPowerOfTwo(hardware.globalMemory / 4) : 2 * GiB;
+        return std::min({std::max(wanted, 256 * MiB), 2 * GiB, limit});
+    };
+    result.dram = dramFootprint(8);
+    result.dramSharedWalk = dramFootprint(32);
 
     const uint64_t blocks = std::max<uint64_t>(static_cast<uint64_t>(hardware.multiprocessors) * options.blocksPerSm, 1);
     const uint64_t l1 = hardware.l1Size.value_or(4 * result.l1);

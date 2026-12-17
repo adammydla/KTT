@@ -29,6 +29,9 @@ struct EnergyPrediction
     double unscaledDynamicJ = 0.0;
     double pricedClockMHz = std::numeric_limits<double>::quiet_NaN();
     double pricedMemoryClockMHz = std::numeric_limits<double>::quiet_NaN();  // NaN: no memory clock known or priced
+    // false: the SM clock is more than 5 % beyond the model's clocks. The prices of its nearest clock are too low above it (RTX 5050:
+    // 13 J predicted, 20 J measured at 2850 MHz, the model ending at 1939), so the energy is not comparable with other clocks'.
+    bool clockPriced = true;
     bool temperatureKnown = false;
     // computations (PredictComputation): kernelS is the computation's wall time, busyS its kernels' time, gapJ the
     // energy of the time between its launches (part of baselineJ), launchJ the energy of each definition's launches
@@ -93,6 +96,9 @@ public:
     std::vector<double> AddedMemoryClocksMHz() const;
     bool PricesMemoryClock(double memoryClockMHz) const;
     double RelativeSd() const { return m_RelativeSd; }
+    // What a kernel's energy above the baseline is divided by: the known bias of kernels that were left out of the fit
+    // (tools/build_model.py writes it where it is clear; 2026-12-17). 1: no correction.
+    double KernelCorrection() const { return m_KernelCorrection; }
 
     void SetPowerLimitW(const double watts) { m_PowerLimitW = watts; }
     double PowerLimitW() const { return m_PowerLimitW; }
@@ -198,6 +204,7 @@ private:
     std::vector<std::string> m_LsuGlobal;
     std::vector<AddedClock> m_Clocks;
     double m_BusyScaleGbs = 95.0;
+    double m_KernelCorrection = 1.0;
     double m_BaselineW = 0.0;
     double m_BaselineTemperatureC = 0.0;
     double m_BaselineSlope = 0.0;

@@ -1,10 +1,20 @@
-#include<string>
+#include <cmath>
+#include <string>
+#include <Api/Energy/EnergyPrediction.h>
+#include <Api/Energy/HardwareOperatingPoint.h>
 #include <Output/TimeConfiguration/TimeConfiguration.h>
 #include <Output/JsonT4Converters.h>
 #include <Utility/ErrorHandling/Assert.h>
 
 namespace ktt
 {
+
+void to_json(json& j, const HardwareOperatingPoint& point);
+void from_json(const json& j, HardwareOperatingPoint& point);
+void to_json(json& j, const EnergyPrediction& prediction);
+void from_json(const json& j, EnergyPrediction& prediction);
+void to_json(json& j, const EnergyMeasurement& measurement);
+void from_json(const json& j, EnergyMeasurement& measurement);
 
 void to_json(json& j, const as_T4<const KernelConfiguration>& configuration)
 {
@@ -109,6 +119,36 @@ void to_json(json& j, const as_T4<const KernelResult>& result)
     j["measurements"] = json::array();
     j["measurements"].push_back({{"name","time"}, {"value",time.ConvertFromNanosecondsDouble(result.v.GetTotalDuration())}, {"unit",""}});
 
+    const double effectiveEnergyJ = result.v.GetEffectiveEnergyJ();
+    const bool hasEnergy = result.v.HasEnergyPrediction() || result.v.HasEnergyMeasurement() || std::isfinite(effectiveEnergyJ);
+    if (hasEnergy)
+    {
+        j["objectives"].push_back("energy");
+        if (std::isfinite(effectiveEnergyJ))
+        {
+            j["measurements"].push_back({{"name", "energy"}, {"type", "Double"}, {"value", effectiveEnergyJ}, {"unit", "J"}});
+        }
+    }
+    if (result.v.HasEnergyPrediction())
+    {
+        json jPred;
+        to_json(jPred, result.v.GetEnergyPrediction());
+        j["energy_prediction"] = std::move(jPred);
+    }
+    if (result.v.HasEnergyMeasurement())
+    {
+        json jMeas;
+        to_json(jMeas, result.v.GetEnergyMeasurement());
+        j["energy_measurement"] = std::move(jMeas);
+    }
+    const auto& op = result.v.GetOperatingPoint();
+    if (op.freeClock || op.smClockMHz.has_value() || op.memoryClockMHz.has_value() || op.powerLimitW.has_value())
+    {
+        json jOp;
+        to_json(jOp, op);
+        j["operating_point"] = std::move(jOp);
+    }
+
     const std::vector<ComputationResult>& compResults = result.v.GetResults();
     if (!compResults.empty() && compResults[0].HasProfilingData()) {
         const std::vector<KernelProfilingCounter>& counters = compResults[0].GetProfilingData().GetCounters();
@@ -202,21 +242,26 @@ void from_json(const json& j, as_T4<KernelResult>& result)
     // search_overhead is measured again in simulated tuning, so we are not deserializing it
 
     computationResult.SetDurationData(durationNs, kernelOverheadNs, compilationOverheadNs, profilingOverheadNs);
-    if (j.at("measurements").size() > 1) {
-        json j_measurements = j.at("measurements");
-        //remove "time" measurement
-        j_measurements.erase(j_measurements.begin());
+    if (j.contains("measurements") && j.at("measurements").is_array()) {
         std::vector<KernelProfilingCounter> counters;
 
-        for (const auto& j_counter : j_measurements) {
+        for (const auto& j_counter : j.at("measurements")) {
+            const std::string mName = j_counter.value("name", std::string());
+            if (mName == "time" || mName == "energy" || !j_counter.contains("type"))
+            {
+                continue;
+            }
             KernelProfilingCounter counter;
             auto counterWrapper = as_T4(counter);
             from_json(j_counter, counterWrapper);
             counters.push_back(counter);
         }
-        KernelProfilingData profilingData(counters);
-        auto uniqueData = std::make_unique<KernelProfilingData>(profilingData);
-        computationResult.SetProfilingData(std::move(uniqueData));
+        if (!counters.empty())
+        {
+            KernelProfilingData profilingData(counters);
+            auto uniqueData = std::make_unique<KernelProfilingData>(profilingData);
+            computationResult.SetProfilingData(std::move(uniqueData));
+        }
     }
 
     if (j.contains("compilation_data"))
@@ -275,6 +320,19 @@ void from_json(const json& j, as_T4<KernelResult>& result)
     auto statusWrapper = as_T4(status);
     from_json(j.at("invalidity"), statusWrapper);
     result.v.SetStatus(status);
+
+    if (j.contains("energy_prediction") && !j.at("energy_prediction").is_null())
+    {
+        result.v.SetEnergyPrediction(j.at("energy_prediction").get<EnergyPrediction>());
+    }
+    if (j.contains("energy_measurement") && !j.at("energy_measurement").is_null())
+    {
+        result.v.SetEnergyMeasurement(j.at("energy_measurement").get<EnergyMeasurement>());
+    }
+    if (j.contains("operating_point") && !j.at("operating_point").is_null())
+    {
+        result.v.SetOperatingPoint(j.at("operating_point").get<HardwareOperatingPoint>());
+    }
 
 }
 
@@ -354,6 +412,10 @@ void to_json(json& j, const as_T4<const TunerMetadata>& metadata)
     const TimeUnit timeunit = metadata.v.GetTimeUnit();
     to_json(j_timeunit, as_T4(timeunit));
     j["timeunit"] = j_timeunit;
+    if (!metadata.v.GetPciBusId().empty())
+    {
+        j["pci_bus_id"] = metadata.v.GetPciBusId();
+    }
 }
 
 void from_json(const json& j, as_T4<TunerMetadata>& metadata)
@@ -366,6 +428,10 @@ void from_json(const json& j, as_T4<TunerMetadata>& metadata)
     auto wrapper = as_T4(timeunit);
     from_json(j.at("timeunit"), wrapper);
     metadata.v.SetTimeUnit(timeunit);
+    if (j.contains("pci_bus_id") && j.at("pci_bus_id").is_string())
+    {
+        metadata.v.SetPciBusId(j.at("pci_bus_id").get<std::string>());
+    }
 }
 
 } // namespace ktt

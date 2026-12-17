@@ -1,6 +1,7 @@
 #include <algorithm>
 
 #include <Api/KttException.h>
+#include <Energy/EnergyTuningOrchestrator.h>
 #include <Output/TimeConfiguration/TimeConfiguration.h>
 #include <TuningRunner/TuningRunner.h>
 #include <Utility/Logger/Logger.h>
@@ -224,6 +225,23 @@ std::vector<KernelResult> TuningRunner::SimulateTuning(const Kernel& kernel, con
 void TuningRunner::SetSearcher(const KernelId id, std::unique_ptr<Searcher> searcher)
 {
     m_ConfigurationManager->SetSearcher(id, std::move(searcher));
+}
+
+EnergyReport TuningRunner::TuneEnergy(const Kernel& kernel, const KernelDimensions& dimensions,
+    std::unique_ptr<StopCondition> stopCondition, const EnergyModel& model, const EnergyTuningParameters& params,
+    const std::optional<PreciseMeasurementParameters>& preciseParams, const bool tuneOptions,
+    const KernelConfiguration& baseConfiguration)
+{
+    EnergyTuningOrchestrator orchestrator(m_KernelRunner.GetEngine(), m_KernelRunner, *m_ConfigurationManager);
+    return orchestrator.TuneEnergy(kernel, dimensions, std::move(stopCondition), model, params, preciseParams,
+        tuneOptions, baseConfiguration);
+}
+
+EnergyReport TuningRunner::SimulateEnergyTuning(const Kernel& kernel, const std::vector<KernelResult>& results,
+    std::unique_ptr<StopCondition> stopCondition, const EnergyModel& model, const EnergyTuningParameters& params)
+{
+    EnergyTuningOrchestrator orchestrator(m_KernelRunner.GetEngine(), m_KernelRunner, *m_ConfigurationManager);
+    return orchestrator.SimulateEnergyTuning(kernel, results, std::move(stopCondition), model, params);
 }
 
 void TuningRunner::InitializeConfigurationData(const Kernel& kernel)

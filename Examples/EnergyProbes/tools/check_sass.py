@@ -30,8 +30,17 @@ OPCODE_TARGETS = {
     15: "MUFU.TANH", 16: "I2FP.F32.S32", 17: "F2I.NTZ", 18: "POPC", 19: "F2F.F64.F32",
 }
 OPCODE_REUSE = {20: (0.0, 0.0), 21: (0.6, 0.8), 22: (1.25, 1.55)}
+# The simple operations: the SASS opcodes they may become (Turing to Blackwell) and how many of them a loop iteration has
+OPCODE_SIMPLE = {
+    23: (("IMNMX.U32", "VIMNMX.U32"), 64), 24: (("FMNMX",), 64), 25: (("ISETP.GE.U32.AND", "SEL"), 128),
+    26: (("FSETP.GEU.AND", "FSEL", "SEL"), 128), 27: (("IADD3",), 64),
+    28: (("IADD3", "IADD", "IMAD.IADD", "LOP3.LUT"), 64),  # Turing to Ada add two operands on the FMA pipe (IMAD.IADD)
+}
+LOOP_CONTROL = 2  # of these opcodes the loop itself has up to this many
 BRANCH = re.compile(r"\bBRA(?:\.U)?\s+(?:!?U?P[0-9T]+,\s*)?(?:`?\(?\.?L?_?x?_?)?0x([0-9a-f]+)")
 OWN_MOVED = {"IADD3": "IADD.64", "LOP3.LUT": "ULOP3.LUT"}
+# CUDA 13 writes an addition of two operands as IADD on Blackwell, which has more units for it than for IADD3
+TWO_OPERAND_ADD = "IADD"
 
 
 def planned(op, arch):
@@ -87,7 +96,7 @@ def variants():
         for constant in ([0, 1] if opcode <= OPCODE_LAST_WITH_CONSTANT else [0]):
             result.append(("Compute.cu", "probeCompute", {"COMPUTE_OP": 17, "COMPUTE_OPCODE": opcode,
                                                           "COMPUTE_CONSTANT": constant}, None))
-    for opcode in OPCODE_REUSE:
+    for opcode in list(OPCODE_REUSE) + list(OPCODE_SIMPLE):
         result.append(("Compute.cu", "probeCompute", {"COMPUTE_OP": 17, "COMPUTE_OPCODE": opcode}, None))
     for op, width in itertools.product(range(3), [4, 16]):
         result.append(("Write.cu", "probeWrite", {"WRITE_OP": op, "WIDTH": width}, "LOCAL" if op == 2 else "FOOTPRINT"))
@@ -280,6 +289,12 @@ def main():
                         loop = main_loop(addressed)
                         found = loop.get(target, 0)
                         wanted = opcode_count_wanted(parameters["COMPUTE_OPCODE"], target, loop)
+                        if parameters["COMPUTE_OPCODE"] in OPCODE_SIMPLE:
+                            parts, wanted = OPCODE_SIMPLE[parameters["COMPUTE_OPCODE"]]
+                            target, found = "+".join(parts), sum(loop.get(part, 0) for part in parts)
+                            found = wanted if 0 <= found - wanted <= LOOP_CONTROL else found
+                        elif parameters["COMPUTE_OPCODE"] == 7 and loop.get(TWO_OPERAND_ADD, 0) >= 32:
+                            found = wanted  # two operands each, more than 32 of them: fine, opcode_energy.py counts them
                         if found != wanted:
                             print(f"  {label}: {found} {target} per loop iteration, not {wanted}")
                             problems += 1

@@ -249,6 +249,17 @@ void EnergyModel::Load(const nlohmann::json& root)
         throw std::runtime_error(m_File + ": options/busy_scale_gbs must be a positive number of GB/s");
     }
 
+    if (root.contains("kernel_correction") && root.at("kernel_correction").is_object()
+        && root.at("kernel_correction").contains("divide_by"))
+    {
+        const auto& divisor = root.at("kernel_correction").at("divide_by");
+        m_KernelCorrection = divisor.is_number() ? divisor.get<double>() : NotANumber;
+        if (!PositiveFinite(m_KernelCorrection))
+        {
+            throw std::runtime_error(m_File + ": kernel_correction/divide_by must be a positive number");
+        }
+    }
+
     const auto& baseline = root.at("baseline");
     m_BaselineW = baseline.at("mean_w").get<double>();
     m_BaselineTemperatureC = baseline.at("mean_temperature_c").get<double>();
@@ -401,6 +412,7 @@ EnergyModel::Pricing EnergyModel::SmPoint(const double smClockMHz) const
         if (!std::isnan(smClockMHz) && smClockMHz > 0.0 && PositiveFinite(m_ClockMHz)
             && std::abs(smClockMHz / m_ClockMHz - 1.0) > ClockTolerance)
         {
+            own.smPriced = false;
             own.effectiveClockMHz = smClockMHz;
             own.extrapolation = std::abs(smClockMHz - m_ClockMHz) / m_ClockMHz;
         }
@@ -860,7 +872,7 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
     for (size_t i = 0; i < prediction.events.size(); ++i)
     {
         const auto& [name, count] = prediction.events[i];
-        const double pj = m_Energies[i].second * pricing.scales[ClockDomain(name)];
+        const double pj = m_Energies[i].second * pricing.scales[ClockDomain(name)] / m_KernelCorrection;
         const double partJ = count * pj * 1e-12 * scale;
         prediction.unscaledDynamicJ += count * pj * 1e-12;
         prediction.dynamicJ += partJ;
@@ -919,6 +931,7 @@ EnergyPrediction EnergyModel::Predict(const CounterValues& input, const double k
 
     prediction.pricedClockMHz = pricedClockMHz;
     prediction.effectiveClockMHz = pricing.effectiveClockMHz;
+    prediction.clockPriced = pricing.smPriced;
     prediction.pricedMemoryClockMHz = pricing.memoryMHz;
     prediction.temperatureKnown = !std::isnan(temperatureC);
     const double awakeJ = BaselineW(temperatureC, smClockMHz, memoryClockMHz) * kernelS;
@@ -1036,6 +1049,7 @@ EnergyPrediction EnergyModel::PredictComputation(const std::vector<ComputationLa
             total.pricedMemoryClockMHz = p.pricedMemoryClockMHz;
         }
         total.temperatureKnown = p.temperatureKnown;
+        total.clockPriced = total.clockPriced && p.clockPriced;
         total.launchJ.emplace_back(launch.name, launchEnergy);
 
         if (total.events.empty())

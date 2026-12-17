@@ -1,3 +1,6 @@
+#include <cmath>
+#include <limits>
+
 #include <Output/TimeConfiguration/TimeConfiguration.h>
 #include <Output/XmlConverters.h>
 #include <Utility/ErrorHandling/Assert.h>
@@ -6,6 +9,7 @@ namespace ktt
 {
     
 static const int xmlFloatingPointPrecision = 6;
+static const int xmlEnergyPrecision = 15;
 
 std::string ComputeApiToString(const ComputeApi api)
 {
@@ -285,6 +289,10 @@ void AppendMetadata(pugi::xml_node parent, const TunerMetadata& metadata)
     node.append_attribute("KttVersion").set_value(metadata.GetKttVersion().c_str());
     node.append_attribute("Timestamp").set_value(metadata.GetTimestamp().c_str());
     node.append_attribute("TimeUnit").set_value(TimeUnitToString(metadata.GetTimeUnit()).c_str());
+    if (!metadata.GetPciBusId().empty())
+    {
+        node.append_attribute("PciBusId").set_value(metadata.GetPciBusId().c_str());
+    }
 }
 
 TunerMetadata ParseMetadata(const pugi::xml_node node)
@@ -298,6 +306,10 @@ TunerMetadata ParseMetadata(const pugi::xml_node node)
     metadata.SetKttVersion(node.attribute("KttVersion").value());
     metadata.SetTimestamp(node.attribute("Timestamp").value());
     metadata.SetTimeUnit(TimeUnitFromString(node.attribute("TimeUnit").value()));
+    if (!node.attribute("PciBusId").empty())
+    {
+        metadata.SetPciBusId(node.attribute("PciBusId").value());
+    }
 
     return metadata;
 }
@@ -611,6 +623,11 @@ void AppendComputationResult(pugi::xml_node parent, const ComputationResult& res
     {
         node.append_attribute("DurationStdev").set_value(time.ConvertFromNanosecondsDouble(result.GetDurationStdev()), xmlFloatingPointPrecision);
     }
+
+    if (result.HasMeasuredEnergyData())
+    {
+        node.append_attribute("MeasuredEnergyJ").set_value(result.GetMeasuredEnergyJ(), xmlEnergyPrecision);
+    }
 }
 
 ComputationResult ParseComputationResult(const pugi::xml_node node)
@@ -661,8 +678,15 @@ ComputationResult ParseComputationResult(const pugi::xml_node node)
 
     if (!temperature.empty())
     {
-        const uint32_t temperatureValue = temperature.as_uint();
-	result.SetTemperature(temperatureValue);
+        const double temperatureValue = temperature.as_double();
+        result.SetTemperature(temperatureValue);
+    }
+
+    const auto measuredEnergyJ = node.attribute("MeasuredEnergyJ");
+
+    if (!measuredEnergyJ.empty())
+    {
+        result.SetMeasuredEnergyJ(measuredEnergyJ.as_double());
     }
 
     const auto smFrequency = node.attribute("SMFrequency");
@@ -690,6 +714,207 @@ ComputationResult ParseComputationResult(const pugi::xml_node node)
     }
 
     return result;
+}
+
+static void SetXmlFiniteDouble(pugi::xml_node node, const char* attr, const double val)
+{
+    if (std::isfinite(val))
+    {
+        node.append_attribute(attr).set_value(val, xmlEnergyPrecision);
+    }
+}
+
+static double ReadXmlOptionalDouble(const pugi::xml_node node, const char* attr,
+    const double defaultVal = std::numeric_limits<double>::quiet_NaN())
+{
+    const auto a = node.attribute(attr);
+    return a.empty() ? defaultVal : a.as_double();
+}
+
+static void AppendOperatingPoint(pugi::xml_node parent, const HardwareOperatingPoint& op)
+{
+    pugi::xml_node node = parent.append_child("OperatingPoint");
+    node.append_attribute("FreeClock").set_value(op.freeClock);
+    if (op.smClockMHz.has_value() && std::isfinite(*op.smClockMHz))
+    {
+        node.append_attribute("SmClockMHz").set_value(*op.smClockMHz, xmlEnergyPrecision);
+    }
+    if (op.memoryClockMHz.has_value() && std::isfinite(*op.memoryClockMHz))
+    {
+        node.append_attribute("MemoryClockMHz").set_value(*op.memoryClockMHz, xmlEnergyPrecision);
+    }
+    if (op.powerLimitW.has_value() && std::isfinite(*op.powerLimitW))
+    {
+        node.append_attribute("PowerLimitW").set_value(*op.powerLimitW, xmlEnergyPrecision);
+    }
+}
+
+static HardwareOperatingPoint ParseOperatingPoint(const pugi::xml_node node)
+{
+    HardwareOperatingPoint op;
+    if (!node.attribute("FreeClock").empty())
+    {
+        op.freeClock = node.attribute("FreeClock").as_bool();
+    }
+    if (!node.attribute("SmClockMHz").empty())
+    {
+        op.smClockMHz = node.attribute("SmClockMHz").as_double();
+    }
+    if (!node.attribute("MemoryClockMHz").empty())
+    {
+        op.memoryClockMHz = node.attribute("MemoryClockMHz").as_double();
+    }
+    if (!node.attribute("PowerLimitW").empty())
+    {
+        op.powerLimitW = node.attribute("PowerLimitW").as_double();
+    }
+    return op;
+}
+
+static void AppendEnergyPrediction(pugi::xml_node parent, const EnergyPrediction& pred)
+{
+    pugi::xml_node node = parent.append_child("EnergyPrediction");
+    node.append_attribute("Label").set_value(pred.label.c_str());
+    SetXmlFiniteDouble(node, "EnergyJ", pred.energyJ);
+    SetXmlFiniteDouble(node, "SdJ", pred.sdJ);
+    SetXmlFiniteDouble(node, "DynamicJ", pred.dynamicJ);
+    SetXmlFiniteDouble(node, "BaselineJ", pred.baselineJ);
+    SetXmlFiniteDouble(node, "KernelS", pred.kernelS);
+    SetXmlFiniteDouble(node, "DynamicSdJ", pred.dynamicSdJ);
+    SetXmlFiniteDouble(node, "BaselineWeight", pred.baselineWeight);
+    node.append_attribute("Clamped").set_value(pred.clamped);
+    node.append_attribute("Group").set_value(pred.group.c_str());
+    SetXmlFiniteDouble(node, "UnscaledDynamicJ", pred.unscaledDynamicJ);
+    SetXmlFiniteDouble(node, "PricedClockMHz", pred.pricedClockMHz);
+    SetXmlFiniteDouble(node, "PricedMemoryClockMHz", pred.pricedMemoryClockMHz);
+    node.append_attribute("ClockPriced").set_value(pred.clockPriced);
+    node.append_attribute("TemperatureKnown").set_value(pred.temperatureKnown);
+    SetXmlFiniteDouble(node, "BusyS", pred.busyS);
+    SetXmlFiniteDouble(node, "GapJ", pred.gapJ);
+    SetXmlFiniteDouble(node, "EffectiveClockMHz", pred.effectiveClockMHz);
+    SetXmlFiniteDouble(node, "RelativeSd", pred.relativeSd);
+    SetXmlFiniteDouble(node, "ClampedDynamicSdJ", pred.clampedDynamicSdJ);
+    SetXmlFiniteDouble(node, "UnclampedDynamicJ", pred.unclampedDynamicJ);
+    SetXmlFiniteDouble(node, "GapSdJ", pred.gapSdJ);
+
+    pugi::xml_node subNode = node.append_child("SubsystemJ");
+    for (size_t i = 0; i < pred.subsystemJ.size(); ++i)
+    {
+        pugi::xml_node item = subNode.append_child("Value");
+        item.append_attribute("V").set_value(pred.subsystemJ[i], xmlEnergyPrecision);
+    }
+    if (!pred.events.empty())
+    {
+        pugi::xml_node evs = node.append_child("Events");
+        for (const auto& ev : pred.events)
+        {
+            pugi::xml_node item = evs.append_child("Event");
+            item.append_attribute("Name").set_value(ev.first.c_str());
+            item.append_attribute("Value").set_value(ev.second, xmlEnergyPrecision);
+        }
+    }
+    if (!pred.warnings.empty())
+    {
+        pugi::xml_node warns = node.append_child("Warnings");
+        for (const auto& w : pred.warnings)
+        {
+            pugi::xml_node item = warns.append_child("Warning");
+            item.append_attribute("Text").set_value(w.c_str());
+        }
+    }
+    if (!pred.launchJ.empty())
+    {
+        pugi::xml_node launches = node.append_child("LaunchJ");
+        for (const auto& lj : pred.launchJ)
+        {
+            pugi::xml_node item = launches.append_child("Launch");
+            item.append_attribute("Name").set_value(lj.first.c_str());
+            item.append_attribute("Value").set_value(lj.second, xmlEnergyPrecision);
+        }
+    }
+}
+
+static EnergyPrediction ParseEnergyPrediction(const pugi::xml_node node)
+{
+    EnergyPrediction pred;
+    pred.label = node.attribute("Label").value();
+    pred.energyJ = ReadXmlOptionalDouble(node, "EnergyJ", 0.0);
+    pred.sdJ = ReadXmlOptionalDouble(node, "SdJ", 0.0);
+    pred.dynamicJ = ReadXmlOptionalDouble(node, "DynamicJ", 0.0);
+    pred.baselineJ = ReadXmlOptionalDouble(node, "BaselineJ", 0.0);
+    pred.kernelS = ReadXmlOptionalDouble(node, "KernelS", 0.0);
+    pred.dynamicSdJ = ReadXmlOptionalDouble(node, "DynamicSdJ", 0.0);
+    pred.baselineWeight = ReadXmlOptionalDouble(node, "BaselineWeight", 1.0);
+    pred.clamped = node.attribute("Clamped").as_bool();
+    pred.group = node.attribute("Group").value();
+    pred.unscaledDynamicJ = ReadXmlOptionalDouble(node, "UnscaledDynamicJ", 0.0);
+    pred.pricedClockMHz = ReadXmlOptionalDouble(node, "PricedClockMHz");
+    pred.pricedMemoryClockMHz = ReadXmlOptionalDouble(node, "PricedMemoryClockMHz");
+    pred.clockPriced = node.attribute("ClockPriced").as_bool(true);
+    pred.temperatureKnown = node.attribute("TemperatureKnown").as_bool();
+    pred.busyS = ReadXmlOptionalDouble(node, "BusyS", 0.0);
+    pred.gapJ = ReadXmlOptionalDouble(node, "GapJ", 0.0);
+    pred.effectiveClockMHz = ReadXmlOptionalDouble(node, "EffectiveClockMHz");
+    pred.relativeSd = ReadXmlOptionalDouble(node, "RelativeSd");
+    pred.clampedDynamicSdJ = ReadXmlOptionalDouble(node, "ClampedDynamicSdJ", 0.0);
+    pred.unclampedDynamicJ = ReadXmlOptionalDouble(node, "UnclampedDynamicJ", 0.0);
+    pred.gapSdJ = ReadXmlOptionalDouble(node, "GapSdJ", 0.0);
+
+    size_t idx = 0;
+    for (const auto item : node.child("SubsystemJ").children("Value"))
+    {
+        if (idx < pred.subsystemJ.size())
+        {
+            pred.subsystemJ[idx++] = item.attribute("V").as_double();
+        }
+    }
+    for (const auto item : node.child("Events").children("Event"))
+    {
+        pred.events.emplace_back(item.attribute("Name").value(), item.attribute("Value").as_double());
+    }
+    for (const auto item : node.child("Warnings").children("Warning"))
+    {
+        pred.warnings.emplace_back(item.attribute("Text").value());
+    }
+    for (const auto item : node.child("LaunchJ").children("Launch"))
+    {
+        pred.launchJ.emplace_back(item.attribute("Name").value(), item.attribute("Value").as_double());
+    }
+    return pred;
+}
+
+static void AppendEnergyMeasurement(pugi::xml_node parent, const EnergyMeasurement& meas)
+{
+    pugi::xml_node node = parent.append_child("EnergyMeasurement");
+    SetXmlFiniteDouble(node, "PowerW", meas.powerW);
+    SetXmlFiniteDouble(node, "DurationS", meas.durationS);
+    SetXmlFiniteDouble(node, "WallS", meas.wallS);
+    SetXmlFiniteDouble(node, "BusyFraction", meas.busyFraction);
+    SetXmlFiniteDouble(node, "EnergyJ", meas.energyJ);
+    SetXmlFiniteDouble(node, "TemperatureC", meas.temperatureC);
+    SetXmlFiniteDouble(node, "SmClockMHz", meas.smClockMHz);
+    SetXmlFiniteDouble(node, "MemoryClockMHz", meas.memoryClockMHz);
+    node.append_attribute("SampleCount").set_value(static_cast<unsigned long long>(meas.sampleCount));
+    node.append_attribute("Method").set_value(meas.method.c_str());
+}
+
+static EnergyMeasurement ParseEnergyMeasurement(const pugi::xml_node node)
+{
+    EnergyMeasurement meas;
+    meas.powerW = ReadXmlOptionalDouble(node, "PowerW");
+    meas.durationS = ReadXmlOptionalDouble(node, "DurationS");
+    meas.wallS = ReadXmlOptionalDouble(node, "WallS");
+    meas.busyFraction = ReadXmlOptionalDouble(node, "BusyFraction");
+    meas.energyJ = ReadXmlOptionalDouble(node, "EnergyJ");
+    meas.temperatureC = ReadXmlOptionalDouble(node, "TemperatureC");
+    meas.smClockMHz = ReadXmlOptionalDouble(node, "SmClockMHz");
+    meas.memoryClockMHz = ReadXmlOptionalDouble(node, "MemoryClockMHz");
+    if (!node.attribute("SampleCount").empty())
+    {
+        meas.sampleCount = static_cast<size_t>(node.attribute("SampleCount").as_ullong());
+    }
+    meas.method = node.attribute("Method").value();
+    return meas;
 }
 
 void AppendKernelResult(pugi::xml_node parent, const KernelResult& result)
@@ -726,6 +951,20 @@ void AppendKernelResult(pugi::xml_node parent, const KernelResult& result)
     for (const auto& computationResult : result.GetResults())
     {
         AppendComputationResult(computationResults, computationResult);
+    }
+
+    if (result.HasEnergyPrediction())
+    {
+        AppendEnergyPrediction(node, result.GetEnergyPrediction());
+    }
+    if (result.HasEnergyMeasurement())
+    {
+        AppendEnergyMeasurement(node, result.GetEnergyMeasurement());
+    }
+    const auto& op = result.GetOperatingPoint();
+    if (op.freeClock || op.smClockMHz.has_value() || op.memoryClockMHz.has_value() || op.powerLimitW.has_value())
+    {
+        AppendOperatingPoint(node, op);
     }
 }
 
@@ -768,6 +1007,19 @@ KernelResult ParseKernelResult(const pugi::xml_node node)
     const double preciseMeasurementOverhead = node.attribute("PreciseMeasurementOverhead").as_double();
     const Nanoseconds preciseMeasurementOverheadNs = time.ConvertToNanosecondsDouble(preciseMeasurementOverhead);
     result.SetPreciseMeasurementOverhead(preciseMeasurementOverheadNs);
+
+    if (!node.child("EnergyPrediction").empty())
+    {
+        result.SetEnergyPrediction(ParseEnergyPrediction(node.child("EnergyPrediction")));
+    }
+    if (!node.child("EnergyMeasurement").empty())
+    {
+        result.SetEnergyMeasurement(ParseEnergyMeasurement(node.child("EnergyMeasurement")));
+    }
+    if (!node.child("OperatingPoint").empty())
+    {
+        result.SetOperatingPoint(ParseOperatingPoint(node.child("OperatingPoint")));
+    }
 
     return result;
 }

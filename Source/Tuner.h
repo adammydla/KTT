@@ -30,6 +30,13 @@
 #include <Utility/Logger/LoggingLevel.h>
 #include <KttTypes.h>
 #include <Api/Configuration/PreciseMeasurementParameters.h>
+#include <Api/Energy/EnergyModel.h>
+#include <Api/Energy/EnergyObjective.h>
+#include <Api/Energy/EnergyPrediction.h>
+#include <Api/Energy/EnergyReport.h>
+#include <Api/Energy/EnergyTuningParameters.h>
+#include <Api/Energy/HardwareController.h>
+#include <Api/Energy/ProgramEnergyResult.h>
 
 // Data holders
 #include <Api/Configuration/DimensionVector.h>
@@ -625,6 +632,20 @@ public:
      */
     bool GetProfiling();
 
+    /** @fn void SetPowerCollectionMode(const PowerCollectionMode mode)
+      * Sets how NVML power data is collected during kernel runs when power collection is compiled in.
+      * Default is PerLaunch for backward compatibility with existing Tuner::Tune() usage; OnDemand disables
+      * per-launch NVML synchronization and callback hooks for async launches and low-overhead timing sweeps.
+      * @param mode Desired power collection mode. See ::PowerCollectionMode for more information.
+      */
+    void SetPowerCollectionMode(const PowerCollectionMode mode);
+
+    /** @fn PowerCollectionMode GetPowerCollectionMode() const
+      * Returns the active power collection mode.
+      * @return Current power collection mode.
+      */
+    PowerCollectionMode GetPowerCollectionMode() const;
+
     /** @fn void SetValidationMethod(const ValidationMethod method, const double toleranceThreshold)
       * Sets validation method and tolerance threshold for floating-point argument validation. Default validation method is side
       * by side comparison. Default tolerance threshold is 1e-4.
@@ -846,6 +867,37 @@ public:
     std::vector<KernelResult> SimulateTuning(const KernelId id, const std::vector<KernelResult>& results,
         std::unique_ptr<StopCondition> stopCondition = nullptr);
 
+    void SetEnergyModel(const EnergyModel& model);
+    void SetEnergyModel(const std::string& modelPath);
+    bool HasEnergyModel() const;
+    const EnergyModel& GetEnergyModel() const;
+
+    EnergyReport TuneEnergy(const KernelId id, std::unique_ptr<StopCondition> stopCondition = nullptr,
+        const EnergyTuningParameters& params = EnergyTuningParameters{},
+        const std::optional<PreciseMeasurementParameters>& preciseParams = std::nullopt);
+    EnergyReport TuneEnergy(const KernelId id, const KernelDimensions& dimensions,
+        std::unique_ptr<StopCondition> stopCondition = nullptr,
+        const EnergyTuningParameters& params = EnergyTuningParameters{},
+        const std::optional<PreciseMeasurementParameters>& preciseParams = std::nullopt);
+
+    EnergyReport TuneEnergyOptions(const KernelId id, const KernelConfiguration& baseConfiguration,
+        std::unique_ptr<StopCondition> stopCondition = nullptr,
+        const EnergyTuningParameters& params = EnergyTuningParameters{},
+        const std::optional<PreciseMeasurementParameters>& preciseParams = std::nullopt);
+    EnergyReport TuneEnergyOptions(const KernelId id, const KernelConfiguration& baseConfiguration,
+        const KernelDimensions& dimensions, std::unique_ptr<StopCondition> stopCondition = nullptr,
+        const EnergyTuningParameters& params = EnergyTuningParameters{},
+        const std::optional<PreciseMeasurementParameters>& preciseParams = std::nullopt);
+
+    EnergyReport SimulateEnergyTuning(const KernelId id, const std::vector<KernelResult>& results,
+        std::unique_ptr<StopCondition> stopCondition = nullptr,
+        const EnergyTuningParameters& params = EnergyTuningParameters{});
+
+    void SetHardwareController(std::shared_ptr<HardwareController> controller);
+    std::shared_ptr<HardwareController> GetHardwareController() const;
+    ProgramEnergyResult TuneProgramEnergy(const std::vector<ProgramKernelSpec>& kernels,
+        const EnergyTuningParameters& params = EnergyTuningParameters{});
+
     /** @fn void SetSearcher(const KernelId id, std::unique_ptr<Searcher> searcher)
       * Sets searcher which will be used during kernel tuning. If no searcher is specified, DeterministicSearcher will be used.
       * @param id Id of kernel for which searcher will be set.
@@ -939,6 +991,8 @@ public:
       * @param results Results which will be searched.
       */
     KernelResult GetBestResult(const std::vector<KernelResult>& results) const;
+    KernelResult GetBestResult(const std::vector<KernelResult>& results, const EnergyTradeoffPolicy& policy) const;
+    std::vector<ParetoPoint> GetParetoFront(const std::vector<KernelResult>& results, const double z = 2.0) const;
 
 
     /** @fn void SaveResults(const std::vector<KernelResult>& results, const std::string& filePath, const OutputFormat format,

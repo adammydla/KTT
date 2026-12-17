@@ -27,7 +27,9 @@ public:
     void SetMetrics(const std::vector<std::string>& metrics);
 
     CuptiMetricConfiguration CreateMetricConfiguration() const;
+    CuptiMetricConfiguration CreateMetricConfiguration(const uint32_t maxProfiledRanges) const;
     std::unique_ptr<KernelProfilingData> GenerateProfilingData(const CuptiMetricConfiguration& configuration) const;
+    std::vector<std::unique_ptr<KernelProfilingData>> GenerateProfilingDataPerRange(const CuptiMetricConfiguration& configuration) const;
 
     static void ListSupportedChips();
 
@@ -44,7 +46,7 @@ private:
     std::vector<uint8_t> GetConfigImage(const std::vector<std::string>& metrics) const;
     std::vector<uint8_t> GetCounterDataImagePrefix(const std::vector<std::string>& metrics) const;
     void CreateCounterDataImage(const std::vector<uint8_t>& counterDataImagePrefix, std::vector<uint8_t>& counterDataImage,
-        std::vector<uint8_t>& counterDataScratchBuffer) const;
+        std::vector<uint8_t>& counterDataScratchBuffer, const uint32_t maxProfiledRanges) const;
     void GetRawMetricRequests(const std::vector<std::string>& metrics, std::vector<NVPA_RawMetricRequest>& rawMetricRequests) const;
     void InitializeCounterAvailabilityImage(const CudaContext& context);
 

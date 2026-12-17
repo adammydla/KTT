@@ -27,6 +27,11 @@ const std::string& DeviceInfo::GetName() const
     return m_Name;
 }
 
+const std::string& DeviceInfo::GetPciBusId() const
+{
+    return m_PciBusId;
+}
+
 const std::string& DeviceInfo::GetVendor() const
 {
     return m_Vendor;
@@ -107,6 +112,10 @@ std::string DeviceInfo::GetString() const
     result += "Maximum work-group size: " + std::to_string(m_MaxWorkGroupSize) + "\n";
     result += "Maximum parallel compute units: " + std::to_string(m_MaxComputeUnits) + "\n";
     result += "Extensions: " + m_Extensions + "\n";
+    if (!m_PciBusId.empty())
+    {
+        result += "PCI bus id: " + m_PciBusId + "\n";
+    }
     result += "CUDA compute capability: " + std::to_string(m_CudaComputeCapabilityMajor) + "." + std::to_string(m_CudaComputeCapabilityMinor) + "\n";
 
     return result;
@@ -160,6 +169,11 @@ void DeviceInfo::SetCudaComputeCapabilityMajor(const uint32_t capabilityMajor)
 void DeviceInfo::SetCudaComputeCapabilityMinor(const uint32_t capabilityMinor)
 {
     m_CudaComputeCapabilityMinor = capabilityMinor;
+}
+
+void DeviceInfo::SetPciBusId(const std::string& pciBusId)
+{
+    m_PciBusId = pciBusId;
 }
 
 } // namespace ktt

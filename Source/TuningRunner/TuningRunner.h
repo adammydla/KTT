@@ -5,6 +5,9 @@
 #include <string>
 
 #include <Api/Configuration/PreciseMeasurementParameters.h>
+#include <Api/Energy/EnergyModel.h>
+#include <Api/Energy/EnergyReport.h>
+#include <Api/Energy/EnergyTuningParameters.h>
 #include <Api/Output/BufferOutputDescriptor.h>
 #include <Api/Output/KernelResult.h>
 #include <Api/StopCondition/StopCondition.h>
@@ -28,12 +31,19 @@ public:
         const std::optional<PreciseMeasurementParameters>& preciseParams = std::nullopt);
     std::vector<KernelResult> SimulateTuning(const Kernel& kernel, const std::vector<KernelResult>& results,
         std::unique_ptr<StopCondition> stopCondition);
+    EnergyReport TuneEnergy(const Kernel& kernel, const KernelDimensions& dimensions, std::unique_ptr<StopCondition> stopCondition,
+        const EnergyModel& model, const EnergyTuningParameters& params,
+        const std::optional<PreciseMeasurementParameters>& preciseParams = std::nullopt,
+        const bool tuneOptions = false, const KernelConfiguration& baseConfiguration = {});
+    EnergyReport SimulateEnergyTuning(const Kernel& kernel, const std::vector<KernelResult>& results,
+        std::unique_ptr<StopCondition> stopCondition, const EnergyModel& model, const EnergyTuningParameters& params);
 
     void SetSearcher(const KernelId id, std::unique_ptr<Searcher> searcher);
     void InitializeConfigurationData(const Kernel& kernel);
     void ClearConfigurationData(const KernelId id, const bool clearSearcher = false);
     uint64_t GetConfigurationsCount(const KernelId id) const;
     KernelConfiguration GetBestConfiguration(const KernelId id) const;
+    ConfigurationManager& GetConfigurationManager() { return *m_ConfigurationManager; }
 
 private:
     KernelRunner& m_KernelRunner;

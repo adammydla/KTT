@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include <Api/Energy/EnergyObjective.h>
 #include <ComputeEngine/GlobalSizeType.h>
 
 namespace ktt
@@ -25,12 +26,16 @@ public:
     bool IsProfilingActive() const;
     void SetProfiling(const bool profiling);
 
+    PowerCollectionMode GetPowerCollectionMode() const;
+    void SetPowerCollectionMode(const PowerCollectionMode mode);
+
 private:
     std::string m_StaticCompilerOptions;
     std::string m_TuningCompilerOptions;
     GlobalSizeType m_GlobalSizeType;
     bool m_GlobalSizeCorrection;
     bool m_ProfilingFlag;
+    PowerCollectionMode m_PowerCollectionMode;
 };
 
 } // namespace ktt

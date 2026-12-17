@@ -28,7 +28,8 @@ from ep_fit import (  # noqa: E402,F401
     regret as _regret,
 )
 
-Probe = collections.namedtuple("Probe", "label energy counts")
+# floor: the least energy (pJ per access) the fit divides this probe's error by (WEAK_SHARE)
+Probe = collections.namedtuple("Probe", "label energy counts floor", defaults=(0.0,))
 
 TWO_REGISTER_FFMA = "compute ffma"
 LANES_PROBES = {f"compute {op}-lanes{n}" for op in ("ffma", "imad") for n in (1, 8)}
@@ -44,6 +45,16 @@ MIN_PER_ACCESS = {"L2 sector miss request": 0.05, "DRAM row walk ns": 0.005}
 MULTI_WAVE_RATIO = 1.10
 FIXED_POWER_LIMIT = 0.5
 KERNEL_WEIGHT = 1.0
+# Probes with little power, as shares of the GPU's sleep baseline. Below UNMEASURABLE_SHARE a probe's energy cannot be told from the
+# baseline: left out of the fit. Below WEAK_SHARE its error is divided by that share x its time instead of by its energy. Until
+# 2026-12-17 neither existed, and one probe of the RTX 5050 (0.04 W of 46 W) set the L2 prices to 0.
+UNMEASURABLE_SHARE = 0.01
+WEAK_SHARE = 0.05
+MIN_DYNAMIC_SHARE = 0.05  # configurations with less energy above the baseline do not count in a bias
+# The kernels' own correction: the bias of kernels left out of the fit is divided out when it is more than CORRECTION_Z standard errors
+# and comes from at least CORRECTION_KERNELS kernels
+CORRECTION_Z = 2.0
+CORRECTION_KERNELS = 5
 THREAD_COUNTER = "smsp__thread_inst_executed.sum"
 
 COUNTER_EVENTS = {
@@ -69,6 +80,11 @@ def probe_rows(prefix):
     """Full-rate random-payload all-SM probe rows of `prefix.csv`."""
     return [r for r in read_rows(prefix + ".csv")
             if r["duty_pct"] == "100" and r.get("payload", "random") == "random" and r.get("active_sms", "all") == "all"]
+
+
+def share_pj(table, times_ns, share):
+    """`share` of the sleep baseline's power as energy (pJ) over a probe's time per access (0 if the time is unknown)."""
+    return 1000 * share * float(table["baseline"]["mean_w"]) * float(np.mean(times_ns)) if times_ns else 0.0
 
 
 def probe_energies(power_prefixes, added=()):
@@ -121,9 +137,15 @@ def probe_energies(power_prefixes, added=()):
         for key, energy in run.items():
             collected[key].append(energy)
     energies = {key: float(np.mean(values)) for key, values in collected.items()}
-    for key in sorted(key for key, energy in energies.items() if not energy > 0):
-        print(f"{label_of(key)}: energy {energies.pop(key):.2f} pJ per access is not above 0, left out of the fit")
     table = dict(max(tables, key=lambda t: t["baseline"].get("runs", 0)))
+    for key in sorted(energies):
+        if not energies[key] > 0:
+            print(f"{label_of(key)}: energy {energies.pop(key):.2f} pJ per access is not above 0, left out of the fit")
+        elif energies[key] < share_pj(table, times[key], UNMEASURABLE_SHARE):
+            watts = energies[key] / float(np.mean(times[key])) / 1000
+            print(f"{label_of(key)}: {watts:.2f} W cannot be told from the baseline of {table['baseline']['mean_w']:.0f} W (less than "
+                  f"{100 * UNMEASURABLE_SHARE:.0f} %), left out of the fit")
+            del energies[key]
     sloped = ([t["baseline"]["slope_w_per_c"] for t in tables if t["baseline"].get("runs", 3) >= 3]
               or [t["baseline"]["slope_w_per_c"] for t in tables])
     table["baseline"] = dict(table["baseline"], slope_w_per_c=float(np.mean(sloped)))
@@ -141,7 +163,7 @@ def _is_check_probe(probe):
     )
 
 
-def probe_table(power_prefixes, counters_prefixes, busy_scale=None, checks=False, added=(), without=()):
+def probe_table(power_prefixes, counters_prefixes, busy_scale=None, checks=False, added=(), without=(), weak_share=WEAK_SHARE):
     """Build `Probe` tuples (fitted probes by default, or check probes when `checks=True`) and the reference table."""
     energies, table, times = probe_energies(power_prefixes, added)
     probes = {}
@@ -152,12 +174,22 @@ def probe_table(power_prefixes, counters_prefixes, busy_scale=None, checks=False
             counts = add_busy({name: value / accesses for name, value in events(row).items()},
                               float(np.mean(times[key])) if times[key] else math.nan, busy_scale)
             counts.update({name: 0.0 for name in without})
-            probes[key] = Probe(label_of(key), energies[key], counts)
+            probes[key] = Probe(label_of(key), energies[key], counts, share_pj(table, times[key], weak_share))
     kept = [p for p in probes.values() if p.label != TWO_REGISTER_FFMA or ("compute", "ffma3", 0) not in probes]
     if checks:
         return [p for p in kept if _is_check_probe(p)], table
     reuse = REUSE_PROBES <= {p.label for p in kept}
-    return [p for p in kept if not _is_check_probe(p) or (reuse and p.label in REUSE_PROBES)], table
+    kept = [p for p in kept if not _is_check_probe(p) or (reuse and p.label in REUSE_PROBES)]
+    weak = [p.label for p in kept if p.energy < p.floor]
+    if weak:
+        print(f"{len(weak)} probes below {100 * weak_share:.0f} % of the baseline's power, weighted in the fit as if they were at it: "
+              + ", ".join(weak))
+    return kept, table
+
+
+def fit_divisors(probes):
+    """What the fit divides each probe's error by: its energy, or its floor where the probe is weak."""
+    return np.array([max(p.energy, p.floor) for p in probes])
 
 
 def kernel_matrix(validations, busy_scale=None):
@@ -177,8 +209,9 @@ def fit(probes, kernels=None, weight=KERNEL_WEIGHT):
     """Fit per-event energies (pJ) by relative-error NNLS (optionally jointly with `kernels`)."""
     a = np.array([[p.counts[name] for name in EVENTS] for p in probes])
     b = np.array([p.energy for p in probes])
+    divisors = fit_divisors(probes)
     used = exercised(a)
-    blocks, targets = [a[:, used] / b[:, None]], [np.ones(len(probes))]
+    blocks, targets = [a[:, used] / divisors[:, None]], [b / divisors]
     if kernels and weight > 0:
         blocks[0], targets[0] = blocks[0] / np.sqrt(len(probes)), targets[0] / np.sqrt(len(probes))
         for counts, dynamic, total in kernels.values():
@@ -199,6 +232,73 @@ def leave_kernels_out(probes, kernels, weight=KERNEL_WEIGHT):
     return {kernel: fit(probes, {k: v for k, v in kernels.items() if k != kernel}, weight)[0] for kernel in kernels}
 
 
+def kernel_biases(kernels, price_of):
+    """Bias of each kernel's predicted energy above the baseline (`kernels`: kernel_matrix, `price_of(kernel)`: its prices)."""
+    biases = {}
+    for kernel, (counts, dynamic, total) in kernels.items():
+        prices = np.array([price_of(kernel)[name] for name in EVENTS])
+        enough = dynamic >= MIN_DYNAMIC_SHARE * total
+        if enough.any():
+            biases[kernel] = float(np.mean((counts[enough] @ prices) * 1e-12 / dynamic[enough]) - 1)
+    return biases
+
+
+def mean_bias(biases):
+    """The mean over the kernels (each counts once) and its standard error (NaN below two kernels)."""
+    values = list(biases.values())
+    if len(values) < 2:
+        return (values or [0.0])[0], math.nan
+    return float(np.mean(values)), float(np.std(values, ddof=1) / math.sqrt(len(values)))
+
+
+def correction_divisor(bias, standard_error):
+    """What to divide a predicted energy above the baseline by: 1 + bias where the bias is clear (CORRECTION_Z), else 1."""
+    return 1.0 + bias if abs(bias) > CORRECTION_Z * standard_error else 1.0
+
+
+def correction_of(biases):
+    """The model file's record: what to divide the kernels' energy above the baseline by, and where that comes from."""
+    bias, error = mean_bias(biases)
+    divisor = correction_divisor(bias, error) if len(biases) >= CORRECTION_KERNELS else 1.0
+    return {"divide_by": divisor, "bias": bias, "standard_error": None if math.isnan(error) else error, "kernels": len(biases)}
+
+
+def without(values, kernel):
+    return {name: value for name, value in values.items() if name != kernel}
+
+
+def kernel_correction(probes, kernels, left_out, weight=KERNEL_WEIGHT):
+    """The correction of the model's kernels, from kernels left out of the fit (`left_out`: leave_kernels_out), and for every kernel
+    the same without any part of it: from the others, each predicted by a fit without itself and without that kernel."""
+    correction = correction_of(kernel_biases(kernels, left_out.get))
+    own = dict.fromkeys(kernels, 1.0)
+    if correction["divide_by"] != 1.0:
+        pairs = {}
+        for kernel in kernels:
+            for other in kernels:
+                key = frozenset((kernel, other))
+                if kernel != other and key not in pairs:
+                    pairs[key] = fit(probes, {k: v for k, v in kernels.items() if k not in key}, weight)[0]
+            biases = kernel_biases(without(kernels, kernel), lambda other, k=kernel: pairs[frozenset((k, other))])
+            own[kernel] = correction_divisor(*mean_bias(biases))
+    return correction, own
+
+
+def corrected(energies, divisor):
+    return {name: energy / divisor for name, energy in energies.items()}
+
+
+def describe_correction(correction):
+    error = correction["standard_error"]
+    text = (f"Bias above the baseline of kernels left out of the fit: {100 * correction['bias']:+.1f} +- "
+            f"{100 * (math.nan if error is None else error):.1f} % (standard error over {correction['kernels']} kernels): ")
+    if correction["kernels"] < CORRECTION_KERNELS:
+        return text + f"fewer than {CORRECTION_KERNELS} kernels, no correction"
+    if correction["divide_by"] == 1.0:
+        return text + f"not more than {CORRECTION_Z:g} standard errors, no correction"
+    return text + f"the model divides the energy above the baseline of kernels by {correction['divide_by']:.3f}"
+
+
 def busy_scale_scan(power_prefixes, counters_prefixes, added=()):
     """Profile-likelihood scan of `BUSY_SCAN_GBS` on the probe NNLS residuals."""
     def sse(scale):
@@ -206,7 +306,7 @@ def busy_scale_scan(power_prefixes, counters_prefixes, added=()):
             probes, _ = probe_table(power_prefixes, counters_prefixes, scale, added=added)
         _, fitted, unused = fit(probes)
         energies = np.array([p.energy for p in probes])
-        return float(np.sum((fitted / energies - 1) ** 2)), len(probes), len(EVENTS) - len(unused)
+        return float(np.sum(((fitted - energies) / fit_divisors(probes)) ** 2)), len(probes), len(EVENTS) - len(unused)
 
     scan = [(scale, sse(scale)[0]) for scale in BUSY_SCAN_GBS]
     none, n, events_used = sse(1e12)
@@ -301,17 +401,20 @@ def score(validations, energies, busy_scale=None, clock_mhz=None, per_kernel=Non
             error = dyn / measured_dyn - 1
             lines.append((os.path.basename(run), kernel, len(error), error.std(), error.mean(),
                           np.abs(predicted / measured - 1).mean(), _regret(measured, predicted),
-                          _regret(measured, constant)))
+                          _regret(measured, constant), float(np.median(1 - measured_dyn / measured))))
             accumulate_pair_bins(pairs, measured, predicted, constant)
 
     print(f"\n  {'run':16} {'kernel':14} {'n':>3} {'scatter':>8} {'bias':>7} {'total MAPE':>11} {'regret':>7} "
-          f"{'regret, time only':>18}")
-    for run, kernel, n, sd, bias, mape, reg, reg_time in lines:
+          f"{'regret, time only':>18} {'baseline share':>15}")
+    for run, kernel, n, sd, bias, mape, reg, reg_time, share in lines:
         print(f"  {run:16} {kernel:14} {n:3d} {100 * sd:7.1f}% {100 * bias:+6.1f}% {100 * mape:10.1f}% "
-              f"{100 * reg:6.1f}% {100 * reg_time:17.1f}%")
+              f"{100 * reg:6.1f}% {100 * reg_time:17.1f}% {100 * share:14.0f}%")
     print(f"  mean over the kernel runs: scatter {100 * np.mean([l[3] for l in lines]):.1f} %, bias "
           f"{100 * np.mean([l[4] for l in lines]):+.1f} %, total MAPE {100 * np.mean([l[5] for l in lines]):.1f} %, "
-          f"max regret {100 * max(l[6] for l in lines):.1f} % (time only {100 * max(l[7] for l in lines):.1f} %)")
+          f"max regret {100 * max(l[6] for l in lines):.1f} % (time only {100 * max(l[7] for l in lines):.1f} %), "
+          f"mean regret {100 * np.mean([l[6] for l in lines]):.2f} % (time only {100 * np.mean([l[7] for l in lines]):.2f} %)")
+    print(f"  the baseline is {100 * np.mean([l[8] for l in lines]):.0f} % of the energy: its share of every error is 0, so read the "
+          "bias and the scatter (energy above the baseline) too")
     print("  pairs of configurations of one kernel ordered correctly, model / time only, by measured difference:")
     for (low, high), (model_ok, time_ok, n) in pairs.items():
         if n:
@@ -323,7 +426,7 @@ def score(validations, energies, busy_scale=None, clock_mhz=None, per_kernel=Non
 def identifiability(probes, top=6):
     """Condition number and top correlated event pairs of the scaled probe matrix."""
     raw = np.array([[p.counts[name] for name in EVENTS] for p in probes])
-    energies = np.array([p.energy for p in probes])
+    energies = fit_divisors(probes)
     a = raw / energies[:, None]
     often = exercised(raw)
     used = [i for i in range(len(EVENTS)) if a[:, i].max() * energies.max() > 0 and often[i]]
@@ -404,13 +507,16 @@ def main():
     parser.add_argument("--leave-out", default="", help="kernels excluded from scoring, comma-separated")
     parser.add_argument("--all-clocks", action="store_true", help="score off-clock configurations too")
     parser.add_argument("--busy-scale", type=float, default=energy_events.BUSY_SCALE_GBS, help="DRAM busy scale in GB/s")
+    parser.add_argument("--weak-share", type=float, default=WEAK_SHARE, help="probes below this share of the baseline's power weigh "
+                        "as if they were at it (default %(default)g; 0: every probe by its own energy, as before 2026-12-17)")
     args = parser.parse_args()
 
     added = list(filter(None, args.add_power.split(",")))
     without = list(filter(None, args.without_events.split(",")))
     if set(without) - set(EVENTS):
         raise SystemExit("--without-events: unknown events: " + ", ".join(sorted(set(without) - set(EVENTS))))
-    probes, table = probe_table(args.power.split(","), args.counters.split(","), args.busy_scale, added=added, without=without)
+    probes, table = probe_table(args.power.split(","), args.counters.split(","), args.busy_scale, added=added, without=without,
+                                weak_share=args.weak_share)
     if not probes:
         raise SystemExit("no probe has both an energy and counters; check the prefixes")
 
@@ -429,8 +535,9 @@ def main():
     errors = np.abs(fitted / np.array([p.energy for p in probes]) - 1)
     print(f"  median error {100 * np.median(errors):.1f} %, {int((errors <= 0.10).sum())} of {len(probes)} within 10 %")
 
-    checks, _ = probe_table(args.power.split(","), args.counters.split(","), args.busy_scale, checks=True,
-                            added=added, without=without)
+    with contextlib.redirect_stdout(io.StringIO()):  # its notes are the ones above
+        checks, _ = probe_table(args.power.split(","), args.counters.split(","), args.busy_scale, checks=True,
+                                added=added, without=without)
     if checks:
         print("Checks, not in the fit (the optional tensor, lanes, opcode and broadcast probes; pJ per access: measured, "
               "model, error):")
@@ -452,9 +559,15 @@ def main():
         target_clock = None if args.all_clocks else table.get("sm_clock_mhz")
         score(validations, energies, args.busy_scale, target_clock)
         if kernels:
+            left_out = leave_kernels_out(probes, kernels, args.kernel_weight)
             print("\nThe same, each kernel predicted by a joint fit without it (how the model does on a kernel it has not seen):")
-            score(validations, energies, args.busy_scale, target_clock,
-                  per_kernel=leave_kernels_out(probes, kernels, args.kernel_weight))
+            score(validations, energies, args.busy_scale, target_clock, per_kernel=left_out)
+            correction, own = kernel_correction(probes, kernels, left_out, args.kernel_weight)
+            print("\n" + describe_correction(correction))
+            if correction["divide_by"] != 1.0:
+                print("With it, each kernel's correction estimated from the other kernels:")
+                score(validations, energies, args.busy_scale, target_clock,
+                      per_kernel={k: corrected(prices, own[k]) for k, prices in left_out.items()})
 
     condition, pairs = identifiability(probes)
     print(f"\nIdentifiability: condition number of the fit's scaled matrix {condition:.0f}; most correlated events over the "

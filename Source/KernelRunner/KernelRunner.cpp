@@ -24,11 +24,11 @@ KernelRunner::KernelRunner(ComputeEngine& engine, KernelArgumentManager& argumen
 {}
 
 KernelResult KernelRunner::RunKernel(const Kernel& kernel, const KernelConfiguration& configuration, const KernelDimensions& dimensions,
-    const KernelRunMode mode, const std::vector<BufferOutputDescriptor>& output, const bool manageBuffers)
+    const KernelRunMode mode, const std::vector<BufferOutputDescriptor>& output, const bool manageBuffers, const bool validate)
 {
     m_Engine.EnsureThreadContext();
 
-    if (!m_Validator->HasReferenceResult(kernel))
+    if (validate && !m_Validator->HasReferenceResult(kernel))
     {
         m_Validator->ComputeReferenceResult(kernel, mode);
     }
@@ -49,7 +49,10 @@ KernelResult KernelRunner::RunKernel(const Kernel& kernel, const KernelConfigura
         Logger::LogInfo("Running kernel " + kernel.GetName() + " with configuration: " + configuration.GetString());
     auto launcher = GetKernelLauncher(kernel);
     KernelResult result = RunKernelInternal(kernel, configuration, dimensions, mode, launcher, output);
-    ValidateResult(kernel, result, mode);
+    if (validate)
+    {
+        ValidateResult(kernel, result, mode);
+    }
 
     if (manageBuffers)
     {
@@ -237,6 +240,141 @@ KernelLauncher KernelRunner::GetKernelLauncher(const Kernel& kernel)
     }
 
     return result;
+}
+
+KernelLauncher KernelRunner::GetPlainKernelLauncher(const Kernel& kernel)
+{
+    if (kernel.HasLauncher())
+    {
+        return kernel.GetLauncher();
+    }
+
+    if (kernel.IsComposite())
+    {
+        throw KttException("Composite kernel must have kernel launcher defined by user");
+    }
+
+    const auto primaryId = kernel.GetPrimaryDefinition().GetId();
+    return [primaryId](ComputeInterface& interface)
+    {
+        interface.RunKernel(primaryId);
+    };
+}
+
+KernelResult KernelRunner::RunKernelWithLauncherProfiling(const Kernel& kernel, const KernelConfiguration& configuration,
+    const KernelDimensions& dimensions, const KernelRunMode mode, const std::vector<BufferOutputDescriptor>& output,
+    const KernelResult* existingPass0Result)
+{
+    struct ProfilingRestoreGuard
+    {
+        ComputeEngine& engine;
+        bool saved;
+        ~ProfilingRestoreGuard() { engine.SetProfiling(saved); }
+    };
+    struct LauncherSessionGuard
+    {
+        ComputeEngine& engine;
+        bool active = true;
+        ~LauncherSessionGuard()
+        {
+            if (active)
+            {
+                engine.AbortLauncherProfiling();
+            }
+        }
+    };
+
+    KernelResult baseResult;
+    if (existingPass0Result != nullptr)
+    {
+        baseResult = *existingPass0Result;
+    }
+    else
+    {
+        const bool wasProfiling = m_Engine.IsProfilingActive();
+        ProfilingRestoreGuard restoreGuard{m_Engine, wasProfiling};
+        m_Engine.SetProfiling(false);
+        baseResult = RunKernel(kernel, configuration, dimensions, mode, output, true);
+    }
+
+    if (!baseResult.IsValid() || baseResult.GetResults().empty())
+    {
+        return baseResult;
+    }
+
+    if (!m_Engine.SupportsLauncherProfiling())
+    {
+        throw KttException("Whole-launcher CUPTI profiling is not supported by the active compute engine");
+    }
+
+    const size_t launchCount = baseResult.GetResults().size();
+    const bool wasProfiling = m_Engine.IsProfilingActive();
+    ProfilingRestoreGuard restoreGuard{m_Engine, wasProfiling};
+    m_Engine.SetProfiling(false);
+
+    m_Engine.EnsureThreadContext();
+    m_Engine.BeginLauncherProfiling(static_cast<uint32_t>(std::max<size_t>(launchCount, 2u)));
+    LauncherSessionGuard abortGuard{m_Engine, true};
+
+    auto plainLauncher = GetPlainKernelLauncher(kernel);
+    constexpr uint32_t maxPasses = 64;
+    bool allPassesSubmitted = false;
+    Nanoseconds profilingRunsOverhead = 0;
+
+    const Nanoseconds totalPassOverhead = RunScopeTimer([&]()
+    {
+        for (uint32_t pass = 0; pass < maxPasses && !allPassesSubmitted; ++pass)
+        {
+            SetupBuffers(kernel);
+            m_Engine.Sanitize(m_ComputeLayer->GetDefaultQueue());
+
+            m_ComputeLayer->AddData(kernel, configuration, dimensions, mode);
+            {
+                KernelActivator activator(*m_ComputeLayer, kernel.GetId());
+                m_Engine.BeginLauncherProfilingPass();
+                try
+                {
+                    const Nanoseconds passDuration = RunLauncher(plainLauncher);
+                    profilingRunsOverhead += passDuration;
+                    allPassesSubmitted = m_Engine.EndLauncherProfilingPass();
+                }
+                catch (...)
+                {
+                    m_ComputeLayer->SynchronizeDevice();
+                    m_ComputeLayer->ClearData(kernel.GetId());
+                    CleanupBuffers(kernel);
+                    throw;
+                }
+            }
+            m_ComputeLayer->ClearData(kernel.GetId());
+            CleanupBuffers(kernel);
+        }
+    });
+
+    if (!allPassesSubmitted)
+    {
+        throw KttException("Whole-launcher CUPTI profiling did not complete within maximum replay passes ("
+            + std::to_string(maxPasses) + ")");
+    }
+
+    auto perRangeData = m_Engine.FinishLauncherProfiling();
+    abortGuard.active = false;
+
+    if (perRangeData.size() != launchCount)
+    {
+        Logger::LogWarning("Whole-launcher CUPTI captured " + std::to_string(perRangeData.size())
+            + " ranges, expected " + std::to_string(launchCount) + " launches for kernel " + kernel.GetName());
+    }
+
+    const size_t attachCount = std::min(launchCount, perRangeData.size());
+    for (size_t i = 0; i < attachCount; ++i)
+    {
+        baseResult.SetComputationProfilingData(i, std::move(perRangeData[i]));
+    }
+
+    baseResult.SetProfilingRunsOverhead(baseResult.GetProfilingRunsOverhead() + totalPassOverhead);
+    (void)profilingRunsOverhead;
+    return baseResult;
 }
 
 KernelResult KernelRunner::RunKernelInternal(const Kernel& kernel, const KernelConfiguration& configuration,

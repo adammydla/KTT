@@ -28,6 +28,15 @@ OPCODES = {
     16: ("i2f", "I2FP.F32.S32", "inst alu"), 17: ("f2i", "F2I.NTZ", "inst xu (mufu)"),
     18: ("popc", "POPC", "inst xu (mufu)"), 19: ("f2f", "F2F", "inst fp64"),
 }
+# Simple operations of the ALU (2026-12-17). Blackwell can run them on ALU Lite, a part of its FMA Heavy pipe, and the counter "inst alu"
+# does not tell the two apart. A pair is priced as the mean of its two instructions; the last two repeat IADD3 and LOP3 with another
+# number of operands and stay out of the table.
+SIMPLE_OPCODES = {
+    23: ("imnmx", "IMNMX.U32", "inst alu"), 24: ("fmnmx", "FMNMX", "inst alu"),
+    25: ("isetp-sel", "ISETP.GE.U32.AND+SEL", "inst alu"), 26: ("fsetp-fsel", "FSETP.GEU.AND+FSEL", "inst alu"),
+    27: ("iadd3-rrr", "IADD3 (3 operands)", "inst alu"), 28: ("iadd-lop", "IADD, LOP3 (2 operands)", "inst alu"),
+}
+NOT_IN_TABLE = (27, 28)
 REUSE_OPCODES = {20: ("ffma-same", "FFMA", FMA), 21: ("ffma-reuse1", "FFMA", FMA), 22: ("ffma-reuse2", "FFMA", FMA)}
 TARGET_PARTS = {"F2F": ("F2F.F64.F32", "F2F.F32.F64")}
 OPERATIONS_PER_ITERATION = 64
@@ -44,9 +53,15 @@ def target_per_iteration(code, constant, arch, cuda):
                                                         "COMPUTE_CONSTANT": constant})
         addressed, _ = check_sass.sass(nvrtc, cuda, source, arch, "probeCompute", work, addresses=True)
     loop = check_sass.main_loop(addressed)
-    target = {**OPCODES, **REUSE_OPCODES}[code][1]
+    target = {**OPCODES, **SIMPLE_OPCODES, **REUSE_OPCODES}[code][1]
     count = sum(loop.get(part, 0) for part in TARGET_PARTS.get(target, (target,)))
     own = check_sass.opcode_count_wanted(code, target, loop) - 32 if code in (7, 8) else 0
+    if code in SIMPLE_OPCODES:
+        parts, wanted = check_sass.OPCODE_SIMPLE[code]
+        count = sum(loop.get(part, 0) for part in parts)
+        own = count - wanted if 0 <= count - wanted <= check_sass.LOOP_CONTROL else 0
+    elif code == 7 and loop.get(check_sass.TWO_OPERAND_ADD):
+        count += loop[check_sass.TWO_OPERAND_ADD]
     loop["_reads"] = check_sass.register_reads(check_sass.loop_lines(addressed), target)
     return max(count - own, 0), loop
 
@@ -75,7 +90,7 @@ def opcode_rows(probes, model, arch, cuda, verbose=False):
     table, rows = {}, []
 
     def price(code, constant, helpers):
-        name, sass_opcode, pipe = {**OPCODES, **REUSE_OPCODES}[code]
+        name, sass_opcode, pipe = {**OPCODES, **SIMPLE_OPCODES, **REUSE_OPCODES}[code]
         label = f"{energy_model.OPCODE_PREFIX}{name}" + ("-const" if constant else "")
         probe = probes.get(label)
         if probe is None:
@@ -84,7 +99,7 @@ def opcode_rows(probes, model, arch, cuda, verbose=False):
         per_access = targets / OPERATIONS_PER_ITERATION / 32
         predicted = sum(probe.counts[e] * model.pj.get(e, 0.0) for e in probe.counts)
         for helper, own in HELPERS.items():
-            if helper != sass_opcode and helper in loop and HELPER_PROBES[helper] in helpers:
+            if helper != sass_opcode and code not in NOT_IN_TABLE and helper in loop and HELPER_PROBES[helper] in helpers:
                 entry = helpers[HELPER_PROBES[helper]]
                 predicted += (entry["pj"] - entry["pipe_pj"]) * max(loop[helper] - own, 0) / OPERATIONS_PER_ITERATION / 32
         pipe_pj = model.pj[pipe]
@@ -108,7 +123,7 @@ def opcode_rows(probes, model, arch, cuda, verbose=False):
     if verbose:
         print(f"{'probe':<30}{'pipe':<24}{'targets/iter':>13}{'measured':>10}{'predicted':>10}{'pipe pJ':>9}"
               f"{'opcode pJ':>10}{'ratio':>7}{'1st pass':>9}")
-    for code in list(OPCODES) + list(REUSE_OPCODES):
+    for code in list(OPCODES) + list(SIMPLE_OPCODES) + list(REUSE_OPCODES):
         for constant in (0, 1):
             row = price(code, constant, helpers)
             if row is None:
@@ -120,11 +135,12 @@ def opcode_rows(probes, model, arch, cuda, verbose=False):
                 print(f"{row['probe']:<30}{row['pipe']:<24}{row['targets_per_iteration']:>13}"
                       f"{row['measured_pj_per_access']:>10.2f}{row['predicted_pj_per_access']:>10.2f}"
                       f"{row['pipe_pj']:>9.0f}{row['opcode_pj']:>10.0f}{row['ratio']:>7.2f}{row['first_pass_pj']:>9.0f}")
-            if code in REUSE_OPCODES:
+            if code in REUSE_OPCODES or code in NOT_IN_TABLE:
                 continue
             if not constant:
-                table[row["opcode"]] = {"pj": row["opcode_pj"], "pipe": row["pipe"], "pipe_pj": row["pipe_pj"],
-                                        "probe": row["probe"]}
+                for opcode in row["opcode"].split("+"):
+                    table[opcode] = {"pj": row["opcode_pj"], "pipe": row["pipe"], "pipe_pj": row["pipe_pj"],
+                                     "probe": row["probe"]}
             elif row["opcode"] in table:
                 table[row["opcode"]]["constant_operands_pj"] = row["opcode_pj"]
     if verbose and any("constant_operands_pj" in entry for entry in table.values()):

@@ -29,10 +29,12 @@ extern "C" __global__ void LATENCY_BOUNDS probeLatency(const u32* __restrict__ d
 
     u32 accumulator = 0;
 #if ROWS
-    const u32 threads = gridDim.x * BLOCK_SIZE;
+    // Only working threads get a row (RowsWalk in ProbePlan.h). Until 2026-12-17 the idle warps' threads had one too, so with 1 of 8
+    // warps working a 256 MiB footprint was a walk of 20 MiB, which the RTX 5050's 24 MiB L2 holds.
+    const u32 working = min(activeWarps * 32u, static_cast<u32>(BLOCK_SIZE));
     const u32 words = (lineMask + 1u) * 32u;
-    const u32 rowWords = 1u << (31 - __clz(max(words / threads, 1u)));
-    const u32* const row = data + static_cast<u64>(blockIdx.x * BLOCK_SIZE + threadIdx.x) * rowWords;
+    const u32 rowWords = 1u << (31 - __clz(max(words / (gridDim.x * working), 1u)));
+    const u32* const row = data + static_cast<u64>(blockIdx.x * working + threadIdx.x) * rowWords;
     const u32 rowMask = Opaque(rowWords - 1u);
     u32 column = 0;
 #endif

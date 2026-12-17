@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+#include <limits>
 #include <set>
 #include <utility>
 #include <vector>
@@ -17,9 +19,13 @@ namespace ktt
 class ConfigurationData
 {
 public:
+    using ScoreFunction = std::function<double(const KernelResult&)>;
+
     explicit ConfigurationData(Searcher& searcher, const Kernel& kernel, const bool isSeparateOptionsGroup = false,
-        const KernelConfiguration& baseConfiguration = KernelConfiguration());
+        const KernelConfiguration& baseConfiguration = KernelConfiguration(), ScoreFunction scoreFunction = {});
     ~ConfigurationData();
+
+    void SetScoreFunction(ScoreFunction scoreFunction);
 
     bool CalculateNextConfiguration(const KernelResult& previousResult);
     void ListConfigurations() const;
@@ -36,13 +42,18 @@ public:
     bool IsProcessed() const;
     KernelConfiguration GetCurrentConfiguration() const;
     KernelConfiguration GetBestConfiguration() const;
+    size_t GetForestCount() const { return m_Forests.size(); }
+    size_t GetTunedForestCount() const;
 
     bool IsSeparateOptionsGroup() const;
 
 private:
     std::vector<std::unique_ptr<ConfigurationForest>> m_Forests;
     std::set<uint64_t> m_ExploredConfigurations;
-    std::pair<KernelConfiguration, Nanoseconds> m_BestConfiguration;
+    KernelConfiguration m_BestConfiguration;
+    double m_BestScore;
+    bool m_HasBestConfiguration;
+    ScoreFunction m_ScoreFunction;
     mutable RandomIntGenerator<uint64_t> m_Generator;
     Searcher& m_Searcher;
     const Kernel& m_Kernel;

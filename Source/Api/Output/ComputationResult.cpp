@@ -37,7 +37,8 @@ ComputationResult::ComputationResult(const ComputationResult& other) :
     m_SMFrequency(other.m_SMFrequency),
     m_MemFrequency(other.m_MemFrequency),
     m_FanSpeed(other.m_FanSpeed),
-    m_DurationStdev(other.m_DurationStdev)
+    m_DurationStdev(other.m_DurationStdev),
+    m_MeasuredEnergyJ(other.m_MeasuredEnergyJ)
 {
     if (other.HasCompilationData())
     {
@@ -128,6 +129,11 @@ void ComputationResult::SetFanSpeed(const int32_t fanSpeed)
 void ComputationResult::SetDurationStdev(const double durationStdev)
 {
     m_DurationStdev = durationStdev;
+}
+
+void ComputationResult::SetMeasuredEnergyJ(const double energyJoules)
+{
+    m_MeasuredEnergyJ = energyJoules;
 }
 
 const std::string& ComputationResult::GetKernelFunction() const
@@ -307,6 +313,21 @@ double ComputationResult::GetDurationStdev() const
     return m_DurationStdev.value();
 }
 
+bool ComputationResult::HasMeasuredEnergyData() const
+{
+    return m_MeasuredEnergyJ.has_value();
+}
+
+double ComputationResult::GetMeasuredEnergyJ() const
+{
+    if (!HasMeasuredEnergyData())
+    {
+        throw KttException("Measured energy can only be retrieved after prior check that it exists");
+    }
+
+    return m_MeasuredEnergyJ.value();
+}
+
 ComputationResult& ComputationResult::operator=(const ComputationResult& other)
 {
     m_KernelFunction = other.m_KernelFunction;
@@ -322,6 +343,7 @@ ComputationResult& ComputationResult::operator=(const ComputationResult& other)
     m_MemFrequency = other.m_MemFrequency;
     m_FanSpeed = other.m_FanSpeed;
     m_DurationStdev = other.m_DurationStdev;
+    m_MeasuredEnergyJ = other.m_MeasuredEnergyJ;
 
     if (other.HasCompilationData())
     {

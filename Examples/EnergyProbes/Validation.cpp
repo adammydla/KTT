@@ -42,7 +42,7 @@ void WriteValidationCsv(const std::vector<TunedConfiguration>& rows, const std::
     std::ofstream output(file);
     output << "kernel,configuration,valid,wall_s,kernel_s,busy,power_w,sm_clock_mhz,memory_clock_mhz,temperature_c,fan_pct,"
         << "clock_limiters,sm_clock_min_mhz,sm_clock_max_mhz,limited_share,baseline_w,baseline_mean_w,baseline_temperature_c,baseline_slope_w_per_c,dynamic_energy_j,"
-        << "energy_j,ktt_kernel_s,gap_below_baseline_w,note";
+        << "energy_j,ktt_kernel_s,gap_below_baseline_w,counter_power_w,note";
     WriteCounterHeader(output, counterNames);
     output << "\n";
 
@@ -76,7 +76,7 @@ void WriteValidationCsv(const std::vector<TunedConfiguration>& rows, const std::
             << "," << CsvValue(baselineW) << "," << CsvValue(baseline.meanW)
             << "," << CsvValue(baseline.meanTemperatureC) << "," << CsvValue(baseline.temperatureModel ? baseline.slopeWPerC : 0.0)
             << "," << CsvValue(dynamicJ) << "," << CsvValue(energyJ) << "," << CsvValue(row.measuredKttS) << ","
-            << CsvValue(gapBelowBaselineW) << "," << CsvText(note);
+            << CsvValue(gapBelowBaselineW) << "," << CsvValue(trace.counterPowerW) << "," << CsvText(note);
         WriteCounterCells(output, counterNames, CanonicalizeCounters(row.counters));
         output << "\n";
 
@@ -246,8 +246,7 @@ int RunValidation(const Options& options)
 
     std::string label;
     TraceSummary trace;
-    PowerMeter meter;
-    meter.start = [&]() { monitor->Start(label, options.traceIntervalMs); };
+    PowerMeter meter = MonitorMeter(*monitor, [&label]() { return label; }, options.traceIntervalMs);
     meter.stop = [&]()
     {
         trace = monitor->Stop();
@@ -281,10 +280,8 @@ int RunValidation(const Options& options)
         }
     }
 
-    const ValidationKernel gap = AddValidationKernel(tuner, LaunchGapKernel, kernelPrefix + "../Examples/");
-    energy.AddKernel(LaunchGapKernel, gap.kernel, gap.definition, gap.compilerOptions);
     session.MeasureIdle("idle-start");
-    energy.TimeConfigurations(LaunchGapKernel, 1);
+    MeasureKttOverhead(tuner, energy);
     energy.SetClockFree(!ClockIsLocked(options));
 
     for (const auto& name : options.validate)
@@ -359,8 +356,7 @@ int RunValidation(const Options& options)
 
     if (model.runs == 0)
     {
-        std::cout << "\nNo power data was collected. Rebuild KTT with --power-usage and run on a GPU that reports power "
-            << "through NVML.\n";
+        std::cout << "\nNo power data was collected: NVML gives no power for this GPU (see the warnings above).\n";
         return 1;
     }
 

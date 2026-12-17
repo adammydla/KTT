@@ -451,6 +451,31 @@ bool Tuner::GetProfiling()
     return m_Tuner->GetProfiling();
 }
 
+void Tuner::SetPowerCollectionMode(const PowerCollectionMode mode)
+{
+    try
+    {
+        m_Tuner->SetPowerCollectionMode(mode);
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+    }
+}
+
+PowerCollectionMode Tuner::GetPowerCollectionMode() const
+{
+    try
+    {
+        return m_Tuner->GetPowerCollectionMode();
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+        return PowerCollectionMode::Disabled;
+    }
+}
+
 
 void Tuner::SetValidationMethod(const ValidationMethod method, const double toleranceThreshold)
 {
@@ -620,6 +645,153 @@ std::vector<KernelResult> Tuner::SimulateTuning(const KernelId id, const std::ve
     }
 }
 
+void Tuner::SetEnergyModel(const EnergyModel& model)
+{
+    try
+    {
+        m_Tuner->SetEnergyModel(model);
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+    }
+}
+
+void Tuner::SetEnergyModel(const std::string& modelPath)
+{
+    try
+    {
+        m_Tuner->SetEnergyModel(modelPath);
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+    }
+}
+
+bool Tuner::HasEnergyModel() const
+{
+    try
+    {
+        return m_Tuner->HasEnergyModel();
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+        return false;
+    }
+}
+
+const EnergyModel& Tuner::GetEnergyModel() const
+{
+    try
+    {
+        return m_Tuner->GetEnergyModel();
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+        static EnergyModel invalidModel;
+        return invalidModel;
+    }
+}
+
+EnergyReport Tuner::TuneEnergy(const KernelId id, std::unique_ptr<StopCondition> stopCondition,
+    const EnergyTuningParameters& params, const std::optional<PreciseMeasurementParameters>& preciseParams)
+{
+    return TuneEnergy(id, {}, std::move(stopCondition), params, preciseParams);
+}
+
+EnergyReport Tuner::TuneEnergy(const KernelId id, const KernelDimensions& dimensions,
+    std::unique_ptr<StopCondition> stopCondition, const EnergyTuningParameters& params,
+    const std::optional<PreciseMeasurementParameters>& preciseParams)
+{
+    try
+    {
+        return m_Tuner->TuneEnergy(id, dimensions, std::move(stopCondition), params, preciseParams);
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+        return EnergyReport{};
+    }
+}
+
+EnergyReport Tuner::TuneEnergyOptions(const KernelId id, const KernelConfiguration& baseConfiguration,
+    std::unique_ptr<StopCondition> stopCondition, const EnergyTuningParameters& params,
+    const std::optional<PreciseMeasurementParameters>& preciseParams)
+{
+    return TuneEnergyOptions(id, baseConfiguration, {}, std::move(stopCondition), params, preciseParams);
+}
+
+EnergyReport Tuner::TuneEnergyOptions(const KernelId id, const KernelConfiguration& baseConfiguration,
+    const KernelDimensions& dimensions, std::unique_ptr<StopCondition> stopCondition,
+    const EnergyTuningParameters& params, const std::optional<PreciseMeasurementParameters>& preciseParams)
+{
+    try
+    {
+        return m_Tuner->TuneEnergyOptions(id, baseConfiguration, dimensions, std::move(stopCondition), params, preciseParams);
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+        return EnergyReport{};
+    }
+}
+
+EnergyReport Tuner::SimulateEnergyTuning(const KernelId id, const std::vector<KernelResult>& results,
+    std::unique_ptr<StopCondition> stopCondition, const EnergyTuningParameters& params)
+{
+    try
+    {
+        return m_Tuner->SimulateEnergyTuning(id, results, std::move(stopCondition), params);
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+        return EnergyReport{};
+    }
+}
+
+void Tuner::SetHardwareController(std::shared_ptr<HardwareController> controller)
+{
+    try
+    {
+        m_Tuner->SetHardwareController(std::move(controller));
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+    }
+}
+
+std::shared_ptr<HardwareController> Tuner::GetHardwareController() const
+{
+    try
+    {
+        return m_Tuner->GetHardwareController();
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+        return nullptr;
+    }
+}
+
+ProgramEnergyResult Tuner::TuneProgramEnergy(const std::vector<ProgramKernelSpec>& kernels,
+    const EnergyTuningParameters& params)
+{
+    try
+    {
+        return m_Tuner->TuneProgramEnergy(kernels, params);
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+        return ProgramEnergyResult{};
+    }
+}
+
 void Tuner::SetSearcher(const KernelId id, std::unique_ptr<Searcher> searcher)
 {
     try
@@ -776,6 +948,33 @@ KernelResult Tuner::GetBestResult(const std::vector<KernelResult>& results) cons
         TunerCore::Log(LoggingLevel::Error, exception.what());
         static KernelResult voidResult;
         return voidResult;
+    }
+}
+
+KernelResult Tuner::GetBestResult(const std::vector<KernelResult>& results, const EnergyTradeoffPolicy& policy) const
+{
+    try
+    {
+        return m_Tuner->GetBestResult(results, policy);
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+        static KernelResult voidResult;
+        return voidResult;
+    }
+}
+
+std::vector<ParetoPoint> Tuner::GetParetoFront(const std::vector<KernelResult>& results, const double z) const
+{
+    try
+    {
+        return m_Tuner->GetParetoFront(results, z);
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+        return {};
     }
 }
 

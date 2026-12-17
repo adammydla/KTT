@@ -22,6 +22,34 @@ void ConfigurationManager::SetSearcher(const KernelId id, std::unique_ptr<Search
     m_Searchers[id] = std::move(searcher);
 }
 
+void ConfigurationManager::SetScoreFunction(const KernelId id, ConfigurationData::ScoreFunction scoreFunction)
+{
+    m_ScoreFunctions[id] = std::move(scoreFunction);
+    if (HasData(id))
+    {
+        m_ConfigurationData[id]->SetScoreFunction(m_ScoreFunctions[id]);
+    }
+}
+
+void ConfigurationManager::ClearScoreFunction(const KernelId id)
+{
+    m_ScoreFunctions.erase(id);
+    if (HasData(id))
+    {
+        m_ConfigurationData[id]->SetScoreFunction({});
+    }
+}
+
+Searcher* ConfigurationManager::GetSearcher(const KernelId id)
+{
+    return ContainsKey(m_Searchers, id) ? m_Searchers[id].get() : nullptr;
+}
+
+bool ConfigurationManager::HasMultipleParameterGroups(const KernelId id) const
+{
+    return HasData(id) && m_ConfigurationData.at(id)->GetTunedForestCount() > 1;
+}
+
 void ConfigurationManager::InitializeData(const Kernel& kernel, const bool isSeparateOptionsGroup,
     const KernelConfiguration& baseConfiguration)
 {
@@ -33,7 +61,14 @@ void ConfigurationManager::InitializeData(const Kernel& kernel, const bool isSep
         m_Searchers[id] = std::make_unique<DeterministicSearcher>();
     }
 
-    m_ConfigurationData[id] = std::make_unique<ConfigurationData>(*m_Searchers[id], kernel, isSeparateOptionsGroup, baseConfiguration);
+    ConfigurationData::ScoreFunction scoreFn;
+    if (ContainsKey(m_ScoreFunctions, id))
+    {
+        scoreFn = m_ScoreFunctions[id];
+    }
+
+    m_ConfigurationData[id] = std::make_unique<ConfigurationData>(*m_Searchers[id], kernel, isSeparateOptionsGroup,
+        baseConfiguration, scoreFn);
 }
 
 void ConfigurationManager::ClearData(const KernelId id, const bool clearSearcher)

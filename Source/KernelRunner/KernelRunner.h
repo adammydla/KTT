@@ -25,10 +25,17 @@ public:
     explicit KernelRunner(ComputeEngine& engine, KernelArgumentManager& argumentManager);
 
     KernelResult RunKernel(const Kernel& kernel, const KernelConfiguration& configuration, const KernelDimensions& dimensions,
-        const KernelRunMode mode, const std::vector<BufferOutputDescriptor>& output, const bool manageBuffers = true);
+        const KernelRunMode mode, const std::vector<BufferOutputDescriptor>& output, const bool manageBuffers = true,
+        const bool validate = true);
+    KernelResult RunKernelWithLauncherProfiling(const Kernel& kernel, const KernelConfiguration& configuration,
+        const KernelDimensions& dimensions, const KernelRunMode mode, const std::vector<BufferOutputDescriptor>& output,
+        const KernelResult* existingPass0Result = nullptr);
     void SetupBuffers(const Kernel& kernel);
     void CleanupBuffers(const Kernel& kernel);
     void DownloadBuffers(const std::vector<BufferOutputDescriptor>& output);
+
+    ComputeEngine& GetEngine() { return m_Engine; }
+    const ComputeEngine& GetEngine() const { return m_Engine; }
 
     void SetReadOnlyArgumentCache(const bool flag);
     void SetProfiling(const bool flag);
@@ -57,6 +64,7 @@ private:
     std::optional<PreciseMeasurementParameters> m_PendingPreciseParams;
 
     KernelLauncher GetKernelLauncher(const Kernel& kernel);
+    KernelLauncher GetPlainKernelLauncher(const Kernel& kernel);
     KernelResult RunKernelInternal(const Kernel& kernel, const KernelConfiguration& configuration, const KernelDimensions& dimensions,
         const KernelRunMode mode, KernelLauncher launcher, const std::vector<BufferOutputDescriptor>& output);
     Nanoseconds RunLauncher(KernelLauncher launcher);

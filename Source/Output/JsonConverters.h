@@ -4,6 +4,8 @@
 
 #include <Api/Configuration/DimensionVector.h>
 #include <Api/Configuration/KernelConfiguration.h>
+#include <Api/Energy/EnergyPrediction.h>
+#include <Api/Energy/HardwareOperatingPoint.h>
 #include <Api/Output/KernelResult.h>
 #include <Output/TunerMetadata.h>
 
@@ -88,6 +90,15 @@ void from_json(const json& j, KernelProfilingData& data);
 
 void to_json(json& j, const ComputationResult& result);
 void from_json(const json& j, ComputationResult& result);
+
+void to_json(json& j, const HardwareOperatingPoint& point);
+void from_json(const json& j, HardwareOperatingPoint& point);
+
+void to_json(json& j, const EnergyPrediction& prediction);
+void from_json(const json& j, EnergyPrediction& prediction);
+
+void to_json(json& j, const EnergyMeasurement& measurement);
+void from_json(const json& j, EnergyMeasurement& measurement);
 
 void to_json(json& j, const KernelResult& result);
 void from_json(const json& j, KernelResult& result);

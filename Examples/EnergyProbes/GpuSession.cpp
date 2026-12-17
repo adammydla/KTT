@@ -8,6 +8,7 @@
 #include <cuda.h>
 
 #include "GpuSession.h"
+#include "ValidationKernels.h"
 
 #if !KTT_CUDA_EXAMPLE
 #error "EnergyProbes requires the CUDA backend, power data comes from NVML"
@@ -95,6 +96,36 @@ std::pair<bool, uint64_t> PreparePowerMeasurement(const Options& options, const 
     }
     const bool buffer = UseSampleBuffer(options, tuneMeasure, monitor->HasSampleBuffer());
     return {buffer, MeasureMs(options, tuneMeasure, buffer)};
+}
+
+PowerMeter MonitorMeter(NvmlMonitor& monitor, std::function<std::string()> label, const uint64_t intervalMs)
+{
+    PowerMeter meter;
+    meter.start = [&monitor, label = std::move(label), intervalMs]() { monitor.Start(label(), intervalMs); };
+    meter.mark = [&monitor]() { monitor.Mark(); };
+    meter.now = [&monitor]()
+    {
+        const auto [temperatureC, smClockMHz] = monitor.TemperatureAndSmClock();
+        return MeterReading{NaN, temperatureC, smClockMHz};
+    };
+    return meter;
+}
+
+double MeasureKttOverhead(ktt::Tuner& tuner, EnergyTuner& energy)
+{
+    const ValidationKernel empty = AddValidationKernel(tuner, LaunchGapKernel, kernelPrefix + "../Examples/");
+    energy.AddKernel(LaunchGapKernel, empty.kernel, empty.definition, empty.compilerOptions);
+    energy.TimeConfigurations(LaunchGapKernel, 1);
+    const double overheadS = energy.FastestKttS(LaunchGapKernel);
+    std::cout << "KTT's launch time of an empty kernel: " << Fixed(1e3 * overheadS, 3) << " ms\n";
+    if (overheadS > HostBoundS)
+    {
+        std::cout << "WARNING: KTT reads NVML during every launch and waits for the readings (it was built with "
+            << "--power-usage): a kernel shorter than " << Fixed(1e3 * overheadS, 1) << " ms is timed as if it took that long, "
+            << "and the GPU idles between launches. The timing pass can then miss fast configurations. EnergyProbes does not need KTT's readings: build "
+            << "KTT without --power-usage (README, Build).\n";
+    }
+    return overheadS;
 }
 
 GpuSession::GpuSession(const Options& options) :
@@ -268,6 +299,12 @@ void GpuSession::CheckClocks() const
             std::cout << warning << "\n";
         }
     }
+    if (!sm.empty() && std::abs(trace->meanClockMHz / expectedSm - 1.0) > IgnoredClock)
+    {
+        throw std::runtime_error("the GPU ignores the clock lock: " + Fixed(trace->meanClockMHz, 0) + " MHz under load, not "
+            + Fixed(expectedSm, 0) + " MHz. Lock it again (nvidia-smi -lgc); if the GPU accepts the lock and still ignores it, only a "
+            "reboot helps (RTX 5050 after 70 days without one). Without --expect-clock the run goes on at whatever clock it gets");
+    }
 }
 
 void GpuSession::Run(const ktt::KernelId kernel, const std::string& label, const std::string& probe,
@@ -282,6 +319,12 @@ void GpuSession::Run(const ktt::KernelId kernel, const std::string& label, const
 
     for (const auto& result : RunProbe(m_Tuner, kernel, label, m_Options.outputPrefix, precise))
     {
+        if (m_Options.settle == "ktt" && !m_Options.profile && result.IsValid() && !result.GetResults().empty()
+            && !result.GetResults().front().HasPowerData())
+        {
+            throw std::runtime_error("--settle ktt judges KTT's own power readings, which need a KTT built with --power-usage; "
+                "use --settle monitor (the default)");
+        }
         Row row = MakeRow(result, probe, operation, level, m_Stats, m_Hardware, m_Footprints);
         row.blocksPerSmFit = ResidentBlocks(row.registers, m_Options.blockSize, m_Hardware);
         if (row.blocksPerSmFit > 0 && row.blocksPerSmFit < m_Options.blocksPerSm)

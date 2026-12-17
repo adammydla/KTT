@@ -1,0 +1,460 @@
+{
+    "compute": {
+        "concurrentKernels": true,
+        "maxBlocksPerMultiProcessor": 24,
+        "maxThreadsPerBlock": 1024,
+        "maxThreadsPerMultiProcessor": 1536,
+        "multiProcessorCount": 20,
+        "numberOfCoresPerMultiProcessor": 128,
+        "regsPerBlock": 65536,
+        "regsPerMultiProcessor": 65536,
+        "supportsCooperativeLaunch": true,
+        "warpSize": 32
+    },
+    "general": {
+        "asicRevision": 0,
+        "clockRate": {
+            "unit": "kHz",
+            "value": 2587000
+        },
+        "computeCapability": {
+            "major": 12,
+            "minor": 0
+        },
+        "name": "NVIDIA GeForce RTX 5050",
+        "vendor": "NVIDIA"
+    },
+    "memory": {
+        "constant": {
+            "l1": {
+                "amountPerMultiprocessor": 1,
+                "fetchGranularity": {
+                    "confidence": 0.999980000399992,
+                    "method": "p-chase",
+                    "randomized": false,
+                    "size": 64,
+                    "unit": "bytes"
+                },
+                "latency": {
+                    "mean": 32.0,
+                    "measurements": 255,
+                    "method": "p-chase",
+                    "p50": 32.0,
+                    "p95": 32.0,
+                    "sampleSize": 256,
+                    "stdev": 0.0,
+                    "unit": "cycles"
+                },
+                "lineSize": {
+                    "confidence": 0.9998068543760885,
+                    "method": "p-chase",
+                    "randomized": false,
+                    "size": 64,
+                    "unit": "bytes"
+                },
+                "missPenalty": {
+                    "unit": "cycles",
+                    "value": 91.88235294117646
+                },
+                "readBandwidthPerCU": {
+                    "cycles": 1138184,
+                    "dataBytes": 1088,
+                    "measuredBandwidth": 4.439294854786221,
+                    "numBlocks": 1,
+                    "numReps": 2048,
+                    "numThreads": 256,
+                    "time": 0.0004399628913799768
+                },
+                "size": {
+                    "confidence": 0.8043639127217456,
+                    "method": "p-chase",
+                    "randomized": false,
+                    "size": 2176,
+                    "unit": "bytes"
+                }
+            },
+            "l1.5": {
+                "fetchGranularity": {
+                    "confidence": 0.9916004199790011,
+                    "method": "p-chase",
+                    "randomized": false,
+                    "size": 256,
+                    "unit": "bytes"
+                },
+                "latency": {
+                    "mean": 122.62992125984252,
+                    "measurements": 127,
+                    "method": "p-chase",
+                    "p50": 124.0,
+                    "p95": 124.0,
+                    "sampleSize": 256,
+                    "stdev": 10.8743203762141,
+                    "unit": "cycles"
+                },
+                "readBandwidthPerCU": {
+                    "cycles": 6703409,
+                    "dataBytes": 32768,
+                    "measuredBandwidth": 0.3768779717155853,
+                    "numBlocks": 1,
+                    "numReps": 2048,
+                    "numThreads": 128,
+                    "time": 0.002591190181677619
+                },
+                "size": {
+                    "confidence": 0.0,
+                    "method": "p-chase",
+                    "randomized": false,
+                    "size": 65537,
+                    "unit": "bytes"
+                }
+            },
+            "totalConstMem": {
+                "unit": "bytes",
+                "value": 65536
+            }
+        },
+        "l1": {
+            "amountPerMultiprocessor": 1,
+            "fetchGranularity": {
+                "confidence": 0.9687606247875042,
+                "method": "p-chase",
+                "randomized": false,
+                "size": 32,
+                "unit": "bytes"
+            },
+            "globalL1CacheSupported": true,
+            "latency": {
+                "mean": 41.11764705882353,
+                "measurements": 255,
+                "method": "p-chase",
+                "p50": 41.0,
+                "p95": 43.0,
+                "sampleSize": 256,
+                "stdev": 0.4715136801118872,
+                "unit": "cycles"
+            },
+            "lineSize": {
+                "confidence": 0.9961416578024677,
+                "method": "p-chase",
+                "randomized": false,
+                "size": 128,
+                "unit": "bytes"
+            },
+            "localL1CacheSupported": true,
+            "missPenalty": {
+                "unit": "cycles",
+                "value": 253.9843137254902
+            },
+            "readBandwidthPerCU": {
+                "cycles": 786686,
+                "dataBytes": 55808,
+                "measuredBandwidth": 350.04312195399433,
+                "numBlocks": 1,
+                "numReps": 2048,
+                "numThreads": 1024,
+                "time": 0.0003040919984538075
+            },
+            "sharedWith": [
+                "Read Only",
+                "Texture"
+            ],
+            "size": {
+                "confidence": 0.9716014199290035,
+                "method": "p-chase",
+                "randomized": false,
+                "size": 111616,
+                "unit": "bytes"
+            },
+            "writeBandwidthPerCU": {
+                "cycles": 6291540,
+                "dataBytes": 55808,
+                "measuredBandwidth": 43.768937881265956,
+                "numBlocks": 1,
+                "numReps": 2048,
+                "numThreads": 512,
+                "time": 0.0024319829918824894
+            }
+        },
+        "l2": {
+            "amount": 1,
+            "fetchGranularity": {
+                "confidence": 0.999980000399992,
+                "method": "p-chase",
+                "randomized": false,
+                "size": 32,
+                "unit": "bytes"
+            },
+            "latency": {
+                "mean": 298.45882352941175,
+                "measurements": 255,
+                "method": "p-chase",
+                "p50": 300.0,
+                "p95": 308.0,
+                "sampleSize": 256,
+                "stdev": 7.007116081229289,
+                "unit": "cycles"
+            },
+            "lineSize": {
+                "confidence": 0.9533887440486511,
+                "method": "p-chase",
+                "randomized": false,
+                "size": 128,
+                "unit": "bytes"
+            },
+            "missPenalty": {
+                "unit": "cycles",
+                "value": 378.29411764705884
+            },
+            "persistingL2CacheMaxSize": {
+                "unit": "bytes",
+                "value": 15728640
+            },
+            "readBandwidth": {
+                "cycles": 0,
+                "dataBytes": 20132659,
+                "measuredBandwidth": 1105.9010623377758,
+                "numBlocks": 80,
+                "numReps": 2048,
+                "numThreads": 256,
+                "time": 0.03472281646728516
+            },
+            "segmentSize": {
+                "confidence": 0.9810491366531473,
+                "method": "p-chase",
+                "randomized": false,
+                "size": 25165824,
+                "unit": "bytes"
+            },
+            "size": {
+                "unit": "bytes",
+                "value": 25165824
+            },
+            "writeBandwidth": {
+                "cycles": 0,
+                "dataBytes": 20132659,
+                "measuredBandwidth": 741.9975281809412,
+                "numBlocks": 320,
+                "numReps": 2048,
+                "numThreads": 128,
+                "time": 0.051752193450927735
+            }
+        },
+        "main": {
+            "bandwidthAllocator": "hipmalloc",
+            "latency": {
+                "allocator": "hipmalloc",
+                "mean": 817.5078125,
+                "measurements": 2048,
+                "method": "p-chase",
+                "p50": 818.0,
+                "p95": 867.0,
+                "sampleSize": 2048,
+                "stdev": 53.76970503708646,
+                "unit": "cycles"
+            },
+            "memoryBusWidth": {
+                "unit": "bit",
+                "value": 128
+            },
+            "memoryClockRate": {
+                "unit": "kHz",
+                "value": 10001000
+            },
+            "readBandwidth": {
+                "cycles": 0,
+                "dataBytes": 1073741824,
+                "measuredBandwidth": 283.4492886235865,
+                "numBlocks": 160,
+                "numReps": 1,
+                "numThreads": 512,
+                "time": 0.003527967929840088
+            },
+            "totalGlobalMem": {
+                "unit": "bytes",
+                "value": 8122597376
+            },
+            "writeBandwidth": {
+                "cycles": 0,
+                "dataBytes": 1073741824,
+                "measuredBandwidth": 284.34422899318594,
+                "numBlocks": 20,
+                "numReps": 1,
+                "numThreads": 128,
+                "time": 0.003516864061355591
+            }
+        },
+        "readOnly": {
+            "amountPerMultiprocessor": 1,
+            "fetchGranularity": {
+                "confidence": 0.9682206355872882,
+                "method": "p-chase",
+                "randomized": false,
+                "size": 32,
+                "unit": "bytes"
+            },
+            "latency": {
+                "mean": 41.05490196078431,
+                "measurements": 255,
+                "method": "p-chase",
+                "p50": 41.0,
+                "p95": 41.0,
+                "sampleSize": 256,
+                "stdev": 0.32742957738381984,
+                "unit": "cycles"
+            },
+            "lineSize": {
+                "confidence": 0.9999199962582339,
+                "method": "p-chase",
+                "randomized": false,
+                "size": 128,
+                "unit": "bytes"
+            },
+            "missPenalty": {
+                "unit": "cycles",
+                "value": 253.9019607843137
+            },
+            "readBandwidthPerCU": {
+                "cycles": 786763,
+                "dataBytes": 55936,
+                "measuredBandwidth": 350.81163607639786,
+                "numBlocks": 1,
+                "numReps": 2048,
+                "numThreads": 1024,
+                "time": 0.0003041217626594511
+            },
+            "sharedWith": [
+                "L1",
+                "Texture"
+            ],
+            "size": {
+                "confidence": 0.9715514224288786,
+                "method": "p-chase",
+                "randomized": false,
+                "size": 111872,
+                "unit": "bytes"
+            }
+        },
+        "shared": {
+            "latency": {
+                "mean": 34.88235294117647,
+                "measurements": 255,
+                "method": "p-chase",
+                "p50": 35.0,
+                "p95": 35.0,
+                "sampleSize": 256,
+                "stdev": 0.4715136801118872,
+                "unit": "cycles"
+            },
+            "readBandwidthPerCU": {
+                "cycles": 319940,
+                "dataBytes": 24576,
+                "measuredBandwidth": 379.02614552728636,
+                "numBlocks": 1,
+                "numReps": 2048,
+                "numThreads": 1024,
+                "time": 0.00012367220718979512
+            },
+            "readBandwidthPerCUStatic": {
+                "cycles": 1115618,
+                "dataBytes": 32768,
+                "measuredBandwidth": 144.9308813590315,
+                "numBlocks": 1,
+                "numReps": 2048,
+                "numThreads": 1024,
+                "time": 0.00043124004638577505
+            },
+            "reservedSharedMemPerBlock": {
+                "unit": "bytes",
+                "value": 1024
+            },
+            "sharedMemPerBlock": {
+                "unit": "bytes",
+                "value": 49152
+            },
+            "sharedMemPerMultiProcessor": {
+                "unit": "bytes",
+                "value": 102400
+            },
+            "writeBandwidthPerCU": {
+                "cycles": 265171,
+                "dataBytes": 24576,
+                "measuredBandwidth": 457.3110370289361,
+                "numBlocks": 1,
+                "numReps": 2048,
+                "numThreads": 1024,
+                "time": 0.00010250135291843834
+            },
+            "writeBandwidthPerCUStatic": {
+                "cycles": 1114895,
+                "dataBytes": 32768,
+                "measuredBandwidth": 145.02486781266398,
+                "numBlocks": 1,
+                "numReps": 2048,
+                "numThreads": 1024,
+                "time": 0.00043096057209122534
+            }
+        },
+        "texture": {
+            "amountPerMultiprocessor": 1,
+            "fetchGranularity": {
+                "confidence": 0.9677606447871042,
+                "method": "p-chase",
+                "randomized": false,
+                "size": 32,
+                "unit": "bytes"
+            },
+            "latency": {
+                "mean": 74.21960784313725,
+                "measurements": 255,
+                "method": "p-chase",
+                "p50": 77.0,
+                "p95": 77.0,
+                "sampleSize": 256,
+                "stdev": 5.223998966303318,
+                "unit": "cycles"
+            },
+            "lineSize": {
+                "confidence": 0.9999771182645409,
+                "method": "p-chase",
+                "randomized": false,
+                "size": 128,
+                "unit": "bytes"
+            },
+            "missPenalty": {
+                "unit": "cycles",
+                "value": 259.52941176470586
+            },
+            "readBandwidthPerCU": {
+                "cycles": 798784,
+                "dataBytes": 56064,
+                "measuredBandwidth": 346.3229196268954,
+                "numBlocks": 1,
+                "numReps": 2048,
+                "numThreads": 1024,
+                "time": 0.0003087684576729803
+            },
+            "sharedWith": [
+                "L1",
+                "Read Only"
+            ],
+            "size": {
+                "confidence": 0.9733013349332533,
+                "method": "p-chase",
+                "randomized": false,
+                "size": 112128,
+                "unit": "bytes"
+            }
+        }
+    },
+    "meta": {
+        "driver": 13030,
+        "gpuCompiler": "nvcc 13.3.73",
+        "hostCompiler": "gcc 13.3.0",
+        "hostCpu": "Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz",
+        "hostname": "airacuda",
+        "mt4gVersion": "2.0.0-alpha2-37-gba3cdb7",
+        "os": "Linux 6.8.0-142-generic",
+        "runtime": 13030,
+        "timestamp": "2026-12-09T16:48:29Z"
+    }
+}

@@ -1,0 +1,7 @@
+RTX 4060 Ti (AD106, sm_89, 34 SMs) runs of the 2026-12-09 handoff bundle, measured 2026-12-13/14 on another server at
+1200 MHz (handoffs_from_different_servers/4060ti, FULL_REPORT_4060_TI_16.12.2026.md). CUDA 12.4 there has no
+idc__requests_lookup_miss_tag_miss, so "const L1 miss" has no price. The validation runs are split by kernel set (16 GB
+of host memory). models/rtx4060ti.model.json is built from them:
+  build_model.py --power Probes,Lanes --add-power L1,Reuse1,Reuse2,Reuse3,LowRows
+    --counters Profile,LanesProfile,L1Profile,ReuseProfile,LowRowsProfile --calibration V --fit-kernels V
+    with V = Validation_all,Validation_heldout,Validation_heldout2,Validation2_all,Validation2_heldout,Validation2_heldout2

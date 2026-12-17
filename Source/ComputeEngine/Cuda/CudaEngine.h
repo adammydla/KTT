@@ -25,6 +25,7 @@
 #elif KTT_PROFILING_CUPTI
 #include <ComputeEngine/Cuda/Cupti/CuptiInstance.h>
 #include <ComputeEngine/Cuda/Cupti/CuptiMetricInterface.h>
+#include <ComputeEngine/Cuda/Cupti/CuptiPass.h>
 #include <ComputeEngine/Cuda/Cupti/CuptiProfiler.h>
 #endif // KTT_PROFILING_CUPTI
 
@@ -59,6 +60,20 @@ public:
     bool SupportsMultiInstanceProfiling() const override;
     bool IsProfilingActive() const override;
     void SetProfiling(const bool profiling) override;
+
+    // Power and whole-launcher profiling methods
+    void SetPowerCollectionMode(const PowerCollectionMode mode) override;
+    PowerCollectionMode GetPowerCollectionMode() const override;
+    DeviceTelemetrySnapshot QueryDeviceTelemetry() const override;
+    bool SupportsPowerWindowMeasurement() const override;
+    EnergyMeasurement MeasurePowerWindow(const std::function<uint64_t()>& runBatch, double minSeconds) override;
+
+    bool SupportsLauncherProfiling() const override;
+    void BeginLauncherProfiling(const uint32_t maxRanges) override;
+    void BeginLauncherProfilingPass() override;
+    bool EndLauncherProfilingPass() override;
+    std::vector<std::unique_ptr<KernelProfilingData>> FinishLauncherProfiling() override;
+    void AbortLauncherProfiling() override;
 
     // Buffer methods
     TransferActionId UploadArgument(KernelArgument& kernelArgument, const QueueId queueId) override;
@@ -126,6 +141,8 @@ private:
     std::unique_ptr<CuptiProfiler> m_Profiler;
     std::unique_ptr<CuptiMetricInterface> m_MetricInterface;
     std::map<KernelComputeId, std::unique_ptr<CuptiInstance>> m_CuptiInstances;
+    std::unique_ptr<CuptiInstance> m_LauncherCuptiInstance;
+    std::unique_ptr<CuptiPass> m_LauncherCuptiPass;
 #endif // KTT_PROFILING_CUPTI
 
 #ifdef KTT_POWER_USAGE_NVML

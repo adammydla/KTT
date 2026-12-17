@@ -38,6 +38,12 @@ public:
       */
     const std::string& GetName() const;
 
+    /** @fn const std::string& GetPciBusId() const
+      * Getter for PCI bus identifier of device retrieved from compute API, if available.
+      * @return PCI bus identifier string (e.g., "0000:01:00.0") or empty string if unavailable.
+      */
+    const std::string& GetPciBusId() const;
+
     /** @fn const std::string& GetVendor() const
       * Getter for name of device vendor retrieved from compute API.
       * @return Name of device vendor retrieved from compute API.
@@ -170,11 +176,18 @@ public:
       */
     void SetCudaComputeCapabilityMinor(const uint32_t capabilityMinor);
 
+    /** @fn void SetPciBusId(const std::string& pciBusId)
+      * Setter for PCI bus identifier of device.
+      * @param pciBusId PCI bus identifier string.
+      */
+    void SetPciBusId(const std::string& pciBusId);
+
 private:
     DeviceIndex m_Index;
     std::string m_Name;
     std::string m_Vendor;
     std::string m_Extensions;
+    std::string m_PciBusId;
     DeviceType m_DeviceType;
     uint64_t m_GlobalMemorySize;
     uint64_t m_LocalMemorySize;

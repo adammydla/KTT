@@ -218,7 +218,9 @@ def main():
         or scales["DRAM"] < 0.93 or scales["DRAM"] > 1.07
     ):
         print(f"  WARNING: unconstrained ols produced unphysical scale(s) at {clock:.0f} MHz vs {calibration_clock:.0f} MHz "
-              f"(SM x{scales['SM']:.3f}, DRAM x{scales['DRAM']:.3f}); re-run with --fit weighted for physical bounds")
+              f"(SM x{scales['SM']:.3f}, DRAM x{scales['DRAM']:.3f}). An SM scale above 1 at a lower clock can be real where the "
+              "voltage is already at its floor (RTX 2080 Ti at 900 MHz), but --fit weighted (the default, with physical "
+              "bounds) predicted kernels better there too: keep the fit with the lower bias on --calibration")
     for label, error in sorted(zip(labels, errors), key=lambda item: -abs(item[1]))[:5]:
         print(f"    {label:28s} {100 * error:+6.1f} %")
     slope_note = " (the run's sleeps gave no slope: the calibration's)" if inherited_slope else ""

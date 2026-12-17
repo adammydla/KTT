@@ -63,6 +63,15 @@ void InitializePythonSearchers(py::module_& module)
     py::class_<ktt::McmcSearcher, ktt::Searcher, py::smart_holder>(module, "McmcSearcher")
         .def(py::init<const ktt::KernelConfiguration&>(), py::arg("start") = ktt::KernelConfiguration());
 
+    py::class_<ktt::EnergyGuidedSearcher, ktt::Searcher, py::smart_holder>(module, "EnergyGuidedSearcher")
+        .def(py::init<size_t, double, uint64_t, size_t, bool>(),
+            py::arg("bootstrapCount") = 24, py::arg("explorationWeight") = 0.35, py::arg("seed") = 0,
+            py::arg("maxCandidates") = 20000, py::arg("onlineEnergy") = true)
+        .def("SetOnlineEnergy", &ktt::EnergyGuidedSearcher::SetOnlineEnergy, py::arg("enabled"))
+        .def("IsOnlineEnergy", &ktt::EnergyGuidedSearcher::IsOnlineEnergy)
+        .def("SetMaxCandidates", &ktt::EnergyGuidedSearcher::SetMaxCandidates, py::arg("maxCandidates"))
+        .def("GetMaxCandidates", &ktt::EnergyGuidedSearcher::GetMaxCandidates);
+
     py::class_<ktt::RandomSearcher, ktt::Searcher, py::smart_holder>(module, "RandomSearcher")
         .def(py::init<>());
 }

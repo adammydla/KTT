@@ -25,6 +25,11 @@ McmcSearcher::McmcSearcher([[maybe_unused]] const std::vector<double>& start) :
     McmcSearcher(KernelConfiguration())
 {}
 
+void McmcSearcher::SetScoreFunction(ScoreFunction scoreFunction)
+{
+    m_ScoreFunction = std::move(scoreFunction);
+}
+
 void McmcSearcher::OnInitialize()
 {
     m_IntDistribution = std::uniform_int_distribution<size_t>(0, GetConfigurationsCount() - 1);
@@ -61,7 +66,8 @@ bool McmcSearcher::CalculateNextConfiguration(const KernelResult& previousResult
 
     if (previousResult.IsValid())
     {
-        m_ExecutionTimes[m_Index] = static_cast<double>(previousResult.GetTotalDuration());
+        m_ExecutionTimes[m_Index] = m_ScoreFunction ? m_ScoreFunction(previousResult)
+            : static_cast<double>(previousResult.GetTotalDuration());
     }
     else
     {

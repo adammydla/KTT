@@ -15,8 +15,11 @@ namespace ktt
 {
 
 ConfigurationData::ConfigurationData(Searcher& searcher, const Kernel& kernel, const bool isSeparateOptionsGroup,
-    const KernelConfiguration& baseConfiguration) :
-    m_BestConfiguration({KernelConfiguration(), InvalidDuration}),
+    const KernelConfiguration& baseConfiguration, ScoreFunction scoreFunction) :
+    m_BestConfiguration(KernelConfiguration()),
+    m_BestScore(std::numeric_limits<double>::infinity()),
+    m_HasBestConfiguration(false),
+    m_ScoreFunction(std::move(scoreFunction)),
     m_Searcher(searcher),
     m_Kernel(kernel),
     m_SearcherActive(false),
@@ -24,6 +27,11 @@ ConfigurationData::ConfigurationData(Searcher& searcher, const Kernel& kernel, c
     m_BaseConfiguration(baseConfiguration)
 {
     InitializeConfigurations();
+}
+
+void ConfigurationData::SetScoreFunction(ScoreFunction scoreFunction)
+{
+    m_ScoreFunction = std::move(scoreFunction);
 }
 
 ConfigurationData::~ConfigurationData()
@@ -103,7 +111,7 @@ KernelConfiguration ConfigurationData::GetConfigurationForIndex(const uint64_t i
     }
 
     auto result = localForest->GetConfiguration(localIndex);
-    result.Merge(m_BestConfiguration.first);
+    result.Merge(m_BestConfiguration);
     return result;
 }
 
@@ -172,7 +180,7 @@ std::vector<KernelConfiguration> ConfigurationData::GetNeighbourConfigurations(c
 
     for (auto& neighbour : configurations)
     {
-        neighbour.Merge(m_BestConfiguration.first);
+        neighbour.Merge(m_BestConfiguration);
     }
 
     return configurations;
@@ -217,9 +225,9 @@ KernelConfiguration ConfigurationData::GetCurrentConfiguration() const
 
 KernelConfiguration ConfigurationData::GetBestConfiguration() const
 {
-    if (m_BestConfiguration.second != InvalidDuration)
+    if (m_HasBestConfiguration)
     {
-        return m_BestConfiguration.first;
+        return m_BestConfiguration;
     }
 
     return GetCurrentConfiguration();
@@ -228,6 +236,19 @@ KernelConfiguration ConfigurationData::GetBestConfiguration() const
 bool ConfigurationData::IsSeparateOptionsGroup() const
 {
     return m_IsSeparateOptionsGroup;
+}
+
+size_t ConfigurationData::GetTunedForestCount() const
+{
+    size_t count = 0;
+    for (const auto& forest : m_Forests)
+    {
+        if (forest->GetConfigurationsCount() > 1)
+        {
+            ++count;
+        }
+    }
+    return count;
 }
 
 void ConfigurationData::InitializeConfigurations()
@@ -269,7 +290,9 @@ void ConfigurationData::InitializeConfigurations()
         initialBest.Merge(forest->GetConfiguration(0));
     }
 
-    m_BestConfiguration = {initialBest, InvalidDuration};
+    m_BestConfiguration = initialBest;
+    m_BestScore = std::numeric_limits<double>::infinity();
+    m_HasBestConfiguration = false;
     m_SearcherActive = true;
     m_Searcher.Initialize(*this);
     Logger::LogInfo("Searcher selected configuration " + std::to_string(GetIndexForConfiguration(m_Searcher.GetCurrentConfiguration())) + ": " + m_Searcher.GetCurrentConfiguration().GetString());
@@ -278,12 +301,14 @@ void ConfigurationData::InitializeConfigurations()
 void ConfigurationData::UpdateBestConfiguration(const KernelResult& previousResult)
 {
     const auto& configuration = previousResult.GetConfiguration();
-    const Nanoseconds duration = previousResult.GetTotalDuration();
+    const double score = m_ScoreFunction ? m_ScoreFunction(previousResult)
+        : static_cast<double>(previousResult.GetTotalDuration());
 
-    if (duration < m_BestConfiguration.second)
+    if (!m_HasBestConfiguration || score < m_BestScore)
     {
-        m_BestConfiguration.first = configuration;
-        m_BestConfiguration.second = duration;
+        m_BestConfiguration = configuration;
+        m_BestScore = score;
+        m_HasBestConfiguration = true;
     }
 }
 

@@ -16,7 +16,10 @@ import counter_table
 import energy_model
 import fit_busy
 from conftest import (
+    ADA,
     BINARY,
+    BLACKWELL,
+    BLACKWELL_MT4G,
     BUFFER,
     DATA,
     MT4G,
@@ -92,9 +95,31 @@ def test_the_planner_leaves_out_l2_rows_that_would_measure_l1(tmp_path):
         assert f"{237 if affected else 265} configurations" in result.stdout, sms
 
 
+@needs_binary
+@pytest.mark.parametrize("l2_mib, l2, dram, walk", [
+    (6, "2 MiB", "256 MiB", None),        # RTX 3090, RTX 2080 Ti (5.5 MiB): the same footprints as before 2026-12-16
+    (5.5, "2 MiB", "256 MiB", None),
+    (16, "4 MiB", "256 MiB", "512 MiB"),
+    (32, "8 MiB", "256 MiB", "1 GiB"),    # RTX 4060 Ti: half of the stream's sectors came from L2 at 256 MiB
+    (72, "16 MiB", "1 GiB", "2 GiB"),
+])
+def test_footprints_follow_the_l2_size(tmp_path, l2_mib, l2, dram, walk):
+    with open(MT4G) as file:
+        description = json.load(file)
+    description["memory"]["l2"]["size"]["value"] = description["memory"]["l2"]["segmentSize"]["size"] = int(l2_mib * (1 << 20))
+    path = tmp_path / "gpu.json"
+    path.write_text(json.dumps(description))
+    result = program("--mt4g", str(path), "--dry-run")
+    assert result.returncode == 0, result.stdout
+    line = next(line for line in result.stdout.splitlines() if line.startswith("Footprints:"))
+    assert f"L2 {l2}, DRAM {dram}" in line, line
+    assert (f"({walk} for locality, sub-sector and write-path" in line) if walk else ("share one walk" not in line), line
+
+
 def test_check_run_passes_on_the_reference_runs():
     result = tool("check_run.py", "Probes", "--counters", "Profile")
-    assert "0 warnings, 0 failed" in result.stdout and "locality, write hit their level" in result.stdout
+    assert "1 warnings, 0 failed" in result.stdout and "locality, write hit their level" in result.stdout
+    assert 'mem_lg_cmd_read.sum ("L1 read wavefront" counts 0)' in result.stdout    # a counter added after this run
 
 
 def test_check_run_finds_a_throttled_row(tmp_path):
@@ -108,8 +133,8 @@ def test_check_run_finds_a_throttled_row(tmp_path):
 
 
 def test_check_run_on_the_rtx2080ti_runs():
-    v4 = tool("check_run.py", "Probes", "--counters", "Profile", cwd=TURING, check=False)
-    assert v4.returncode == 0 and "0 failed" in v4.stdout and "PASS  latency probes" in v4.stdout
+    v5 = tool("check_run.py", "Probes", "--counters", "Profile", cwd=TURING, check=False)
+    assert v5.returncode == 0 and "0 failed" in v5.stdout and "PASS  latency probes" in v5.stdout
     result = tool("check_run.py", "Probes", "--counters", "Profile", cwd=TURING_V2, check=False)
     assert "PASS  latency probes" in result.stdout
     assert "WARN  DRAM sectors per L2 read sector <= 1" in result.stdout
@@ -295,9 +320,51 @@ def test_clock_mismatch_warns_only_beyond_one_clock_step(cpp_harness):
     lines = subprocess.run([cpp_harness, "clock_mismatch"], stdout=subprocess.PIPE,
                            universal_newlines=True, check=True).stdout.splitlines()
     warned = [line.split("|", 1)[0] == "1" for line in lines]
-    assert warned == [False, False, True, False, True, True, False, True, False, False]
+    assert warned == [False, False, True, False, True, True, False, True, False, False, False, True]
     assert "ran at 1230 MHz under load, not at the expected 1200 MHz" in lines[2]
     assert "memory clock ran at 9751 MHz" in lines[5] and "step of 4750 MHz" not in lines[5]
+
+
+@pytest.mark.parametrize("calibration, clocks, taken", [
+    ("1792", ("900", "1800"), "1800 0"),             # a lock of 1800 MHz that NVML reads as 1792 (RTX 5050)
+    ("1200", ("900", "1200", "1350"), "1200 0"),
+    ("1200", ("-1", "1500", "1350"), "1350 0.125"),  # not in the list: the nearest one; a free clock only if there is no other
+    ("1200", ("-1",), "-1 inf"),
+    ("1200", ("0",), "0 0"),                         # no --tune-clocks
+])
+def test_the_counter_pass_runs_at_the_clock_nearest_to_the_calibration(cpp_harness, calibration, clocks, taken):
+    out = subprocess.run([cpp_harness, "clock_distance", calibration, *clocks], stdout=subprocess.PIPE, universal_newlines=True, check=True)
+    assert out.stdout.strip() == taken
+
+
+def test_check_run_finds_the_rtx5050_probes_that_miss_dram():
+    result = tool("check_run.py", "Probes", "--counters", "Profile", cwd=BLACKWELL, check=False).stdout
+    assert "PASS  no clock limiter active            0 rows with limiters; 153 rows have the flag sw-power-cap without effect" in result
+    level = next(line for line in result.splitlines() if "rows, sub-sector, write path: level" in line)
+    assert level.startswith("WARN") and "rows-w4 w4 0.00" in level and "22 loads" in level
+    low = tool("check_run.py", "LowRows", "--counters", "LowRowsProfile", cwd=BLACKWELL, check=False).stdout
+    assert "4 loads; 1 off (share of the L2 sectors that came from DRAM): rows-w1 w4 0.01" in low
+    for cwd, run in ((TURING, "Profile"), (DATA, "P5_Profile")):  # a smaller L2: every one of them reads DRAM
+        name = "Probes" if run == "Profile" else "P5_Probes"
+        assert "PASS  rows, sub-sector, write path: level" in tool("check_run.py", name, "--counters", run, cwd=cwd, check=False).stdout
+
+
+@needs_binary
+def test_the_rows_probe_walks_more_than_the_l2():
+    for blocks in ("1", "4"):
+        result = program("--mt4g", BLACKWELL_MT4G, "--dry-run", "--only", "rows", "--blocks-per-sm", blocks)
+        assert result.returncode == 0, result.stdout
+        assert "walk at least 160 MiB together, 6.7 times the L2" in result.stdout, result.stdout
+    small = program("--mt4g", BLACKWELL_MT4G, "--dry-run", "--only", "rows", "--l2-kib", str(2 * 1024 * 1024))
+    assert "WARNING: the rows probe walks less than 2x the L2" in small.stdout, small.stdout
+
+
+@needs_binary
+def test_the_opcode_group_has_the_simple_operations():
+    plan = program("--mt4g", MT4G, "--dry-run", "--only", "opcodes").stdout
+    line = next(line for line in plan.splitlines() if line.strip().startswith("opcodes"))
+    duties = len(line.split("duty", 1)[1].split()[0].split("/"))
+    assert int(line.split()[1]) == (19 + 7 + 6) * duties, line
 
 
 def test_power_settled_on_synthetic_readings(cpp_harness):
@@ -306,6 +373,30 @@ def test_power_settled_on_synthetic_readings(cpp_harness):
     ampere, turing, ramp, step, short, ampere_energy, ramp_energy = (int(x) for x in out)
     assert ampere == 1 and turing == 1 and ampere_energy == 1
     assert ramp == 0 and step == 0 and short == 0 and ramp_energy == 0
+
+
+def test_measured_energy_does_not_depend_on_where_a_pause_lies(cpp_harness):
+    """Power and wall time from the same part of the window (2026-12-16, found on the RTX 4060 Ti)."""
+    lines = subprocess.run([cpp_harness, "measure_window"], stdout=subprocess.PIPE, universal_newlines=True,
+                           check=True).stdout.splitlines()
+    rows = [list(map(float, line.split())) for line in lines[:-1]]
+    assert len(rows) == 10 and rows[0][0] == -1.0
+    exact = (200.0 - 115.0) * 0.01
+    assert rows[0][1] == pytest.approx(exact, rel=1e-6) and rows[0][2] == pytest.approx(exact, rel=1e-6)
+    now, before = ([row[i] / exact - 1 for row in rows[1:]] for i in (1, 2))
+    assert max(map(abs, now)) < 0.04    # what 20 ms samples allow at the edges of a 150 ms pause
+    assert max(before) > 0.13 and min(before) < -0.13
+    skipped = [float(v) for v in lines[-1].split()]
+    assert skipped == pytest.approx([2, 2, 0.3, 0, 4, 0.3, 1, 1, 0.6, 0, 2, 0.6, 1, 1, 1.4, 0, 1, 1.4])
+
+
+def test_check_run_names_a_counter_the_run_does_not_have():
+    result = tool("check_run.py", "Probes", "--counters", "Profile", cwd=ADA, check=False)
+    assert "WARN  every event has its counters" in result.stdout
+    assert 'idc__requests_lookup_miss_tag_miss.sum ("const L1 miss" counts 0)' in result.stdout
+    assert result.stdout.count("its level cannot be checked") == 2 and "nan %" not in result.stdout
+    assert "1 failed" in result.stdout    # the locality probes: the footprint was only 8 times the 32 MiB L2
+    assert "PASS  every event has its counters" in tool("check_run.py", "Probes", "--counters", "Profile", cwd=TURING).stdout
 
 
 def test_short_buffer_measurement_orders_like_the_long_one():

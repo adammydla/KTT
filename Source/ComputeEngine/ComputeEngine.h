@@ -1,13 +1,19 @@
 #pragma once
 
+#include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include <Api/Configuration/PreciseMeasurementParameters.h>
+#include <Api/Energy/EnergyObjective.h>
+#include <Api/Energy/EnergyPrediction.h>
 #include <Api/Info/DeviceInfo.h>
 #include <Api/Info/PlatformInfo.h>
 #include <Api/Output/ComputationResult.h>
+#include <Api/Output/KernelProfilingData.h>
+#include <Api/KttException.h>
 #include <ComputeEngine/ComputeApi.h>
 #include <ComputeEngine/KernelComputeData.h>
 #include <ComputeEngine/GlobalSizeType.h>
@@ -41,6 +47,35 @@ public:
 
     virtual bool IsProfilingActive() const = 0;
     virtual void SetProfiling(const bool profiling) = 0;
+
+    // Power and whole-launcher profiling methods
+    virtual void SetPowerCollectionMode(const PowerCollectionMode /*mode*/) {}
+    virtual PowerCollectionMode GetPowerCollectionMode() const { return PowerCollectionMode::Disabled; }
+    virtual DeviceTelemetrySnapshot QueryDeviceTelemetry() const { return {}; }
+    virtual bool SupportsPowerWindowMeasurement() const { return false; }
+    virtual EnergyMeasurement MeasurePowerWindow(const std::function<uint64_t()>& /*runBatch*/, const double /*minSeconds*/)
+    {
+        throw KttException("Power window measurement is not supported by the active compute engine");
+    }
+
+    virtual bool SupportsLauncherProfiling() const { return false; }
+    virtual void BeginLauncherProfiling(const uint32_t /*maxRanges*/)
+    {
+        throw KttException("Whole-launcher profiling is not supported by the active compute engine");
+    }
+    virtual void BeginLauncherProfilingPass()
+    {
+        throw KttException("Whole-launcher profiling is not supported by the active compute engine");
+    }
+    virtual bool EndLauncherProfilingPass()
+    {
+        throw KttException("Whole-launcher profiling is not supported by the active compute engine");
+    }
+    virtual std::vector<std::unique_ptr<KernelProfilingData>> FinishLauncherProfiling()
+    {
+        throw KttException("Whole-launcher profiling is not supported by the active compute engine");
+    }
+    virtual void AbortLauncherProfiling() {}
 
     // Buffer methods
     virtual TransferActionId UploadArgument(KernelArgument& kernelArgument, const QueueId queueId) = 0;

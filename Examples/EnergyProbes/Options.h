@@ -63,7 +63,8 @@ struct Options
     uint64_t tuneSustainMs = 300;
     bool measureFront = false;
     bool lenient = false;
-    std::string tuneSearch = "mcmc";
+    std::string tuneSearch = "model";
+    std::string counterOrder = "guided";
     std::string pruneMode = "power";
     uint64_t counterBudget = 50;
     std::vector<uint32_t> tuneClocksMHz;

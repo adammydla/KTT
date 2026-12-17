@@ -1,58 +1,44 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <map>
 #include <tuple>
 #include <utility>
 
 #include "Common.h"
+#include "ConfigurationModel.h"
 #include "EnergyTuner.h"
 
 namespace
 {
 
 const std::string DurationCounter = "gpu__time_duration.sum";
+constexpr double SustainReadingS = 0.05;  // a sustained run reads the temperature and the SM clock this often
 
 void Note(std::string& note, const std::string& text)
 {
     note += (note.empty() ? "" : "; ") + text;
 }
 
-// A row from KTT's timing of one configuration (the launcher's first launch is a warm-up and not counted).
-TunedConfiguration TimedRow(const std::string& name, const ktt::KernelResult& result)
+// Temperature and SM clock: KTT's means over its launches from first on, or (a KTT built without --power-usage has neither)
+// the meter's reading after them.
+MeterReading LaunchConditions(const std::vector<ktt::ComputationResult>& computations, const size_t first,
+    const MeterReading& after)
 {
-    TunedConfiguration row;
-    row.kernel = name;
-    row.kttConfiguration = result.GetConfiguration();
-    for (const auto& pair : result.GetConfiguration().GetPairs())
-    {
-        row.configuration += (row.configuration.empty() ? "" : " ") + pair.GetName() + "=" + pair.GetValueString();
-    }
-
-    const auto& computations = result.GetResults();
-    if (!result.IsValid() || computations.size() < 2)
-    {
-        Note(row.note, "run failed");
-        return row;
-    }
-
-    double ns = 0.0;
     double temperature = 0.0;
     double clock = 0.0;
-    for (size_t i = 1; i < computations.size(); ++i)
+    for (size_t i = first; i < computations.size(); ++i)
     {
-        ns += static_cast<double>(computations[i].GetDuration());
-        temperature += computations[i].GetTemperature();
-        clock += static_cast<double>(computations[i].GetSMFrequency());
+        temperature += computations[i].HasTemperatureData() ? computations[i].GetTemperature() : 0.0;
+        clock += computations[i].HasSMFrequencyData() ? static_cast<double>(computations[i].GetSMFrequency()) : 0.0;
     }
-
-    const double launches = static_cast<double>(computations.size() - 1);
-    row.kernelS = ns * 1e-9 / launches;
-    row.kttKernelS = row.kernelS;
-    row.temperatureC = temperature > 0.0 ? temperature / launches : std::numeric_limits<double>::quiet_NaN();
-    row.smClockMHz = clock > 0.0 ? clock / launches : std::numeric_limits<double>::quiet_NaN();
-    return row;
+    const double count = static_cast<double>(computations.size() - first);
+    MeterReading conditions = after;
+    conditions.temperatureC = temperature > 0.0 ? temperature / count : after.temperatureC;
+    conditions.smClockMHz = clock > 0.0 ? clock / count : after.smClockMHz;
+    return conditions;
 }
 
 // Profiling runs until KTT has collected every counter; the counters of the first launch, or none.
@@ -271,7 +257,7 @@ void EnergyTuner::AddKernel(const std::string& name, const ktt::KernelId kernel,
     m_Order.push_back(name);
     m_Kernels[name] = Kernel{kernel, definition, compilerOptions, {}};
 
-    m_Tuner.SetLauncher(kernel, [this, definition](ktt::ComputeInterface& interface)
+    m_Tuner.SetLauncher(kernel, [this, name, definition](ktt::ComputeInterface& interface)
     {
         if (interface.GetProfiling(definition))
         {
@@ -280,53 +266,82 @@ void EnergyTuner::AddKernel(const std::string& name, const ktt::KernelId kernel,
         }
 
         interface.RunKernel(definition);
-        if (!(m_MeasureS > 0.0) && m_SustainS > 0.0)
+        if (m_MeasureS > 0.0)
+        {
+            RunMeasured([&interface, definition]()
+            {
+                interface.RunKernel(definition);
+                return size_t{1};
+            }, 1);
+            return;
+        }
+
+        Timing timing;
+        if (m_SustainS > 0.0)
         {
             // a sustained run (2026-12-05): launches for m_SustainS, timed over the second half, so that a free or
             // power-limited GPU has settled at the clock it holds under load
+            MeasureWindow window(m_SustainS);
             const auto begin = std::chrono::steady_clock::now();
-            uint64_t launches = 0;
-            uint64_t half = 0;
-            double halfAt = -1.0;
-            double now = 0.0;
+            double temperature = 0.0;
+            double clock = 0.0;
+            double readings = 0.0;
+            double nextS = 0.0;
             do
             {
                 interface.RunKernel(definition);
-                ++launches;
-                now = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
-                if (halfAt < 0.0 && now >= 0.5 * m_SustainS)
+                window.Launched(Seconds(begin));
+                if (m_Meter.now && window.Started() && Seconds(begin) >= nextS)
                 {
-                    halfAt = now;
-                    half = launches;
+                    const MeterReading reading = m_Meter.now();
+                    temperature += reading.temperatureC;
+                    clock += reading.smClockMHz;
+                    readings += 1.0;
+                    nextS = Seconds(begin) + SustainReadingS;
                 }
             }
-            while (now < m_SustainS || launches <= half);
-            m_SustainLaunches = launches - half;
-            m_SustainFirst = static_cast<size_t>(half) + 1;  // results: the first launch, then the loop's
-            return;
+            while (!window.Done());
+            m_SustainLaunches = window.Launches();
+            m_SustainFirst = static_cast<size_t>(window.Skipped()) + 1;  // results: the first launch, then the loop's
+            if (readings > 0.0)
+            {
+                timing.now.temperatureC = temperature / readings;
+                timing.now.smClockMHz = clock / readings;
+            }
         }
-        if (!(m_MeasureS > 0.0))
+        else
         {
             for (uint64_t i = 0; i < TimedLaunches; ++i)
             {
                 interface.RunKernel(definition);
             }
-            return;
+            timing.now = m_Meter.now ? m_Meter.now() : MeterReading{};
         }
-
-        m_Meter.start();
-        const auto begin = std::chrono::steady_clock::now();
-        m_Launches = 0;
-        do
-        {
-            interface.RunKernel(definition);
-            ++m_Launches;
-        }
-        while (std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count() < m_MeasureS);
-
-        m_WallS = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
-        m_Reading = m_Meter.stop();
+        m_Kernels.at(name).timings[ConfigurationText(interface.GetCurrentConfiguration())] = std::move(timing);
     });
+}
+
+void EnergyTuner::RunMeasured(const std::function<size_t()>& launch, const size_t launchesBefore)
+{
+    m_Meter.start();
+    MeasureWindow window(m_MeasureS, static_cast<bool>(m_Meter.mark));
+    size_t results = launchesBefore;
+    m_FirstResult = results;
+    const auto begin = std::chrono::steady_clock::now();
+    do
+    {
+        results += launch();
+        if (window.Launched(Seconds(begin)))
+        {
+            m_Meter.mark();
+            m_FirstResult = results;
+        }
+    }
+    while (!window.Done());
+
+    m_WallS = window.WallS();
+    m_Launches = window.Launches();
+    m_Reading = m_Meter.stop();
 }
 
 void EnergyTuner::AddComputation(const std::string& name, const ktt::KernelId kernel,
@@ -349,7 +364,7 @@ void EnergyTuner::AddComputation(const std::string& name, const ktt::KernelId ke
             LaunchRecorder recorder(interface, profile, k.profileTarget);
             const auto begin = std::chrono::steady_clock::now();
             k.launcher(recorder);
-            Timing timing{Seconds(begin), {}};
+            Timing timing{Seconds(begin), {}, {}};
             for (const auto& r : recorder.records)
             {
                 timing.launches.push_back({r.definition, r.globalSize, r.localSize});
@@ -365,28 +380,22 @@ void EnergyTuner::AddComputation(const std::string& name, const ktt::KernelId ke
         if (!(m_MeasureS > 0.0))
         {
             call(false);
-            Timing timed{0.0, {}};
+            Timing timed{0.0, {}, {}};
             for (uint64_t i = 0; i < TimedLaunches; ++i)
             {
                 Timing one = call(false);
                 timed.wallS += one.wallS / static_cast<double>(TimedLaunches);
                 timed.launches = std::move(one.launches);
             }
+            timed.now = m_Meter.now ? m_Meter.now() : MeterReading{};
             k.timings[ConfigurationText(interface.GetCurrentConfiguration())] = std::move(timed);
             return;
         }
 
-        m_Meter.start();
-        const auto begin = std::chrono::steady_clock::now();
-        m_Launches = 0;
-        do
-        {
-            call(false);
-            ++m_Launches;
-        }
-        while (Seconds(begin) < m_MeasureS);
-        m_WallS = Seconds(begin);
-        m_Reading = m_Meter.stop();
+        // a warm-up computation first, as in the timing pass: the first one after KTT has set up the buffers takes longer
+        // (2026-12-16: 80-300 ms on the RTX 4060 Ti server, which a 1 s measurement charged to the computation)
+        const size_t warmup = call(false).launches.size();
+        RunMeasured([&call]() { return call(false).launches.size(); }, warmup);
     });
 }
 
@@ -396,10 +405,41 @@ bool EnergyTuner::IsComputation(const std::string& name) const
     return found != m_Kernels.cend() && static_cast<bool>(found->second.launcher);
 }
 
+// A row from KTT's timing of one configuration (the launcher's first launch is a warm-up and not counted).
+TunedConfiguration EnergyTuner::TimedRow(const std::string& name, const ktt::KernelResult& result,
+    const std::map<std::string, Timing>& timings)
+{
+    TunedConfiguration row;
+    row.kernel = name;
+    row.kttConfiguration = result.GetConfiguration();
+    row.configuration = ConfigurationText(result.GetConfiguration());
+
+    const auto& computations = result.GetResults();
+    if (!result.IsValid() || computations.size() < 2)
+    {
+        Note(row.note, "run failed");
+        return row;
+    }
+
+    double ns = 0.0;
+    for (size_t i = 1; i < computations.size(); ++i)
+    {
+        ns += static_cast<double>(computations[i].GetDuration());
+    }
+    row.kernelS = ns * 1e-9 / static_cast<double>(computations.size() - 1);
+    row.kttKernelS = row.kernelS;
+
+    const auto timing = timings.find(row.configuration);
+    const MeterReading conditions = LaunchConditions(computations, 1, timing != timings.cend() ? timing->second.now : MeterReading{});
+    row.temperatureC = conditions.temperatureC;
+    row.smClockMHz = conditions.smClockMHz;
+    return row;
+}
+
 // A computation's row from KTT's timing: the launches of its last timed call by definition (in the order of their first
-// launch), the host's wall time per computation, and KTT's mean temperature and SM clock.
+// launch), the host's wall time per computation, and the mean temperature and SM clock.
 TunedConfiguration EnergyTuner::ComputationRow(const std::string& name, const ktt::KernelResult& result,
-    const std::map<std::string, Timing>& timings) const
+    const std::map<std::string, Timing>& timings)
 {
     TunedConfiguration row;
     row.kernel = name;
@@ -417,14 +457,6 @@ TunedConfiguration EnergyTuner::ComputationRow(const std::string& name, const kt
 
     const auto& launches = timing->second.launches;
     const size_t first = computations.size() - launches.size();
-    double temperature = 0.0;
-    double clock = 0.0;
-    for (const auto& computation : computations)
-    {
-        temperature += computation.GetTemperature();
-        clock += static_cast<double>(computation.GetSMFrequency());
-    }
-
     std::vector<ktt::KernelDefinitionId> order;
     for (size_t i = 0; i < launches.size(); ++i)
     {
@@ -452,9 +484,9 @@ TunedConfiguration EnergyTuner::ComputationRow(const std::string& name, const kt
         launch.count += 1.0;
     }
 
-    const double count = static_cast<double>(computations.size());
-    row.temperatureC = temperature > 0.0 ? temperature / count : std::numeric_limits<double>::quiet_NaN();
-    row.smClockMHz = clock > 0.0 ? clock / count : std::numeric_limits<double>::quiet_NaN();
+    const MeterReading conditions = LaunchConditions(computations, 0, timing->second.now);
+    row.temperatureC = conditions.temperatureC;
+    row.smClockMHz = conditions.smClockMHz;
     row.computationWallS = timing->second.wallS;
     row.kernelS = 0.0;
     for (const auto& launch : row.launches)
@@ -547,6 +579,19 @@ void EnergyTuner::TimeConfigurations(const std::string& name, const std::vector<
     m_Tuner.SetCompilerOptions("");
 }
 
+double EnergyTuner::FastestKttS(const std::string& name) const
+{
+    double fastest = std::numeric_limits<double>::quiet_NaN();
+    for (const auto& result : m_Kernels.at(name).timed)
+    {
+        for (size_t i = 1; i < result.GetResults().size(); ++i)
+        {
+            fastest = std::fmin(fastest, static_cast<double>(result.GetResults()[i].GetDuration()) * 1e-9);
+        }
+    }
+    return fastest;
+}
+
 std::vector<TunedConfiguration> EnergyTuner::CollectCounters(const std::vector<std::string>& counterNames,
     const std::string& resultPrefix, const CounterPruning& pruning)
 {
@@ -570,7 +615,8 @@ std::vector<TunedConfiguration> EnergyTuner::CollectCounters(const std::vector<s
         const bool computation = static_cast<bool>(kernel.launcher);
         for (const auto& result : kernel.timed)
         {
-            TunedConfiguration row = computation ? ComputationRow(name, result, kernel.passTimings) : TimedRow(name, result);
+            TunedConfiguration row = computation ? ComputationRow(name, result, kernel.passTimings)
+                : TimedRow(name, result, kernel.passTimings);
             if (!std::isnan(row.kernelS) && (!computation || !row.launches.empty()))
             {
                 timed.push_back(rows.size());
@@ -650,10 +696,57 @@ std::vector<TunedConfiguration> EnergyTuner::CollectCounters(const std::vector<s
             }
         }
 
-        const std::vector<const TunedConfiguration*> atNoOtherClock;
-        for (const size_t index : timed)
+        // guided: log(objective) = log(average power) + known, where known comes from the time
+        const bool guided = prune && pruning.guided && pruning.otherClocks == nullptr && timed.size() > pruning.GuidedAfter;
+        std::optional<ConfigurationModel> power;
+        std::vector<double> known;
+        if (guided)
         {
-            TunedConfiguration& row = rows[index];
+            const double exponent = pruning.objective == EnergyObjective::Energy ? 1.0
+                : pruning.objective == EnergyObjective::Edp ? 2.0 : 3.0;
+            const double slowest = std::isnan(pruning.maxSlowdown) ? std::numeric_limits<double>::infinity()
+                : powerTime(rows[timed.front()]) * (1.0 + pruning.maxSlowdown);
+            std::vector<std::vector<std::pair<std::string, std::string>>> configurations;
+            for (const size_t index : timed)
+            {
+                configurations.emplace_back();
+                for (const auto& pair : rows[index].kttConfiguration.GetPairs())
+                {
+                    configurations.back().emplace_back(pair.GetName(), pair.GetValueString());
+                }
+                const double seconds = powerTime(rows[index]);
+                known.push_back(seconds <= slowest ? exponent * std::log(seconds) : std::numeric_limits<double>::infinity());
+            }
+            power.emplace(ParameterRanks(configurations), pruning.GuidedLength);
+        }
+        std::vector<char> done(timed.size(), 0);
+        const auto next = [&]()
+        {
+            if (guided && counted >= pruning.GuidedAfter && (pruning.budget == 0 || counted < pruning.budget)
+                && power->Observations() < ConfigurationModel::MaxObservations)
+            {
+                for (size_t i = 0; i < done.size(); ++i)
+                {
+                    if (done[i] != 0 && !power->IsObserved(i))  // left out by its bound, or no counters
+                    {
+                        known[i] = std::numeric_limits<double>::infinity();
+                    }
+                }
+                const size_t place = power->Next(known);
+                if (place < timed.size())
+                {
+                    return place;
+                }
+            }
+            return static_cast<size_t>(std::find(done.cbegin(), done.cend(), 0) - done.cbegin());
+        };
+
+        const std::vector<const TunedConfiguration*> atNoOtherClock;
+        for (size_t step = 0; step < timed.size(); ++step)
+        {
+            const size_t place = next();
+            done[place] = 1;
+            TunedConfiguration& row = rows[timed[place]];
             const auto found = others.find(row.configuration);
             const auto& atOthers = found != others.cend() ? found->second : atNoOtherClock;
 
@@ -674,7 +767,7 @@ std::vector<TunedConfiguration> EnergyTuner::CollectCounters(const std::vector<s
                 // lower bounds of the time: KTT's launch time less its overhead here (a computation: its wall time), the
                 // GPU's own duration at the other clocks; the configuration is left out only if every bound is above the best
                 std::vector<std::pair<double, const TunedConfiguration*>> bounds{{computation
-                    ? pruning.TimeFactor * row.computationWallS : pruning.TimeFactor * row.kttKernelS - pruning.LaunchOverheadS, &row}};
+                    ? pruning.TimeFactor * row.computationWallS : pruning.TimeFactor * row.kttKernelS - pruning.launchOverheadS, &row}};
                 for (const TunedConfiguration* other : atOthers)
                 {
                     bounds.emplace_back(pruning.TimeFactor * (computation ? other->computationWallS : other->kernelS), other);
@@ -770,6 +863,10 @@ std::vector<TunedConfiguration> EnergyTuner::CollectCounters(const std::vector<s
                         values.emplace_back(p.kernelS, ObjectiveValue(p, pruning.objective));
                         valueClocks.push_back(clockKey(*at));
                         const double perSecond = p.energyJ / powerTime(*at);
+                        if (guided && at == &row)
+                        {
+                            power->Add(place, perSecond);
+                        }
                         auto& lowest = lowestPower.emplace(clockKey(*at), perSecond).first->second;
                         lowest = std::min(lowest, perSecond);
                     }
@@ -807,7 +904,8 @@ std::vector<TunedConfiguration> EnergyTuner::TimeAtCurrentClock(const std::vecto
         std::vector<std::pair<double, const ktt::KernelResult*>> valid;
         for (const auto& result : kernel.timed)
         {
-            const TunedConfiguration timed = computation ? ComputationRow(name, result, kernel.passTimings) : TimedRow(name, result);
+            const TunedConfiguration timed = computation ? ComputationRow(name, result, kernel.passTimings)
+                : TimedRow(name, result, kernel.passTimings);
             const double seconds = computation ? timed.computationWallS : timed.kttKernelS;
             if (result.IsValid() && !std::isnan(timed.kernelS))
             {
@@ -823,7 +921,8 @@ std::vector<TunedConfiguration> EnergyTuner::TimeAtCurrentClock(const std::vecto
         {
             m_SustainLaunches = 0;
             const ktt::KernelResult again = m_Tuner.Run(kernel.kernel, result->GetConfiguration(), {});
-            TunedConfiguration row = computation ? ComputationRow(name, again, kernel.timings) : TimedRow(name, again);
+            TunedConfiguration row = computation ? ComputationRow(name, again, kernel.timings)
+                : TimedRow(name, again, kernel.timings);
             if (!computation && m_SustainS > 0.0 && m_SustainLaunches > 0 && !std::isnan(row.kernelS))
             {
                 // the clock and KTT's duration per launch of the second half; the first launch's as the burst
@@ -833,7 +932,7 @@ std::vector<TunedConfiguration> EnergyTuner::TimeAtCurrentClock(const std::vecto
                 size_t count = 0;
                 for (size_t i = m_SustainFirst; i < results.size(); ++i)
                 {
-                    clock += static_cast<double>(results[i].GetSMFrequency());
+                    clock += results[i].HasSMFrequencyData() ? static_cast<double>(results[i].GetSMFrequency()) : 0.0;
                     ns += static_cast<double>(results[i].GetDuration());
                     ++count;
                 }
@@ -920,14 +1019,15 @@ void EnergyTuner::MeasurePower(TunedConfiguration& row, const double seconds)
     m_MeasureS = 0.0;
     const auto& computations = result.GetResults();
 
-    if (!result.IsValid() || computations.size() < 2 || !m_Reading.has_value())
+    if (!result.IsValid() || !m_Reading.has_value() || computations.size() <= m_FirstResult)
     {
         Note(row.note, "power measurement failed");
         return;
     }
 
+    // KTT's durations in the measured part, where the power and the wall time come from
     double ns = 0.0;
-    for (size_t i = 1; i < computations.size(); ++i)
+    for (size_t i = m_FirstResult; i < computations.size(); ++i)
     {
         ns += static_cast<double>(computations[i].GetDuration());
     }
@@ -935,14 +1035,8 @@ void EnergyTuner::MeasurePower(TunedConfiguration& row, const double seconds)
     if (kernel.launcher)
     {
         // a computation: its energy is the power times the wall time of one computation, gaps and copies included
-        const double calls = static_cast<double>(std::max<uint64_t>(m_Launches, 1));
-        double all = 0.0;
-        for (const auto& computation : computations)
-        {
-            all += static_cast<double>(computation.GetDuration());
-        }
-        row.measuredS = m_WallS / calls;
-        row.measuredKttS = all * 1e-9 / calls;
+        row.measuredS = m_WallS;
+        row.measuredKttS = ns * 1e-9 / static_cast<double>(m_Launches);
         row.measuredWallS = row.measuredS;
         row.measuredPowerW = m_Reading->powerW;
         row.measuredTemperatureC = m_Reading->temperatureC;
@@ -952,12 +1046,11 @@ void EnergyTuner::MeasurePower(TunedConfiguration& row, const double seconds)
         return;
     }
 
-    row.measuredKttS = ns * 1e-9 / static_cast<double>(computations.size() - 1);
+    row.measuredKttS = ns * 1e-9 / static_cast<double>(computations.size() - m_FirstResult);
     const double burstS = CounterKernelS(row.counters) > 0.0 ? CounterKernelS(row.counters) : row.measuredKttS;
     row.measuredPowerW = m_Reading->powerW;
     row.measuredTemperatureC = m_Reading->temperatureC;
     row.measuredSmClockMHz = m_Reading->smClockMHz;
-    const double wallS = m_Launches > 0 ? m_WallS / static_cast<double>(m_Launches) : burstS;
     // 2026-12-05: the counter time is a short burst; on a GPU without a clock lock, when the window ran at another SM
     // clock (a power limit), or the row was timed in a sustained run, the kernel's time is the window's own
     // (WindowKernelS, from KTT's durations there). At a held lock the burst time stays, as the model was calibrated.
@@ -974,7 +1067,13 @@ void EnergyTuner::MeasurePower(TunedConfiguration& row, const double seconds)
                 + " MHz when timed)");
         }
     }
-    row.measuredWallS = std::max(wallS, row.measuredS);
+    if (row.measuredS > (1.0 + ClockTolerance) * m_WallS)
+    {
+        Note(row.note, "the profiled launch took " + std::to_string(std::lround(100.0 * (row.measuredS / m_WallS - 1.0)))
+            + " % longer than the launches measured; their wall time is used");
+    }
+    row.measuredS = LaunchKernelS(row.measuredS, m_WallS);
+    row.measuredWallS = m_WallS;
     row.busy = row.measuredS / row.measuredWallS;
 
     if (m_Meter.baselineW)

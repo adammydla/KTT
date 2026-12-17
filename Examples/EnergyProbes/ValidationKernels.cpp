@@ -1,18 +1,68 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <fstream>
 #include <functional>
+#include <map>
 #include <memory>
 #include <random>
 #include <stdexcept>
 
+#include "Common.h"
 #include "ValidationKernels.h"
 
 namespace
 {
 
+// The kernels' input data stay on the host for the whole run: about 11 GB for --validate all,heldout,heldout2. Without swap
+// the system kills a program that asks for more than there is, without a message (RTX 4060 Ti server, 16 GB, 2026-12-13).
+void RequireHostMemory(const size_t bytes)
+{
+    constexpr size_t Reserve = 512 * MiB;
+    std::ifstream meminfo("/proc/meminfo");
+    std::string line;
+    while (std::getline(meminfo, line))
+    {
+        if (line.rfind("MemAvailable:", 0) != 0)
+        {
+            continue;
+        }
+        const size_t available = static_cast<size_t>(std::stoull(line.substr(13))) * KiB;
+        if (bytes + Reserve > available)
+        {
+            throw std::runtime_error("the kernels' input data need " + Fixed(static_cast<double>(bytes) / 1e9, 1)
+                + " GB more host memory, but only " + Fixed(static_cast<double>(available) / 1e9, 1) + " GB are free: run the "
+                "kernel sets in separate processes (all, heldout, heldout2, ...), or free memory");
+        }
+        return;
+    }
+}
+
+// One host copy of a kernel argument's data: KTT reads it from here for every upload instead of keeping a second copy.
+template <typename T>
+ktt::ArgumentId AddHostVector(ktt::Tuner& tuner, const std::shared_ptr<std::vector<T>>& data, const ktt::ArgumentAccessType access)
+{
+    static std::vector<std::shared_ptr<std::vector<T>>> kept;
+    kept.push_back(data);
+    return tuner.AddArgumentVector(*data, access, ktt::ArgumentMemoryLocation::Device, ktt::ArgumentManagementType::Framework, true);
+}
+
+// Zero-filled data, one array per size: KTT only reads it, so arguments share it.
+std::shared_ptr<std::vector<float>> ZeroFloats(const size_t count)
+{
+    static std::map<size_t, std::shared_ptr<std::vector<float>>> arrays;
+    std::shared_ptr<std::vector<float>>& array = arrays[count];
+    if (array == nullptr)
+    {
+        RequireHostMemory(count * sizeof(float));
+        array = std::make_shared<std::vector<float>>(count, 0.0f);
+    }
+    return array;
+}
+
 std::vector<float> RandomFloats(const size_t count, const float low, const float high, const uint32_t seed)
 {
+    RequireHostMemory(count * sizeof(float));
     std::mt19937 engine(seed);
     std::uniform_real_distribution<float> distribution(low, high);
     std::vector<float> values(count);
@@ -41,6 +91,7 @@ std::vector<float> InputFloats(std::vector<float> example, const uint32_t seed)
 
 std::vector<uint32_t> RandomKeys(const size_t count, const uint32_t seed)
 {
+    RequireHostMemory(count * sizeof(uint32_t));
     std::vector<uint32_t> values(count, 0);
     if (DataMode() != "zeros")
     {
@@ -67,12 +118,15 @@ std::vector<float> PackFloat4(const std::vector<float>& x, const std::vector<flo
 std::pair<std::vector<float>, std::vector<float>> GaussianConvolutionInput(const uint32_t sizeX, const uint32_t sizeY, const int hfs)
 {
     const int fs = 2 * hfs + 1;
-    std::vector<float> image(static_cast<size_t>(sizeX + 2 * hfs) * (sizeY + 2 * hfs), 0.0f);
-    const std::vector<float> values = RandomFloats(static_cast<size_t>(sizeX) * sizeY, -2.0f, 2.0f, 12);
+    const size_t pixels = static_cast<size_t>(sizeX + 2 * hfs) * (sizeY + 2 * hfs);
+    RequireHostMemory(pixels * sizeof(float));
+    std::vector<float> image(pixels, 0.0f);
+    std::mt19937 engine(12);
+    std::uniform_real_distribution<float> distribution(-2.0f, 2.0f);
     for (size_t y = 0; y < sizeY; ++y)
     {
-        std::copy_n(values.cbegin() + static_cast<std::ptrdiff_t>(y * sizeX), sizeX,
-            image.begin() + static_cast<std::ptrdiff_t>((y + hfs) * (sizeX + 2 * hfs) + hfs));
+        std::generate_n(image.begin() + static_cast<std::ptrdiff_t>((y + hfs) * (sizeX + 2 * hfs) + hfs), sizeX,
+            [&]() { return distribution(engine); });
     }
 
     std::vector<float> coeff(static_cast<size_t>(fs * fs));
@@ -129,13 +183,24 @@ struct KernelBuilder
     ktt::ArgumentId Scalar(const T value) { return tuner.AddArgumentScalar(value); }
 
     template <typename T>
-    ktt::ArgumentId In(const std::vector<T>& data) { return tuner.AddArgumentVector(data, ktt::ArgumentAccessType::ReadOnly); }
+    ktt::ArgumentId In(std::vector<T> data) { return Vector(std::move(data), ktt::ArgumentAccessType::ReadOnly); }
 
     template <typename T>
-    ktt::ArgumentId InOut(const std::vector<T>& data) { return tuner.AddArgumentVector(data, ktt::ArgumentAccessType::ReadWrite); }
+    ktt::ArgumentId InOut(std::vector<T> data) { return Vector(std::move(data), ktt::ArgumentAccessType::ReadWrite); }
 
     template <typename T>
-    ktt::ArgumentId Out(const std::vector<T>& data) { return tuner.AddArgumentVector(data, ktt::ArgumentAccessType::WriteOnly); }
+    ktt::ArgumentId Out(std::vector<T> data) { return Vector(std::move(data), ktt::ArgumentAccessType::WriteOnly); }
+
+    ktt::ArgumentId OutFloats(const size_t count)
+    {
+        return AddHostVector(tuner, ZeroFloats(count), ktt::ArgumentAccessType::WriteOnly);
+    }
+
+    template <typename T>
+    ktt::ArgumentId Vector(std::vector<T> data, const ktt::ArgumentAccessType access)
+    {
+        return AddHostVector(tuner, std::make_shared<std::vector<T>>(std::move(data)), access);
+    }
 
     void Args(const std::vector<ktt::ArgumentId>& ids) { tuner.SetArguments(definition, ids); }
 
@@ -185,8 +250,9 @@ ValidationKernel AddTranspose(ktt::Tuner& tuner, const std::string& directory)
     const int width = 16384;
     const int height = 16384;
     KernelBuilder b(tuner, "mtran", directory + "Transpose/Transpose.cu", "Transpose", ktt::DimensionVector(width, height));
-    const std::vector<float> src = InputFloats(RandomFloats(static_cast<size_t>(width) * height, 0.0f, 10.0f, 1), 1001);
-    b.Args({b.Out(std::vector<float>(src.size(), 0.0f)), b.In(src), b.Scalar(width), b.Scalar(height)});
+    const size_t elements = static_cast<size_t>(width) * height;
+    b.Args({b.OutFloats(elements), b.In(InputFloats(RandomFloats(elements, 0.0f, 10.0f, 1), 1001)), b.Scalar(width),
+        b.Scalar(height)});
 
     const std::vector<uint64_t> sizes{1, 2, 4, 8, 16, 32, 64};
     b.Params({{"VECTOR_TYPE", {1, 2, 4}}, {"CR", {0, 1}}, {"LOCAL_MEM", {0, 1}}, {"PADD_LOCAL", {0, 1}},
@@ -200,6 +266,14 @@ ValidationKernel AddTranspose(ktt::Tuner& tuner, const std::string& directory)
     b.Constraint({"LOCAL_MEM", "PADD_LOCAL"}, [](const auto& v) { return v[0] || !v[1]; });
     b.Constraint({"LOCAL_MEM", "VECTOR_TYPE"}, [](const auto& v) { return !v[0] || v[1] == 1; });
     b.Constraint({"TILE_SIZE_X", "VECTOR_TYPE"}, [](const auto& v) { return v[0] * v[1] <= 64; });
+    // CUDA 13.3's compiler breaks the 16-step float2 copy loop for compute capability 12.0: it reads past the tile, and the GPU
+    // faults (RTX 5050, 2026-12-13; 24 of 1784 configurations; its PTX is right, -O0 and other step counts work).
+    const ktt::DeviceInfo device = tuner.GetCurrentDeviceInfo();
+    if (device.GetCudaComputeCapabilityMajor() == 12 && device.GetCudaComputeCapabilityMinor() == 0)
+    {
+        b.Constraint({"VECTOR_TYPE", "LOCAL_MEM", "TILE_SIZE_Y", "WORK_GROUP_SIZE_Y"},
+            [](const auto& v) { return v[0] != 2 || v[1] != 0 || v[2] != 16 * v[3]; });
+    }
     b.BlockThreads("WORK_GROUP_SIZE_X", "WORK_GROUP_SIZE_Y", 32, 1024);
 
     b.Local(ktt::ModifierDimension::X, "WORK_GROUP_SIZE_X");
@@ -217,7 +291,7 @@ ValidationKernel AddGemm(ktt::Tuner& tuner, const std::string& directory)
     b.Args({b.Scalar(m), b.Scalar(n), b.Scalar(k),
         b.In(RandomFloats(static_cast<size_t>(m) * k, -2.0f, 2.0f, 2)),
         b.In(RandomFloats(static_cast<size_t>(n) * k, -2.0f, 2.0f, 3)),
-        b.Out(std::vector<float>(static_cast<size_t>(m) * n, 0.0f))});
+        b.OutFloats(static_cast<size_t>(m) * n)});
 
     b.Params({{"MWG", {16, 32, 64}}, {"NWG", {16, 32, 64}}, {"KWG", {32}}, {"MDIMC", {8, 16, 32}}, {"NDIMC", {8, 16, 32}},
         {"MDIMA", {8, 16, 32}}, {"NDIMB", {8, 16, 32}}, {"KWI", {2}}, {"VWM", {1, 2, 4}}, {"VWN", {1, 2, 4}},
@@ -288,7 +362,7 @@ ValidationKernel AddCoulomb(ktt::Tuner& tuner, const std::string& directory)
     const auto atomW = RandomFloats(atoms, 0.0f, 0.5f, 14);
     b.Args({b.In(PackFloat4(atomX, atomY, atomZ, atomW)), b.In(atomX), b.In(atomY), b.In(atomZ), b.In(atomW),
         b.Scalar(atoms), b.Scalar(0.5f), b.Scalar(gridSize),
-        b.Out(std::vector<float>(static_cast<size_t>(gridSize) * gridSize * gridSize, 0.0f))});
+        b.OutFloats(static_cast<size_t>(gridSize) * gridSize * gridSize)});
 
     b.Params({{"WORK_GROUP_SIZE_X", {16, 32}}, {"WORK_GROUP_SIZE_Y", {1, 2, 4, 8}}, {"WORK_GROUP_SIZE_Z", {1}},
         {"Z_ITERATIONS", {1, 2, 4, 8, 16, 32}}, {"INNER_UNROLL_FACTOR", {0, 1, 2, 4, 8, 16, 32}},
@@ -331,9 +405,9 @@ ValidationKernel AddConvolution(ktt::Tuner& tuner, const std::string& directory)
     const uint32_t sizeX = 16384, sizeY = 16384;
     KernelBuilder b(tuner, "conv", directory + "ClTuneConvolution/ClTuneConvolution.cu", "Convolution",
         ktt::DimensionVector(sizeX, sizeY));
-    const auto [src, coeff] = GaussianConvolutionInput(sizeX, sizeY, hfs);
-    b.Args({b.Scalar(static_cast<int>(sizeX)), b.Scalar(static_cast<int>(sizeY)), b.In(src), b.In(coeff),
-        b.Out(std::vector<float>(static_cast<size_t>(sizeX) * sizeY, 0.0f))});
+    auto [src, coeff] = GaussianConvolutionInput(sizeX, sizeY, hfs);
+    b.Args({b.Scalar(static_cast<int>(sizeX)), b.Scalar(static_cast<int>(sizeY)), b.In(std::move(src)), b.In(std::move(coeff)),
+        b.OutFloats(static_cast<size_t>(sizeX) * sizeY)});
 
     const std::vector<uint64_t> blocks{8, 16, 32, 64};
     const std::vector<uint64_t> wpt{1, 2, 4, 8, 16};
@@ -372,11 +446,11 @@ ValidationKernel AddPnpoly(ktt::Tuner& tuner, const std::string& directory)
     KernelBuilder b(tuner, "Pnpoly", directory + "KernelTunerPnpoly/KernelTunerPnpoly.cu", "Pnpoly",
         ktt::DimensionVector(points), ktt::DimensionVector(1));
 
-    const auto pointData = RandomFloats(2 * static_cast<size_t>(points), 0.0f, 1.0f, 13);
+    auto pointData = RandomFloats(2 * static_cast<size_t>(points), 0.0f, 1.0f, 13);
     const auto vertexData = RandomFloats(2 * vertices, 0.0f, 1.0f, 14);
     std::array<float, 2 * vertices> vertexSymbol{};
     std::copy(vertexData.cbegin(), vertexData.cend(), vertexSymbol.begin());
-    b.Args({b.Out(std::vector<int>(points, 0)), b.In(pointData), b.In(vertexData), b.Scalar(points),
+    b.Args({b.Out(std::vector<int>(points, 0)), b.In(std::move(pointData)), b.In(vertexData), b.Scalar(points),
         tuner.AddArgumentSymbol(vertexSymbol, "", "d_vertices")});
 
     std::vector<uint64_t> blockSizes;
@@ -424,10 +498,10 @@ ValidationKernel AddKtConvolution(ktt::Tuner& tuner, const std::string& director
     KernelBuilder b(tuner, "Convolution", directory + "KernelTunerConvolution/KernelTunerConvolution.cu", "KtConvolution",
         ktt::DimensionVector(sizeX, sizeY));
 
-    const auto [input, coeff] = GaussianConvolutionInput(sizeX, sizeY, hfs);
+    auto [input, coeff] = GaussianConvolutionInput(sizeX, sizeY, hfs);
     std::array<float, 33 * 33> filter{};
     std::copy(coeff.cbegin(), coeff.cend(), filter.begin());
-    b.Args({b.Out(std::vector<float>(static_cast<size_t>(sizeX) * sizeY, 0.0f)), b.In(input),
+    b.Args({b.OutFloats(static_cast<size_t>(sizeX) * sizeY), b.In(std::move(input)),
         b.In(std::vector<float>(filter.cbegin(), filter.cend())), tuner.AddArgumentSymbol(filter, "", "d_filter")});
 
     b.Params({{"IMAGE_WIDTH", {sizeX}}, {"IMAGE_HEIGHT", {sizeY}}, {"HFS", {hfs}},
@@ -741,7 +815,7 @@ ValidationKernel AddStressMem(ktt::Tuner& tuner, const std::string& directory)
     {
         input[i] = static_cast<int32_t>((i * 2654435761u) >> 8);
     }
-    b.Args({b.In(input), b.InOut(std::vector<int32_t>(static_cast<size_t>(threads), 0)), b.Scalar(words), b.Scalar(256)});
+    b.Args({b.In(std::move(input)), b.InOut(std::vector<int32_t>(static_cast<size_t>(threads), 0)), b.Scalar(words), b.Scalar(256)});
     b.Params({{"BLOCK", {64, 128, 256, 512, 1024}}});
     b.Local(ktt::ModifierDimension::X, "BLOCK");
     b.GlobalAction(ktt::ModifierDimension::X, "BLOCK", ktt::ModifierAction::Divide);
@@ -817,7 +891,7 @@ ValidationKernel AddRadixSort(ktt::Tuner& tuner, const std::string& name, const 
             keys[i] = DataMode() == "zeros" ? 0u : (keys[i] & ~0xFu) | static_cast<uint32_t>((i % 8192) * 16 / 8192);
         }
         const uint32_t mostBlocks = n / (2 * 32);
-        b.Args({b.In(keys), b.InOut(std::vector<uint32_t>(16 * static_cast<size_t>(mostBlocks), 0)),
+        b.Args({b.In(std::move(keys)), b.InOut(std::vector<uint32_t>(16 * static_cast<size_t>(mostBlocks), 0)),
             b.InOut(std::vector<uint32_t>(16 * static_cast<size_t>(mostBlocks), 0)),
             b.Scalar(0u), b.Scalar(n), b.Scalar(mostBlocks)});
     }
@@ -881,7 +955,8 @@ ValidationKernel AddBicgComputation(ktt::Tuner& tuner, const std::string& direct
     };
     const ktt::KernelId kernel = tuner.CreateCompositeKernel("BicgComputation", definitions, launcher);
 
-    const auto a = tuner.AddArgumentVector(RandomFloats(static_cast<size_t>(m) * n, -50.0f, 50.0f, 21), ktt::ArgumentAccessType::ReadOnly);
+    const auto a = AddHostVector(tuner, std::make_shared<std::vector<float>>(RandomFloats(static_cast<size_t>(m) * n, -50.0f,
+        50.0f, 21)), ktt::ArgumentAccessType::ReadOnly);
     const auto x1 = tuner.AddArgumentVector(RandomFloats(static_cast<size_t>(m), -50.0f, 50.0f, 22), ktt::ArgumentAccessType::ReadOnly);
     const auto x2 = tuner.AddArgumentVector(RandomFloats(static_cast<size_t>(n), -50.0f, 50.0f, 23), ktt::ArgumentAccessType::ReadOnly);
     // partial sums for ATOMICS=0: one row per tile column (TILE >= 32) and per row block (ROWS_PROCESSED >= 256)
@@ -933,7 +1008,7 @@ ValidationKernel AddSortComputation(ktt::Tuner& tuner, const std::string& direct
     const std::vector<ktt::KernelDefinitionId> definitions{reduce, topScan, bottomScan};
 
     const auto keys = std::make_shared<std::vector<uint32_t>>(RandomKeys(n, 75));
-    const auto in = tuner.AddArgumentVector(*keys, ktt::ArgumentAccessType::ReadWrite);
+    const auto in = AddHostVector(tuner, keys, ktt::ArgumentAccessType::ReadWrite);
     const auto out = tuner.AddArgumentVector(std::vector<uint32_t>(n, 0), ktt::ArgumentAccessType::ReadWrite);
     const auto size = tuner.AddArgumentScalar(n);
     const auto groups = tuner.AddArgumentScalar(1);

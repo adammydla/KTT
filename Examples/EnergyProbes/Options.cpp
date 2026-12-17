@@ -245,7 +245,7 @@ const std::vector<OptionSpec>& OptionSpecs()
             "--validate, --tune-measure: power measurement per configuration in ms (default 4000;\n"
             "1000 for a --tune-measure that reads NVML's sample buffer)"),
         ChoiceOpt("--power-reading", "WHAT", &Options::powerReading, {"auto", "usage", "buffer"},
-            "--validate, --tune-measure: the power of a measurement, over its second half: usage\n"
+            "--validate, --tune-measure: the power of a measurement, over the launches of its second half: usage\n"
             "(nvmlDeviceGetPowerUsage, a 1-s mean that the driver updates every 0.5 s on Ampere), buffer\n"
             "(nvmlDeviceGetSamples, a sample about every 20 ms; usage where the GPU keeps no buffer) or auto\n"
             "(default: buffer for --tune-measure, usage for --validate)"),
@@ -315,29 +315,37 @@ const std::vector<OptionSpec>& OptionSpecs()
         OptUintOpt("--tune-scale-configs", "N", &Options::tuneScaleConfigs,
             "--tune-measure: also measure N configurations spread over each kernel's predicted\n"
             "energy and take the kernel's scale from them (default 8 with more than one kernel, else 0)"),
-        ChoiceOpt("--tune-search", "NAME", &Options::tuneSearch, {"random", "mcmc"},
-            "--tune: how the timing pass picks its --validate-configs configurations: mcmc (default; KTT's\n"
-            "Markov-chain searcher, which moves towards fast configurations, and the lowest energy is near the\n"
-            "fastest) or random. Either times a space no larger than --validate-configs whole. On 6 kernels with\n"
-            "1,784-18,567 configurations, 300 by mcmc lost 1.7 % of energy against the best found, 300 random\n"
-            "4.2 %, 24 random 14.3 %"),
+        ChoiceOpt("--tune-search", "NAME", &Options::tuneSearch, {"model", "mcmc", "random"},
+            "--tune: how the timing pass picks its --validate-configs configurations: model (default; 30 random\n"
+            "ones, then the one that promises the largest gain, judged by the times of similar configurations;\n"
+            "every fourth step explores), mcmc (KTT's Markov-chain searcher, the default until 2026-12-17) or\n"
+            "random. All of them time a space no larger than --validate-configs whole. On seven spaces of\n"
+            "1,784-18,567 configurations, all timed, 300 by model lost 0.4 % of energy against the best of the\n"
+            "space, 300 by mcmc 1.2 % (convolution 0.4 and 4.9 %)"),
         ChoiceOpt("--prune", "MODE", &Options::pruneMode, {"power", "safe"},
-            "--tune: which configurations get no counter pass, fastest first: power (default) bounds a\n"
-            "configuration's energy by the lowest average power seen so far at its clock, less 10 %, times its\n"
-            "time; safe by the baseline power times its time alone (a guaranteed bound, fewer left out).\n"
+            "--tune: which configurations get no counter pass: power (default) bounds a configuration's\n"
+            "energy by the lowest average power seen so far at its clock, less 10 %, times its time; safe by the\n"
+            "baseline power times its time alone (a guaranteed bound, fewer left out).\n"
             "Offline on 16 runs of ~250 measured configurations, power profiled 28 % of them, safe 72 %, and\n"
             "neither lost the best"),
+        ChoiceOpt("--counter-order", "NAME", &Options::counterOrder, {"guided", "fastest"},
+            "--tune: which configurations the --counter-budget goes to: guided (default): the 10 fastest, then\n"
+            "always the one that promises the lowest energy, from its time and the power of the configurations\n"
+            "profiled so far; or the fastest (the default until 2026-12-17, and always with several clocks or\n"
+            "power limits)"),
         UintOpt("--counter-budget", "N", &Options::counterBudget,
-            "--tune: profile at most N configurations per kernel, fastest first (default 50; 0: no limit).\n"
-            "With --tune-clocks, only the N fastest at the counter clock are timed at the other clocks.\n"
-            "Replayed on 12 runs of 300 mcmc configurations, 50 kept every choice, 20 lost 0.1 %"),
+            "--tune: profile at most N configurations per kernel (default 50; 0: no limit), chosen by\n"
+            "--counter-order. With --tune-clocks, only the N fastest at the counter clock are timed at the other\n"
+            "clocks. Replayed on 27 kernel runs with every configuration measured, the choice lost 0.22 % with\n"
+            "50 profiled and 0.57 % with 30 (guided), 0.37 % and 0.64 % (fastest)"),
         {"--tune-clocks", "LIST", "--tune: also choose the SM clock, from these locked clocks in MHz (e.g.\n"
             "900,1200,1350,1500,1650): the configurations are timed at every clock, their counters\n"
             "collected once (the counts do not depend on the clock), and every (configuration, clock) pair is\n"
             "priced with the model's entry for its clock (tools/add_clock.py adds clocks). Each clock is set\n"
             "with --clock-command, or with NVML (needs root); at the end the clock goes back to --expect-clock,\n"
             "or, without it, to the model's calibration clock. \"free\" in the list: the SM clock unlocked\n"
-            "(--clock-free-command), the GPU chooses it, for example under --tune-power-limits",
+            "(--clock-free-command), the GPU chooses it, for example under --tune-power-limits. Where it runs\n"
+            "beyond the model's clocks, its predicted energy does not count; --tune-measure compares it",
             [](Options& o, const std::string& v)
             {
                 o.tuneClocksMHz.clear();
@@ -438,7 +446,8 @@ const std::vector<OptionSpec>& OptionSpecs()
             [](Options& o, const std::string& v) { o.maxTimeMs = Number(v, "--max-time-ms"); o.maxTimeGiven = true; }},
         {"--settle", "MODE", "when a probe's power measurement ends: monitor (default with the NVML monitor: the drift\n"
             "between the halves of its last 4 s (from their 1-s means) and their standard error both below --settle-sem-pct, after\n"
-            "--min-time-ms; at most --max-time-ms, default then 30000) or ktt (KTT's precise measurement, --max-power-diff)",
+            "--min-time-ms; at most --max-time-ms, default then 30000) or ktt (KTT's precise measurement, --max-power-diff;\n"
+            "it needs a KTT built with --power-usage)",
             [](Options& o, const std::string& v)
             {
                 if (v != "monitor" && v != "ktt")

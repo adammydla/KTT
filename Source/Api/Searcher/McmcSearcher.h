@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <random>
 #include <set>
@@ -20,11 +21,16 @@ namespace ktt
 class KTT_API McmcSearcher : public Searcher
 {
 public:
+    using ScoreFunction = std::function<double(const KernelResult&)>;
+
     /** @fn McmcSearcher(const KernelConfiguration& start = {})
       * Initializes MCMC searcher.
       * @param start Optional parameter which specifies the starting point for MCMC searcher.
       */
     McmcSearcher(const KernelConfiguration& start = {});
+
+    void SetScoreFunction(ScoreFunction scoreFunction);
+    bool HasScoreFunction() const { return static_cast<bool>(m_ScoreFunction); }
 
     /** @fn McmcSearcher(const std::vector<double>& start)
       * Initializes MCMC searcher.
@@ -49,6 +55,7 @@ private:
 
     KernelConfiguration m_Start;
     std::map<size_t, double> m_ExecutionTimes;
+    ScoreFunction m_ScoreFunction;
 
     std::default_random_engine m_Generator;
     std::uniform_int_distribution<size_t> m_IntDistribution;

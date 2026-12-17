@@ -97,7 +97,11 @@ public:
     void LockClocks(uint32_t mhz);
     double CurrentSmClockMHz() const;
     void Start(const std::string& label, uint64_t intervalMs);
+    // The means of Stop() start here instead of at half of the time since Start (MeasureWindow: the same part as the wall time).
+    void Mark();
     TraceSummary Stop(double tailSeconds = 0.0);
+    // Temperature (C) and SM clock (MHz) now; NaN where NVML does not give them.
+    std::pair<double, double> TemperatureAndSmClock() const;
     bool HasSettled(double warmupS, double tailS, double maxRelative) const;
 
     void WriteTraces(const std::string& file) const;
@@ -138,11 +142,12 @@ private:
     std::vector<BufferSample> m_Buffer;
     std::vector<std::pair<std::string, BufferSample>> m_AllBuffer;
     unsigned long long m_BufferLastSeenUs = 0;
+    double m_MarkS = NaN;
     std::chrono::steady_clock::time_point m_Begin;
     double m_BeginEpochUs = NaN;
 
     void StopSampling();
     void DrainBuffer();
     TraceSample TakeSample(double timeS) const;
-    static TraceSummary Summarize(const std::vector<TraceSample>& samples, double tailSeconds);
+    static TraceSummary Summarize(const std::vector<TraceSample>& samples, double fromS, double tailSeconds);
 };

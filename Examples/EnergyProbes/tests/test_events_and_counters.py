@@ -18,6 +18,7 @@ import energy_events
 import energy_model
 import energy_predictor
 import ncu_counters
+import opcode_energy
 from conftest import (
     CURRENT_VALIDATION,
     DATA,
@@ -259,6 +260,32 @@ def test_sass_loop_finder_accepts_uniform_branches():
     assert check_sass.opcode_count_wanted(4, "DADD", {"DADD": 64}) == 64
     nops = [(0x100, "DFMA R2, R4, R2, R6")] + [(0x110 + 16 * i, "NOP") for i in range(4)] + [(0x150, "BRA.U !UP0, 0x100")]
     assert check_sass.nop_padding(nops) == (4, 6, "DFMA", 1)
+
+
+def test_the_simple_opcode_probes_have_one_name_everywhere():
+    """kernels/Compute.cu, Common.h, Common.cpp, check_sass.py and opcode_energy.py number the same probes."""
+    with open(os.path.join(ROOT, "Common.cpp")) as file:
+        names = re.search(r"std::string OpcodeName.*?\{(\"\?\".*?)\};", file.read(), re.S).group(1)
+    names = re.findall(r'"([^"]+)"', names)
+    with open(os.path.join(ROOT, "Common.h")) as file:
+        header = file.read()
+    first, last = (int(re.search(rf"OpcodeSimple{which} = (\d+)", header).group(1)) for which in ("First", "Last"))
+    assert list(opcode_energy.SIMPLE_OPCODES) == list(check_sass.OPCODE_SIMPLE) == list(range(first, last + 1))
+    assert len(names) == last + 1
+    for code, (name, _, pipe) in {**opcode_energy.OPCODES, **opcode_energy.REUSE_OPCODES, **opcode_energy.SIMPLE_OPCODES}.items():
+        assert names[code] == name and pipe in energy_events.EVENTS, code
+    with open(os.path.join(ROOT, "kernels", "Compute.cu")) as file:
+        kernel = file.read()
+    assert f"#define OPCODE_SIMPLE (COMPUTE_OPCODE >= {first} && COMPUTE_OPCODE <= {last})" in kernel
+    assert all(f"COMPUTE_OPCODE == {code}" in kernel for code in range(first, last + 1))
+
+
+def test_only_consumer_blackwell_is_asked_for_its_second_alu():
+    names = ["smsp__inst_executed_pipe_aluheavy.sum", "smsp__inst_executed_pipe_fmaheavy_subpipe_alulite.sum"]
+    assert all(counter_table.ENTRIES[name]["min_cc"] == 12.0 and "feeds" not in counter_table.ENTRIES[name] for name in names)
+    for cc, asked in ((8.6, False), (10.0, False), (12.0, True)):
+        entries, _, _ = counter_table.coverage(set(), cc)
+        assert all((name in entries) == asked for name in names), cc
 
 
 def test_sass_check_plans_the_tensor_probes_per_architecture():

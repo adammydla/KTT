@@ -443,7 +443,8 @@ Row MakeRow(const ktt::KernelResult& result, const std::string& probe, const std
         row.temperatureC = computation.GetTemperature();
     }
 
-    if (monitorSettle && statsIterator->second.trace.has_value())
+    // the monitor's reading, also where KTT has none (built without --power-usage)
+    if ((monitorSettle || !computation.HasPowerData()) && statsIterator != stats.cend() && statsIterator->second.trace.has_value())
     {
         ApplyTraceToRow(row, statsIterator->second.trace.value(), true);
     }
@@ -477,9 +478,9 @@ std::vector<ktt::KernelResult> RunProbe(ktt::Tuner& tuner, const ktt::KernelId k
 
 ProbeSet::ProbeSet(ktt::Tuner& tuner, const Options& options, const Footprints& footprints, const BaselineKernels& baseline,
     const uint32_t multiprocessors) :
-    m_Payload(RandomPayload(footprints.dram))
+    m_Payload(RandomPayload(std::max(footprints.dram, footprints.dramSharedWalk)))
 {
-    const size_t payloadBytes = m_Payload.size() * sizeof(uint32_t);
+    const size_t payloadBytes = footprints.dram;  // of the copy that the misaligned probes shift
     const auto scalar = [&tuner](const uint32_t value) { return tuner.AddArgumentScalar(value); };
 
     const ktt::ArgumentId data = tuner.AddArgumentVector(m_Payload, ktt::ArgumentAccessType::ReadWrite,

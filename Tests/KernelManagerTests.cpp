@@ -1,15 +1,32 @@
+#include <fstream>
+#include <vector>
+
 #include <catch.hpp>
 
 #include <Api/KttException.h>
 #include <Kernel/KernelManager.h>
 
-#if defined(_MSC_VER)
-const std::string kernelPrefix = "";
-#else
-const std::string kernelPrefix = "../";
-#endif
+namespace
+{
 
-const std::string kernelSource = kernelPrefix + "../Tests/Kernels/SimpleOpenClKernel.cl";
+std::string ResolveKernelPath(const std::string& relativePath)
+{
+    const std::vector<std::string> prefixes = {"", "../", "../../", "../../../", "../../../../"};
+    for (const auto& prefix : prefixes)
+    {
+        const std::string candidate = prefix + relativePath;
+        std::ifstream input(candidate);
+        if (input.good())
+        {
+            return candidate;
+        }
+    }
+    return relativePath;
+}
+
+} // namespace
+
+const std::string kernelSource = ResolveKernelPath("Tests/Kernels/SimpleOpenClKernel.cl");
 
 TEST_CASE("Kernel handling operations", "KernelManager")
 {
@@ -48,8 +65,8 @@ TEST_CASE("Kernel handling operations", "KernelManager")
     SECTION("Parameter with same name cannot be added twice")
     {
         manager.AddParameter(kernel, "param", std::vector<ktt::ParameterValue>{static_cast<uint64_t>(1), static_cast<uint64_t>(2),
-            static_cast<uint64_t>(3)}, "");
-        REQUIRE_THROWS_AS(manager.AddParameter(kernel, "param", std::vector<ktt::ParameterValue>{static_cast<uint64_t>(3)}, ""),
+            static_cast<uint64_t>(3)}, "", false);
+        REQUIRE_THROWS_AS(manager.AddParameter(kernel, "param", std::vector<ktt::ParameterValue>{static_cast<uint64_t>(3)}, "", false),
             ktt::KttException);
     }
 }
@@ -64,8 +81,8 @@ TEST_CASE("Adding preprocessor definitions to kernel source", "KernelManager")
     const ktt::KernelId kernel = manager.CreateKernel("kernel", {definition});
 
     manager.AddParameter(kernel, "param_one", std::vector<ktt::ParameterValue>{static_cast<uint64_t>(1), static_cast<uint64_t>(2),
-        static_cast<uint64_t>(3)}, "");
-    manager.AddParameter(kernel, "param_two", std::vector<ktt::ParameterValue>{static_cast<uint64_t>(5), static_cast<uint64_t>(10)}, "");
+        static_cast<uint64_t>(3)}, "", false);
+    manager.AddParameter(kernel, "param_two", std::vector<ktt::ParameterValue>{static_cast<uint64_t>(5), static_cast<uint64_t>(10)}, "", false);
 
     SECTION("Kernel configuration prefix is generated correctly")
     {

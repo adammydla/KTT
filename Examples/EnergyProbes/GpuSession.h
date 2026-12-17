@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -9,6 +10,7 @@
 
 #include <Ktt.h>
 
+#include "EnergyTuner.h"
 #include "Hardware.h"
 #include "NvmlMonitor.h"
 #include "Options.h"
@@ -21,6 +23,13 @@ std::unique_ptr<NvmlMonitor> OpenOptionalMonitor(const Options& options);
 // Validates monitor availability and resolves {useSampleBuffer, measureMs} for --validate or --tune-measure.
 std::pair<bool, uint64_t> PreparePowerMeasurement(const Options& options, const NvmlMonitor* monitor, bool tuneMeasure,
     const std::string& requiringFlag);
+
+// The monitor as the tuner's PowerMeter: start (a label per measurement), mark, now; stop is the caller's.
+PowerMeter MonitorMeter(NvmlMonitor& monitor, std::function<std::string()> label, uint64_t intervalMs);
+
+// Times the empty kernel (added to the tuner here) and prints what KTT adds to every launch time; warns where KTT's NVML
+// hook hides the time of short kernels. Returns it in seconds.
+double MeasureKttOverhead(ktt::Tuner& tuner, EnergyTuner& energy);
 
 class GpuSession
 {

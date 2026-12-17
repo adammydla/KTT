@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 
 import counter_table
@@ -20,7 +21,10 @@ import energy_events
 import energy_model as m
 import energy_predictor
 from conftest import (
+    ADA_MODEL,
     BINARY,
+    BLACKWELL,
+    BLACKWELL_MODEL,
     BUFFER,
     CURRENT_VALIDATION,
     DATA,
@@ -41,6 +45,7 @@ from conftest import (
     TURING_MODEL,
     VALIDATION,
     clocked_model,
+    edited_rows,
     make_prediction as prediction,
     needs_binary,
     program,
@@ -608,6 +613,30 @@ def test_minimal_tuner_example_builds(tmp_path):
     assert output.exists()
 
 
+@pytest.mark.parametrize("cuda_version, missing", [
+    ("12.4", r"NVML_FI_DEV_CLOCKS_EVENT_REASON_\w+|NVML_FI_PWR_SMOOTHING_\w+"),
+    ("12.0", r"NVML_FI_DEV_CLOCKS_EVENT_REASON_\w+|NVML_FI_PWR_SMOOTHING_\w+|NVML_FI_DEV_POWER_(?:AVERAGE|INSTANT)"
+             r"|NVML_POWER_SCOPE_MEMORY|nvmlClocksEventReason\w+|nvmlDeviceGetCurrentClocksEventReasons"
+             r"|NVML_VALUE_TYPE_SIGNED_INT"),
+])
+def test_nvml_monitor_compiles_with_the_headers_of_older_cuda_versions(tmp_path, cuda_version, missing):
+    """Names that older nvml.h files lack (checked against NVIDIA's headers of 12.0, 12.4, 12.9 and 13.0 on 2026-12-16)."""
+    cuda = os.path.join(os.environ.get("CUDA_PATH", "/usr/local/cuda"), "include")
+    if not os.path.isfile(os.path.join(cuda, "nvml.h")):
+        pytest.skip("no CUDA toolkit")
+    with open(os.path.join(cuda, "nvml.h")) as file:
+        header = file.read()
+    old = re.sub(r"\b(" + missing + r")\b", r"NotInCuda" + cuda_version.replace(".", "_") + r"_\1", header)
+    assert old != header
+    (tmp_path / "nvml.h").write_text(old)
+    ktt = os.path.abspath(os.path.join(ROOT, "..", ".."))
+    result = subprocess.run(["g++", "-std=c++17", "-fsyntax-only", "-Wall", "-Wextra", "-I" + str(tmp_path), "-I" + ROOT,
+                             "-I" + os.path.join(ktt, "Source"), "-I" + os.path.join(ktt, "Libraries", "Json-3.9.1"),
+                             "-I" + cuda, os.path.join(ROOT, "NvmlMonitor.cpp")],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    assert result.returncode == 0 and "warning" not in result.stdout, result.stdout
+
+
 @needs_binary
 def test_cpp_predictor_equals_python(tmp_path, model, validation):
     prefix = str(tmp_path / "cpp")
@@ -658,11 +687,110 @@ def test_cpp_predictor_equals_python_on_the_rtx2080ti(tmp_path):
               for kernel, entries in energy_predictor.from_validation_csv(val).items()
               for label, row, seconds, temperature, clock in entries}
     rows = counter_table.read_rows(prefix + "_predicted.csv")
-    assert len(rows) == len(python) == 212
+    assert len(rows) == len(python) == 208
     for row in rows:
         p = python[(row["kernel"], row["configuration"])]
         assert float(row["predicted_j"]) == pytest.approx(p.energy_j, rel=1e-9)
         assert float(row["predicted_sd_j"]) == pytest.approx(p.sd_j, rel=1e-9)
+
+
+@needs_binary
+def test_cpp_predictor_equals_python_with_a_kernel_correction(tmp_path):
+    """RTX 5050: its energy above the baseline is divided by the known bias, at the calibration clock and between two entries."""
+    with open(BLACKWELL_MODEL) as file:
+        data = json.load(file)
+    corrected = energy_predictor.Model.load(BLACKWELL_MODEL)
+    plain = energy_predictor.Model({k: v for k, v in data.items() if k != "kernel_correction"})
+    assert corrected.kernel_correction == data["kernel_correction"]["divide_by"] > 1.1 and plain.kernel_correction == 1.0
+    assert corrected.pj == plain.pj    # the probes' prices stay what they are
+    source = os.path.join(BLACKWELL, "Unseen_conv3d_validation.csv")
+    slower = edited_rows(tmp_path, "rtx5050/Unseen_conv3d_validation", "Slower_validation", lambda r: r.update(sm_clock_mhz="1642"))
+    for path in (source, slower + ".csv"):
+        result = program("--predict", path, "--model-file", BLACKWELL_MODEL, "--output", str(tmp_path / "cpp"))
+        assert result.returncode == 0 and "dynamic energy divided by 1.139 (known bias)" in result.stdout, result.stdout[-2000:]
+        rows = {r["configuration"]: r for r in counter_table.read_rows(str(tmp_path / "cpp_predicted.csv"))}
+        entries = energy_predictor.from_validation_csv(path)["conv3d"]
+        assert len(rows) == len(entries) == 24
+        for label, row, seconds, temperature, clock in entries:
+            p, q = (x.predict(row, seconds, temperature, clock, label) for x in (corrected, plain))
+            assert p.dynamic_j == pytest.approx(q.dynamic_j / corrected.kernel_correction, rel=1e-12)
+            assert p.baseline_j == q.baseline_j and p.shares == pytest.approx(q.shares)
+            assert float(rows[label]["predicted_j"]) == pytest.approx(p.energy_j, rel=1e-9)
+            assert float(rows[label]["predicted_dynamic_j"]) == pytest.approx(p.dynamic_j, rel=1e-9)
+            assert float(rows[label]["predicted_sd_j"]) == pytest.approx(p.sd_j, rel=1e-9)
+
+
+def test_a_kernels_own_scale_comes_on_top_of_the_correction(tmp_path, cpp_harness):
+    blackwell = energy_predictor.Model.load(BLACKWELL_MODEL)
+    entries = energy_predictor.from_validation_csv(os.path.join(BLACKWELL, "Unseen_conv3d_validation.csv"))["conv3d"][:2]
+    (_, ca, sa, ta, _), (_, cb, sb, tb, _) = entries
+    p = blackwell.predict(ca, sa, ta, group="a", strict=False)
+    scale = blackwell.kernel_scale("a", [p] * 3, [1.1 * p.dynamic_j] * 3)
+    scaled = blackwell.predict(ca, sa, ta, group="a", strict=False)
+    assert scale == pytest.approx(1.1) and scaled.dynamic_j == pytest.approx(1.1 * p.dynamic_j)
+    assert blackwell.kernel_scale("a", [scaled] * 3, [1.1 * p.dynamic_j] * 3) == pytest.approx(1.1)    # not scaled twice
+    a, b = (write_counters(tmp_path / n, {k: c[k] for k in blackwell.counter_names() if k in c}) for n, c in (("a", ca), ("b", cb)))
+    out = subprocess.run([cpp_harness, "scale", BLACKWELL_MODEL, a, b, repr(sa), repr(ta), repr(sb), repr(tb)],
+                         stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.split()
+    assert [float(v) for v in out[:3]] == pytest.approx([1.1, 1.1, scaled.dynamic_j], rel=1e-9)
+
+
+@needs_binary
+@pytest.mark.parametrize("value", [0.0, -1.0, "1.1", None])
+def test_a_wrong_kernel_correction_is_refused(tmp_path, value):
+    with open(BLACKWELL_MODEL) as file:
+        data = json.load(file)
+    data["kernel_correction"]["divide_by"] = value
+    path = tmp_path / "wrong.model.json"
+    path.write_text(json.dumps(data))
+    with pytest.raises(energy_predictor.ModelError, match="kernel_correction/divide_by must be a positive number"):
+        energy_predictor.Model.load(str(path))
+    result = program("--predict", os.path.join(BLACKWELL, "Unseen_conv3d_validation.csv"), "--model-file", str(path), "--output",
+                     str(tmp_path / "x"))
+    assert result.returncode != 0 and "kernel_correction/divide_by must be a positive number" in result.stdout
+
+
+def test_a_clock_beyond_the_model_is_always_reported(tmp_path, cpp_harness):
+    """A model without added clocks (RTX 4060 Ti, 1200 MHz) priced 2500 MHz silently until 2026-12-17."""
+    for path, priced, beyond in ((ADA_MODEL, (1200, 1150, 1250), (900, 1500, 2500)), (BLACKWELL_MODEL, (899, 1642, 1800, 2000), (800, 2500))):
+        loaded = energy_predictor.Model.load(path)
+        for clock in priced + beyond:
+            p = loaded.predict({}, 1.0, sm_clock_mhz=clock, strict=False)
+            assert p.clock_priced == (clock in priced), (path, clock)
+            assert any(w.startswith(f"SM clock {clock} MHz") for w in p.warnings) == (clock in beyond), (path, clock)
+            counters = write_counters(tmp_path / "none", {"smsp__inst_executed.sum": 1.0})
+            out = subprocess.run([cpp_harness, "clock_priced", path, counters, str(clock)], stdout=subprocess.PIPE,
+                                 universal_newlines=True, check=True).stdout.split()
+            assert out == [str(int(clock in priced)), str(int(clock in beyond))], (path, clock)
+
+
+@needs_binary
+def test_a_clock_without_prices_cannot_win_on_its_prediction(tmp_path):
+    """RTX 5050, gemm at 1800 MHz and at the default clock (about 2850 MHz): measured, the default clock needs 26 % more energy;
+    priced with the highest entry (1939 MHz), it looked 18 % cheaper."""
+    rows = []
+    for run in ("Clk1800Gemm", "DefGemm"):
+        rows.append(counter_table.read_rows(os.path.join(BLACKWELL, run + "_validation.csv")))
+    lowest = [min(float(r["energy_j"]) for r in part if r["valid"] == "1") for part in rows]
+    assert lowest[1] > 1.2 * lowest[0]
+    merged = tmp_path / "merged.csv"
+    with open(merged, "w", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=list(rows[0][0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows[0] + rows[1])
+    python = lambda *extra: tool("energy_predictor.py", "--model", BLACKWELL_MODEL, "--csv", str(merged), *extra).stdout  # noqa: E731
+    cpp = lambda *extra: program("--predict", str(merged), "--model-file", BLACKWELL_MODEL, "--output", str(tmp_path / "p"), *extra).stdout  # noqa: E731
+    for text in (python(), cpp()):
+        assert "NOTICE: 24 of 48 configurations ran at" in text and "the model has prices for 899-1939 MHz only" in text, text[:2000]
+        use = next(line for line in text.splitlines() if line.startswith("  use: "))
+        assert use.endswith("@ 1792 MHz"), use
+    written = counter_table.read_rows(str(tmp_path / "p_predicted.csv"))
+    assert sum("beyond the model's clocks" in r["note"] for r in written) == 24
+    assert all(float(r["tune_clock_mhz"]) == 1792 for r in written if r["choice"])
+    for text in (python("--lenient"), cpp("--lenient")):    # asked for: compared all the same, and the prediction is wrong
+        assert "takes no part in the choice" not in text and "clocks beyond the model" in text
+        assert not next(line for line in text.splitlines() if line.startswith("  use: ")).endswith("@ 1792 MHz")
+    assert "takes no part in the choice" not in cpp("--objective", "time")       # the shortest time needs no prices
 
 
 @needs_binary
@@ -993,6 +1121,79 @@ def test_validate_refuses_computations():
     assert result.returncode != 0 and "computations" in result.stdout, result.stdout
 
 
+def configuration_model(harness, ranks, observations, length=1.0, cap=1e9, offset=None, truth=None, searches=0):
+    """The harness's configuration_model mode: predictions (mean, sd of the logarithm); the next candidate, the next one with the
+    offsets, the next one when the first is skipped, the next one for an improvement beyond 0.3; the steps of each search."""
+    ones = [1.0] * ranks.shape[1]
+    lines = [f"{length} {cap} {len(ranks)} {ranks.shape[1]} {len(observations)} {searches}"]
+    lines += [" ".join(f"{v:.9g}" for v in column) for column in ranks]
+    lines += [f"{c} {v!r}" for c, v in observations]
+    lines += [" ".join(repr(float(v)) for v in (ones if values is None else values)) for values in (offset, truth)]
+    out = subprocess.run([harness, "configuration_model"], input="\n".join(lines) + "\n", stdout=subprocess.PIPE,
+                         universal_newlines=True, check=True).stdout.split("\n")
+    predictions = np.array([[float(v) for v in line.split()] for line in out[:ranks.shape[1]]])
+    return predictions, [int(v) for v in out[ranks.shape[1]].split()[:4]], [int(v) for v in out[ranks.shape[1] + 1:] if v]
+
+
+def grid_ranks(*levels):
+    """Every combination of parameters with these numbers of values, as ranks in 0..1 (one row per parameter)."""
+    grid = np.array(np.meshgrid(*[np.arange(n) / (n - 1) for n in levels], indexing="ij"))
+    return grid.reshape(len(levels), -1)
+
+
+@pytest.mark.parametrize("length, cap", [(1.0, 1.5), (2.0, 1e9)])
+def test_configuration_model_is_the_gaussian_process(cpp_harness, length, cap):
+    """ConfigurationModel grows its solution by one observation at a time; solved directly it must give the same mean, sd and
+    choices: of the lowest value, of the lowest value + offset (a known time, from which some candidates are left out), and of a
+    value lower by more than 0.3 (exploring). Values above the lowest one x cap count as that, a failed configuration as the
+    highest."""
+    ranks = grid_ranks(4, 5, 3, 2)
+    count = ranks.shape[1]
+    generator = np.random.default_rng(5)
+    observed = generator.permutation(count)[:25]
+    values = np.exp(generator.normal(-5.0, 0.6, 25))
+    given = [(int(c), float(v)) for c, v in zip(observed, values)]
+    given[10] = (given[10][0], float("inf"))
+    seen = np.log(np.where(np.arange(25) == 10, np.inf, values))
+    logs = np.minimum(seen, min(np.delete(seen, 10).max(), seen.min() + math.log(cap)))
+    offset = generator.normal(0.0, 0.8, count)
+    offset[[c for c in range(0, count, 7) if c not in observed]] = np.inf
+    predictions, chosen, _ = configuration_model(cpp_harness, ranks, given, length, cap, offset)
+
+    difference = np.abs(ranks[:, :, None] - ranks[:, None, :])
+    k = np.exp(-np.where(difference > 0, 0.5 + 0.5 * difference, 0.0).sum(axis=0) / length)
+    centre, spread = logs.mean(), logs.std()
+    solved = np.linalg.solve(k[np.ix_(observed, observed)] + 1e-4 * np.eye(25),
+                             np.column_stack([(logs - centre) / spread, k[observed]]))
+    mean = centre + spread * k[:, observed] @ solved[:, 0]
+    sd = spread * np.sqrt(np.maximum(1.0 - np.einsum("ij,ji->i", k[:, observed], solved[:, 1:]), 1e-12))
+    assert predictions[:, 0] == pytest.approx(mean, abs=2e-4)
+    assert predictions[:, 1] == pytest.approx(sd, abs=1e-3)
+
+    none = np.zeros(count)
+    for choice, shift, skipped, beyond in zip(chosen, (none, offset, none, none), ([], [], chosen[:1], []), (0.0, 0.0, 0.0, 0.3)):
+        gain = (seen + shift[observed]).min() - beyond - mean - shift
+        expected = np.array([g * 0.5 * math.erfc(-g / s / math.sqrt(2)) + s * math.exp(-0.5 * (g / s) ** 2) / math.sqrt(2 * math.pi)
+                             if math.isfinite(g) else -1.0 for g, s in zip(gain, sd)])
+        expected[[*observed, *skipped]] = -1.0
+        assert expected[choice] == pytest.approx(expected.max(), rel=2e-3)
+
+
+def test_configuration_model_finds_the_lowest_value(cpp_harness):
+    """2,160 configurations whose parameters interact: ten searches find the fastest one within 120 of them (at random: 1,080)."""
+    ranks = grid_ranks(6, 6, 5, 4, 3)
+    a, b, c, d, e = ranks
+    times = 0.003 * np.exp(1.2 * np.abs(a - 0.6) + 1.5 * np.abs(b - a) + 0.8 * (c - 0.25) ** 2 + 0.5 * d * e + 0.3 * (1 - d))
+    _, _, steps = configuration_model(cpp_harness, ranks, [], cap=1.5, truth=times, searches=10)
+    assert len(steps) == 10 and np.median(steps) <= 80 and max(steps) <= 120, steps
+
+
+def test_parameter_ranks(cpp_harness):
+    """Numbers in their order, text alphabetically, parameters with one value left out."""
+    out = subprocess.run([cpp_harness, "parameter_ranks"], stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.split("\n")
+    assert [line.split() for line in out if line] == [["1", "0", "0.5"], ["0", "1", "0"], ["0.5", "1", "0"]]
+
+
 @needs_binary
 @pytest.mark.parametrize("arguments, message", [
     (["--tune", "gemm", "--model-file", MODEL, "--tune-search", "genetic"], "--tune-search must be one of"),
@@ -1005,11 +1206,13 @@ def test_search_options_are_checked(arguments, message):
 
 @needs_binary
 def test_tune_defaults_are_the_large_space_recipe():
-    """--tune times up to 300 configurations by MCMC (a smaller space whole) and profiles at most 50 (2026-12-03)."""
+    """--tune times up to 300 configurations (a smaller space whole) and profiles at most 50 (2026-12-03). Since 2026-12-17 a
+    model of the results so far picks both."""
     text = " ".join(program("--help").stdout.split())
     assert "configurations timed per kernel (default 300, or the whole space when it is smaller)" in text
-    assert "picks its --validate-configs configurations: mcmc (default;" in text
-    assert "per kernel, fastest first (default 50; 0: no limit)" in text
+    assert "picks its --validate-configs configurations: model (default;" in text
+    assert "which configurations the --counter-budget goes to: guided (default)" in text
+    assert "at most N configurations per kernel (default 50; 0: no limit)" in text
 
 
 @needs_binary
@@ -1174,7 +1377,9 @@ def test_window_kernel_time(cpp_harness):
     assert short_slowed == pytest.approx(1.175e-3, abs=1e-9)     # past the hook: the window's
     assert no_window == pytest.approx(0.01)
     assert no_burst == pytest.approx(0.575e-3)
-    assert out[1] == "00100"                                       # 2 % tolerance; NaN never moves
+    # 2026-12-16: a profiled launch that ran slower than the launches measured does not stretch their time
+    assert list(map(float, out[1].split())) == pytest.approx([0.0179, 0.0179, 0.0179])
+    assert out[2] == "00100"                                       # 2 % tolerance; NaN never moves
 
 
 def test_row_power_limit_clamps(model, validation):

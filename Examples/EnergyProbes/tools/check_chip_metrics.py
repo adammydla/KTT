@@ -50,18 +50,11 @@ def query(ncu, chip):
 
 def report(label, metrics, cc=None):
     """Print metric coverage for `label`; return required event-feeding counters missing on the chip."""
-    entries = {name: entry for name, entry in counter_table.ENTRIES.items()
-               if cc is None or entry.get("min_cc", 0) <= cc + 1e-9}
-    stands_for = {name: {name} for name in entries}
-    for name, entry in entries.items():
-        for other in (entry.get("alias_of"), entry.get("alternative")):
-            if other:
-                stands_for[name].add(other)
-                stands_for.setdefault(other, {other}).add(name)
-    present = {name for name in entries if base_name(name) in metrics}
+    present = {name for name in counter_table.ENTRIES if base_name(name) in metrics}
+    entries, stands_for, missing_feeding = counter_table.coverage(present, cc)
+    present &= set(entries)
     covered = {name for name in entries if stands_for[name] & present}
     feeding = [name for name, entry in entries.items() if "feeds" in entry and "alias_of" not in entry]
-    missing_feeding = [name for name in feeding if name not in covered and not entries[name].get("optional")]
     checks = [name for name, entry in entries.items() if "use" in entry]
     print(f"{label} (compute capability {cc if cc else 'unknown'}): {len(metrics)} metrics; of the {len(entries)} counters "
           f"expected there, {len(present)} exist under their name, {len(covered)} with aliases and alternatives")

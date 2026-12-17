@@ -10,7 +10,8 @@ EngineConfiguration::EngineConfiguration() :
 EngineConfiguration::EngineConfiguration(const GlobalSizeType sizeType) :
     m_GlobalSizeType(sizeType),
     m_GlobalSizeCorrection(false),
-    m_ProfilingFlag(false)
+    m_ProfilingFlag(false),
+    m_PowerCollectionMode(PowerCollectionMode::PerLaunch)
 {}
 
 void EngineConfiguration::SetStaticCompilerOptions(const std::string& options)
@@ -56,6 +57,16 @@ void EngineConfiguration::SetProfiling(const bool profiling)
 bool EngineConfiguration::IsProfilingActive() const
 {
     return m_ProfilingFlag;
+}
+
+PowerCollectionMode EngineConfiguration::GetPowerCollectionMode() const
+{
+    return m_PowerCollectionMode;
+}
+
+void EngineConfiguration::SetPowerCollectionMode(const PowerCollectionMode mode)
+{
+    m_PowerCollectionMode = mode;
 }
 
 } // namespace ktt

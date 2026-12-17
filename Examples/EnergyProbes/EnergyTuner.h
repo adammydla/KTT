@@ -11,6 +11,7 @@
 
 #include <Ktt.h>
 
+#include "Common.h"
 #include "EnergyModel.h"
 
 double CounterValue(const ktt::KernelProfilingCounter& counter);
@@ -26,9 +27,15 @@ struct MeterReading
 struct PowerMeter
 {
     std::function<void()> start;
-    std::function<MeterReading()> stop;
+    std::function<MeterReading()> stop;  // the means from mark (without mark: from start) to now
     std::function<double(double temperatureC, double smClockMHz)> baselineW = {};
     double gapBelowBaselineW = 0.0;
+    // The measured part of the run starts now (MeasureWindow): stop's means must leave out what came before. A meter
+    // without it is taken to average over the whole run, and the wall time then covers the whole run too.
+    std::function<void()> mark = {};
+    // Temperature and SM clock at this moment, for the timing pass of a KTT built without --power-usage (recommended: KTT's
+    // own readings cost every launch a round of NVML calls, which hides the time of short kernels).
+    std::function<MeterReading()> now = {};
 };
 
 struct TunedConfiguration
@@ -87,11 +94,19 @@ struct CounterPruning
     // --prune power (default): a configuration's bound is also the lowest average power seen so far at its clock (predicted
     // energy per launch time among the profiled), less powerDrop, times its time; NaN keeps the baseline bound alone
     double powerDrop = std::numeric_limits<double>::quiet_NaN();
-    // --counter-budget: profile at most this many configurations per kernel, fastest first (0: no limit; the command
-    // line's default is 50)
+    // --counter-budget: profile at most this many configurations per kernel (0: no limit; the command line's default is 50)
     uint64_t budget = 0;
-    static constexpr double LaunchOverheadS = 1.5e-3;
+    // What KTT's launch time may carry on top of the kernel's: twice its time for an empty kernel (EnergyTuner::FastestKttS),
+    // or this default where it is not known
+    double launchOverheadS = 1.5e-3;
+    static constexpr double MinLaunchOverheadS = 0.1e-3;
     static constexpr double TimeFactor = 0.85;
+    // Which configurations get the budget: the fastest, or (guided, the command line's default) the GuidedAfter fastest and
+    // then always the one with the largest expected improvement of the objective. Its time is known; its average power is
+    // learned from the ones profiled. Only without otherClocks: there the fastest were timed at the other clocks.
+    bool guided = false;
+    static constexpr size_t GuidedAfter = 10;
+    static constexpr double GuidedLength = 2.0;  // ConfigurationModel's correlation length
 };
 
 class EnergyTuner
@@ -114,6 +129,10 @@ public:
     bool IsComputation(const std::string& name) const;
     void TimeConfigurations(const std::string& name, uint64_t count);
     void TimeConfigurations(const std::string& name, const std::vector<ktt::KernelConfiguration>& configurations);
+
+    // KTT's shortest launch time of a kernel in the timing pass (NaN: none). For an empty kernel this is what KTT adds to
+    // every launch time: about 0.01 ms, or a round of NVML calls (0.7-7 ms) in a KTT built with --power-usage.
+    double FastestKttS(const std::string& name) const;
 
     std::vector<TunedConfiguration> CollectCounters(const std::vector<std::string>& counterNames,
         const std::string& resultPrefix = "", const CounterPruning& pruning = {});
@@ -145,6 +164,7 @@ private:
     {
         double wallS = std::numeric_limits<double>::quiet_NaN();
         std::vector<Launch> launches;
+        MeterReading now;  // PowerMeter::now after the timed launches
     };
 
     struct Kernel
@@ -155,13 +175,17 @@ private:
         std::vector<ktt::KernelResult> timed;
         std::vector<ktt::KernelDefinitionId> definitions = {};
         ktt::KernelLauncher launcher = {};
-        std::map<std::string, Timing> timings = {};      // the computation's last timing, by configuration
+        std::map<std::string, Timing> timings = {};      // the last timing, by configuration
         std::map<std::string, Timing> passTimings = {};  // the same from the timing pass (TimeConfigurations)
         ktt::KernelDefinitionId profileTarget = 0;       // the one definition KTT profiles in a computation's run
     };
 
-    TunedConfiguration ComputationRow(const std::string& name, const ktt::KernelResult& result,
-        const std::map<std::string, Timing>& timings) const;
+    static TunedConfiguration TimedRow(const std::string& name, const ktt::KernelResult& result,
+        const std::map<std::string, Timing>& timings);
+    static TunedConfiguration ComputationRow(const std::string& name, const ktt::KernelResult& result,
+        const std::map<std::string, Timing>& timings);
+    // Back-to-back launches for m_MeasureS with the power meter on; launch returns the number of kernels it launched.
+    void RunMeasured(const std::function<size_t()>& launch, size_t launchesBefore);
     void ComputationCounters(Kernel& kernel, TunedConfiguration& row, std::vector<ktt::KernelResult>& profiled);
 
     ktt::Tuner& m_Tuner;
@@ -170,8 +194,9 @@ private:
     std::map<std::string, Kernel> m_Kernels;
     double m_MeasureS = 0.0;
     std::optional<MeterReading> m_Reading;
-    double m_WallS = 0.0;
+    double m_WallS = 0.0;              // the measured part: wall time per launch, launches, index of its first KTT result
     uint64_t m_Launches = 0;
+    size_t m_FirstResult = 0;
     bool m_ClockFree = false;
     double m_SustainS = 0.0;
     uint64_t m_SustainLaunches = 0;    // the sustained run's second half: launches, first result index

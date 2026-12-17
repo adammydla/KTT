@@ -50,7 +50,7 @@ std::string ClockMismatch(const std::string& domain, const double expectedMHz, c
         }
     }
 
-    if (std::abs(observedMHz - expectedMHz) <= step + 0.5)
+    if (std::abs(observedMHz - expectedMHz) <= std::max(step + 0.5, SameClock * expectedMHz))
     {
         return "";
     }
@@ -60,6 +60,20 @@ std::string ClockMismatch(const std::string& domain, const double expectedMHz, c
          << Fixed(expectedMHz, 0) << " MHz (more than one clock step of " << Fixed(step, 0) << " MHz). The GPU may not "
          << "apply this clock setting; the rows are labelled with the clock they ran at.";
     return text.str();
+}
+
+double ClockDistance(const double pointMHz, const double calibrationMHz)
+{
+    if (pointMHz < 0.0)
+    {
+        return std::numeric_limits<double>::infinity();
+    }
+    if (pointMHz == 0.0 || !(calibrationMHz > 0.0))
+    {
+        return 0.0;
+    }
+    const double distance = std::abs(pointMHz / calibrationMHz - 1.0);
+    return distance <= SameClock ? 0.0 : distance;
 }
 
 std::string OperationName(const uint64_t loadOp)
@@ -87,7 +101,7 @@ std::string OpcodeName(const uint64_t opcode)
 {
     static const std::vector<std::string> names = {"?", "fadd", "fmul", "ffma-rr", "dadd", "dmul", "dfma-rr", "iadd3", "lop3",
         "shf", "mufu-ex2", "mufu-lg2", "mufu-sin", "mufu-rcp", "mufu-sqrt", "mufu-tanh", "i2f", "f2i", "popc", "f2f",
-        "ffma-same", "ffma-reuse1", "ffma-reuse2"};
+        "ffma-same", "ffma-reuse1", "ffma-reuse2", "imnmx", "fmnmx", "isetp-sel", "fsetp-fsel", "iadd3-rrr", "iadd-lop"};
     return opcode < names.size() ? names[opcode] : "?";
 }
 
@@ -174,6 +188,24 @@ std::string JoinList(const std::vector<uint64_t>& values, const std::string& sep
         result += (result.empty() ? "" : separator) + std::to_string(value);
     }
     return result;
+}
+
+double WindowMeanW(const std::vector<double>& timesS, const std::vector<double>& powersW, const double fromS, const double toS)
+{
+    double weighted = 0.0;
+    double weights = 0.0;
+    for (size_t i = 0; i < timesS.size() && i < powersW.size(); ++i)
+    {
+        const double from = i == 0 ? fromS : (timesS[i - 1] + timesS[i]) / 2.0;
+        const double to = i + 1 == timesS.size() ? toS : (timesS[i] + timesS[i + 1]) / 2.0;
+        const double weight = std::min(to, toS) - std::max(from, fromS);
+        if (weight > 0.0)
+        {
+            weighted += weight * powersW[i];
+            weights += weight;
+        }
+    }
+    return weights > 0.0 ? weighted / weights : NaN;
 }
 
 bool PowerSettled(const std::vector<double>& timesS, const std::vector<double>& powersW, const std::vector<double>& energiesJ,

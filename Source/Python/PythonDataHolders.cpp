@@ -92,6 +92,7 @@ void InitializePythonDataHolders(py::module_& module)
         .def("GetMaxComputeUnits", &ktt::DeviceInfo::GetMaxComputeUnits)
         .def("GetCudaComputeCapabilityMajor", &ktt::DeviceInfo::GetCudaComputeCapabilityMajor)
         .def("GetCudaComputeCapabilityMinor", &ktt::DeviceInfo::GetCudaComputeCapabilityMinor)
+        .def("GetPciBusId", &ktt::DeviceInfo::GetPciBusId, py::return_value_policy::reference)
         .def("GetString", &ktt::DeviceInfo::GetString)
         .def("SetVendor", &ktt::DeviceInfo::SetVendor)
         .def("SetExtensions", &ktt::DeviceInfo::SetExtensions)
@@ -103,6 +104,7 @@ void InitializePythonDataHolders(py::module_& module)
         .def("SetMaxComputeUnits", &ktt::DeviceInfo::SetMaxComputeUnits)
         .def("SetCudaComputeCapabilityMajor", &ktt::DeviceInfo::SetCudaComputeCapabilityMajor)
         .def("SetCudaComputeCapabilityMinor", &ktt::DeviceInfo::SetCudaComputeCapabilityMinor)
+        .def("SetPciBusId", &ktt::DeviceInfo::SetPciBusId)
         .def("__repr__", &ktt::DeviceInfo::GetString);
 
     py::class_<ktt::PlatformInfo, py::smart_holder>(module, "PlatformInfo")
@@ -224,6 +226,9 @@ void InitializePythonDataHolders(py::module_& module)
  .def("GetFanSpeed", &ktt::ComputationResult::GetFanSpeed)
  .def("GetDurationStdev", &ktt::ComputationResult::GetDurationStdev)
        .def("GetEnergyConsumption", &ktt::ComputationResult::GetEnergyConsumption)
+        .def("SetMeasuredEnergyJ", &ktt::ComputationResult::SetMeasuredEnergyJ)
+        .def("HasMeasuredEnergyData", &ktt::ComputationResult::HasMeasuredEnergyData)
+        .def("GetMeasuredEnergyJ", &ktt::ComputationResult::GetMeasuredEnergyJ)
        .def("assign", &ktt::ComputationResult::operator=);
 
     py::class_<ktt::KernelResult, py::smart_holder>(module, "KernelResult")
@@ -249,7 +254,17 @@ void InitializePythonDataHolders(py::module_& module)
         .def("GetTotalDuration", &ktt::KernelResult::GetTotalDuration)
         .def("GetTotalOverhead", &ktt::KernelResult::GetTotalOverhead)
         .def("IsValid", &ktt::KernelResult::IsValid)
-        .def("HasRemainingProfilingRuns", &ktt::KernelResult::HasRemainingProfilingRuns);
+        .def("HasRemainingProfilingRuns", &ktt::KernelResult::HasRemainingProfilingRuns)
+        .def("SetEnergyPrediction", &ktt::KernelResult::SetEnergyPrediction)
+        .def("ClearEnergyPrediction", &ktt::KernelResult::ClearEnergyPrediction)
+        .def("HasEnergyPrediction", &ktt::KernelResult::HasEnergyPrediction)
+        .def("GetEnergyPrediction", &ktt::KernelResult::GetEnergyPrediction, py::return_value_policy::reference)
+        .def("SetEnergyMeasurement", &ktt::KernelResult::SetEnergyMeasurement)
+        .def("HasEnergyMeasurement", &ktt::KernelResult::HasEnergyMeasurement)
+        .def("GetEnergyMeasurement", &ktt::KernelResult::GetEnergyMeasurement, py::return_value_policy::reference)
+        .def("SetOperatingPoint", &ktt::KernelResult::SetOperatingPoint)
+        .def("GetOperatingPoint", &ktt::KernelResult::GetOperatingPoint, py::return_value_policy::reference)
+        .def("GetEffectiveEnergyJ", &ktt::KernelResult::GetEffectiveEnergyJ);
 }
 
 #endif // KTT_PYTHON

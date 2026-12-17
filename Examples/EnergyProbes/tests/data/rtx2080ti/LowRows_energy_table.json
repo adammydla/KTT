@@ -1,0 +1,16 @@
+{
+ "baseline": {"mean_temperature_c":57.5,"mean_w":71.55982516009439,"runs":2,"slope_w_per_c":0.0},
+ "board": {"clock_policy_ms_during_run":{"board-limit":0.0,"hw-power-brake":null,"hw-thermal":null,"reliability":0.0,"sw-power-cap":0.0,"sw-thermal":null},"ecc_enabled":null,"memory_power_w":null,"memory_temperature_c":null,"nvlink_low_power":null,"power_profiles_enforced":null,"power_profiles_requested":null,"power_smoothing_enabled":null},
+ "compute_capability": "7.5",
+ "cuda_context": {"generic_compression_supported":false,"l2_fetch_granularity_bytes":64,"l2_persisting_set_aside_bytes":null},
+ "device": "NVIDIA GeForce RTX 2080 Ti",
+ "fit_min_duty_pct": 25,
+ "fits": [],
+ "idle": [
+  {"label":"idle-noctx","memory_clock_mhz":810.0,"power_w":30.11962686567165,"sm_clock_mhz":1200.0,"temperature_c":55.23880597014925},
+  {"label":"idle-start","memory_clock_mhz":4832.481751824817,"power_w":55.3075912408759,"sm_clock_mhz":1200.0,"temperature_c":55.43795620437956},
+  {"label":"idle-end","memory_clock_mhz":5082.279411764706,"power_w":57.503345588235284,"sm_clock_mhz":1200.0,"temperature_c":57.5}
+ ],
+ "provenance": {"cuda_driver_version":"13.0","driver_version":"580.196.07","power_limit_w":275.0,"serial":null,"uuid":"GPU-f0ce5bd5-68a8-0579-3c0f-1a9cdbb77164"},
+ "sm_clock_mhz": 1200.0
+}

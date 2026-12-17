@@ -481,6 +481,8 @@ void InitializePythonTuner(py::module_& module)
             const std::vector<ktt::BufferOutputDescriptor>&>(&ktt::Tuner::Run))
         .def("SetProfiling", &ktt::Tuner::SetProfiling)
         .def("SetProfilingCounters", &ktt::Tuner::SetProfilingCounters)
+        .def("SetPowerCollectionMode", &ktt::Tuner::SetPowerCollectionMode, py::arg("mode"))
+        .def("GetPowerCollectionMode", &ktt::Tuner::GetPowerCollectionMode)
         .def("SetValidationMethod", &ktt::Tuner::SetValidationMethod)
         .def("SetValidationMode", &ktt::Tuner::SetValidationMode)
         .def("SetValidationRange", &ktt::Tuner::SetValidationRange)
@@ -584,6 +586,105 @@ void InitializePythonTuner(py::module_& module)
             py::arg("id"),
             py::arg("results"),
             py::arg("stopCondition") = nullptr
+        )
+        .def("SetEnergyModel", py::overload_cast<const ktt::EnergyModel&>(&ktt::Tuner::SetEnergyModel),
+            py::arg("model"))
+        .def("SetEnergyModel", py::overload_cast<const std::string&>(&ktt::Tuner::SetEnergyModel),
+            py::arg("modelPath"))
+        .def("HasEnergyModel", &ktt::Tuner::HasEnergyModel)
+        .def("GetEnergyModel", &ktt::Tuner::GetEnergyModel, py::return_value_policy::reference)
+        .def
+        (
+            "TuneEnergy",
+            py::overload_cast<const ktt::KernelId, std::unique_ptr<ktt::StopCondition>,
+                const ktt::EnergyTuningParameters&,
+                const std::optional<ktt::PreciseMeasurementParameters>&>(&ktt::Tuner::TuneEnergy),
+            py::call_guard<py::gil_scoped_release>(),
+            py::arg("id"),
+            py::arg("stopCondition") = nullptr,
+            py::arg("params") = ktt::EnergyTuningParameters{},
+            py::arg("preciseParams") = std::nullopt
+        )
+        .def
+        (
+            "TuneEnergy",
+            py::overload_cast<const ktt::KernelId, const ktt::KernelDimensions&,
+                std::unique_ptr<ktt::StopCondition>, const ktt::EnergyTuningParameters&,
+                const std::optional<ktt::PreciseMeasurementParameters>&>(&ktt::Tuner::TuneEnergy),
+            py::call_guard<py::gil_scoped_release>(),
+            py::arg("id"),
+            py::arg("dimensions"),
+            py::arg("stopCondition") = nullptr,
+            py::arg("params") = ktt::EnergyTuningParameters{},
+            py::arg("preciseParams") = std::nullopt
+        )
+        .def
+        (
+            "TuneEnergyOptions",
+            py::overload_cast<const ktt::KernelId, const ktt::KernelConfiguration&,
+                std::unique_ptr<ktt::StopCondition>, const ktt::EnergyTuningParameters&,
+                const std::optional<ktt::PreciseMeasurementParameters>&>(&ktt::Tuner::TuneEnergyOptions),
+            py::call_guard<py::gil_scoped_release>(),
+            py::arg("id"),
+            py::arg("baseConfiguration"),
+            py::arg("stopCondition") = nullptr,
+            py::arg("params") = ktt::EnergyTuningParameters{},
+            py::arg("preciseParams") = std::nullopt
+        )
+        .def
+        (
+            "TuneEnergyOptions",
+            py::overload_cast<const ktt::KernelId, const ktt::KernelConfiguration&, const ktt::KernelDimensions&,
+                std::unique_ptr<ktt::StopCondition>, const ktt::EnergyTuningParameters&,
+                const std::optional<ktt::PreciseMeasurementParameters>&>(&ktt::Tuner::TuneEnergyOptions),
+            py::call_guard<py::gil_scoped_release>(),
+            py::arg("id"),
+            py::arg("baseConfiguration"),
+            py::arg("dimensions"),
+            py::arg("stopCondition") = nullptr,
+            py::arg("params") = ktt::EnergyTuningParameters{},
+            py::arg("preciseParams") = std::nullopt
+        )
+        .def
+        (
+            "SimulateEnergyTuning",
+            &ktt::Tuner::SimulateEnergyTuning,
+            py::call_guard<py::gil_scoped_release>(),
+            py::arg("id"),
+            py::arg("results"),
+            py::arg("stopCondition") = nullptr,
+            py::arg("params") = ktt::EnergyTuningParameters{}
+        )
+        .def("SetHardwareController", &ktt::Tuner::SetHardwareController, py::arg("controller"))
+        .def("GetHardwareController", &ktt::Tuner::GetHardwareController)
+        .def
+        (
+            "TuneProgramEnergy",
+            &ktt::Tuner::TuneProgramEnergy,
+            py::call_guard<py::gil_scoped_release>(),
+            py::arg("kernels"),
+            py::arg("params") = ktt::EnergyTuningParameters{}
+        )
+        .def
+        (
+            "GetBestResult",
+            py::overload_cast<const std::vector<ktt::KernelResult>&>(&ktt::Tuner::GetBestResult, py::const_),
+            py::arg("results")
+        )
+        .def
+        (
+            "GetBestResult",
+            py::overload_cast<const std::vector<ktt::KernelResult>&,
+                const ktt::EnergyTradeoffPolicy&>(&ktt::Tuner::GetBestResult, py::const_),
+            py::arg("results"),
+            py::arg("policy")
+        )
+        .def
+        (
+            "GetParetoFront",
+            &ktt::Tuner::GetParetoFront,
+            py::arg("results"),
+            py::arg("z") = 2.0
         )
         .def("SetSearcher", &ktt::Tuner::SetSearcher)
         .def("SetProfileBasedSearcher", &ktt::Tuner::SetProfileBasedSearcher)

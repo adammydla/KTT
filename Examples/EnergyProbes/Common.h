@@ -26,9 +26,12 @@ constexpr uint32_t ScatterStride = 0x9e3779b1u; // odd multiplier that places th
 constexpr uint64_t WriteLocalFrameBytes = 1024; // local memory per thread, must match LOCAL_FRAME_BYTES in kernels/Write.cu
 constexpr uint32_t AllSms = 0xffffffffu;        // activeSms argument of the kernels: every SM works
 constexpr double ClockTolerance = 0.02;         // relative SM clock difference to baseline above which energies are withheld
+constexpr double SameClock = 0.01;              // closer than this is the same clock: NVML reads the RTX 5050's 1800 MHz lock as 1792
+constexpr double IgnoredClock = 0.05;           // further than this from --expect-clock the GPU did not apply the lock: the run stops
 constexpr double NaN = std::numeric_limits<double>::quiet_NaN();
 // 2026-12-05: KTT's duration of a launch is the kernel's GPU time plus about KttEventOverheadS, or the host's work between
-// the launch and its end event (KTT's NVML hook, about 0.65 ms), whichever is longer.
+// the launch and its end event, whichever is longer. That work is the NVML hook of a KTT built with --power-usage: one round
+// of NVML calls per launch, 0.65 ms on the RTX 3090 server, 1.4 ms on the RTX 4060 Ti's, 7 ms on the RTX 2080 Ti's.
 constexpr double KttEventOverheadS = 25e-6;
 constexpr double HostBoundS = 0.1e-3;  // KTT's duration more than this above the GPU time: the launch was host-bound
 constexpr double HostMargin = 1.05;
@@ -75,6 +78,8 @@ constexpr uint64_t OpcodeCount = 19;
 constexpr uint64_t OpcodeLastWithConstant = 7;
 constexpr uint64_t OpcodeReuseFirst = 20;
 constexpr uint64_t OpcodeReuseLast = 22;
+constexpr uint64_t OpcodeSimpleFirst = 23;  // minimum/maximum, compare and select, additions of three and of two operands
+constexpr uint64_t OpcodeSimpleLast = 28;
 
 enum WriteOp : uint64_t
 {
@@ -109,11 +114,64 @@ inline double WindowKernelS(const double kttWindowS, const double kttBurstS, con
     }
     return kernelS;
 }
+
+// The kernel's time in a measured launch: at most the wall time per launch. Now and then the one profiled launch runs slower
+// than all launches measured (RTX 4060 Ti, 2026-12-13: transpose, up to twice as long); until 2026-12-16 the wall time was
+// stretched to it, and the energy with it.
+inline double LaunchKernelS(const double kernelS, const double wallS)
+{
+    return wallS > 0.0 && kernelS > wallS ? wallS : kernelS;
+}
 // Whether two SM clocks differ by more than ClockTolerance (both known).
 inline bool ClockMoved(const double timedMHz, const double measuredMHz)
 {
     return timedMHz > 0.0 && measuredMHz > 0.0 && std::abs(measuredMHz / timedMHz - 1.0) > ClockTolerance;
 }
+
+// A run of back-to-back launches with a measured part: from the first launch boundary after SkipShare of the run to the
+// run's end. Power, wall time and launch count must all come from this part. Until 2026-12-16 the power came from the
+// second half and the wall time from the whole run, so an idle pause was charged at the wrong power (RTX 4060 Ti: gemm off
+// by up to 16 %).
+class MeasureWindow
+{
+public:
+    static constexpr double SkipShare = 0.5;
+
+    // skip: false measures the whole run (a power meter that cannot be told where the measured part starts)
+    explicit MeasureWindow(const double seconds, const bool skip = true) : m_Seconds(seconds), m_Started(!skip) {}
+
+    // A launch ended nowS after the run began. True when the measured part starts here.
+    bool Launched(const double nowS)
+    {
+        ++m_Launches;
+        m_NowS = nowS;
+        if (m_Started || nowS < SkipShare * m_Seconds)
+        {
+            return false;
+        }
+        m_Started = true;
+        m_Skipped = m_Launches;
+        m_FromS = nowS;
+        return true;
+    }
+
+    bool Started() const { return m_Started; }
+    bool Done() const { return m_Started && Launches() > 0 && m_NowS >= m_Seconds; }
+    uint64_t Skipped() const { return m_Skipped; }              // launches before the measured part
+    uint64_t Launches() const { return m_Launches - m_Skipped; } // launches in it
+    double WallS() const                                        // wall time per launch in it
+    {
+        return m_Started && Launches() > 0 ? (m_NowS - m_FromS) / static_cast<double>(Launches()) : NaN;
+    }
+
+private:
+    double m_Seconds;
+    bool m_Started;
+    uint64_t m_Launches = 0;
+    uint64_t m_Skipped = 0;
+    double m_NowS = 0.0;
+    double m_FromS = 0.0;
+};
 
 bool IsPowerOfTwo(uint64_t value);
 uint64_t FloorPowerOfTwo(uint64_t value);
@@ -129,9 +187,16 @@ std::string JoinList(const std::vector<uint64_t>& values, const std::string& sep
 
 std::string ClockMismatch(const std::string& domain, double expectedMHz, double observedMHz,
     const std::vector<double>& supportedMHz, double fallbackStepMHz);
+// How far an operating point's SM clock is from the model's calibration clock (0 within SameClock; a point that sets no clock (0)
+// counts as at it, a free clock (-1) as furthest): the counter pass runs at the nearest one. Until 2026-12-17 the clocks had to be
+// equal, so a model calibrated at "1792 MHz" was searched at 900 MHz although 1800 MHz was in the list (RTX 5050).
+double ClockDistance(double pointMHz, double calibrationMHz);
 
 bool PowerSettled(const std::vector<double>& timesS, const std::vector<double>& powersW, const std::vector<double>& energiesJ,
     double warmupS, double tailS, double maxRelative, bool useEnergy);
+
+// The time-weighted mean of power samples over [fromS, toS]; each sample stands for the time nearest to it (times ascending).
+double WindowMeanW(const std::vector<double>& timesS, const std::vector<double>& powersW, double fromS, double toS);
 
 nlohmann::json ToJson(double value);
 void WriteCompactJson(const nlohmann::json& table, const std::string& file);

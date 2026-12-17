@@ -24,6 +24,7 @@ public:
     void SetKttVersion(const std::string& version);
     void SetTimestamp(const std::string& timestamp);
     void SetTimeUnit(const TimeUnit unit);
+    void SetPciBusId(const std::string& pciBusId);
 
     ComputeApi GetComputeApi() const;
     GlobalSizeType GetGlobalSizeType() const;
@@ -32,6 +33,7 @@ public:
     const std::string& GetKttVersion() const;
     const std::string& GetTimestamp() const;
     TimeUnit GetTimeUnit() const;
+    const std::string& GetPciBusId() const;
 
 private:
     ComputeApi m_ComputeApi;
@@ -41,6 +43,7 @@ private:
     std::string m_KttVersion;
     std::string m_Timestamp;
     TimeUnit m_TimeUnit;
+    std::string m_PciBusId;
 };
 
 } // namespace ktt

@@ -50,6 +50,24 @@ def feeding(event):
     return [name for name in NAMES if ENTRIES[name].get("feeds") == event]
 
 
+def coverage(present, compute_capability=None):
+    """Which counters of the table a chip of this compute capability (None: any) has, given the names present.
+
+    Returns (expected entries, stands_for, missing): stands_for maps a counter to itself, its alias and its alternative;
+    missing lists the counters an event needs that neither exist nor are stood in for (the event counts 0 of them)."""
+    entries = {name: entry for name, entry in ENTRIES.items()
+               if compute_capability is None or entry.get("min_cc", 0) <= compute_capability + 1e-9}
+    stands_for = {name: {name} for name in entries}
+    for name, entry in entries.items():
+        for other in (entry.get("alias_of"), entry.get("alternative")):
+            if other:
+                stands_for[name].add(other)
+                stands_for.setdefault(other, {other}).add(name)
+    missing = [name for name, entry in entries.items() if "feeds" in entry and "alias_of" not in entry
+               and not entry.get("optional") and not stands_for[name] & set(present)]
+    return entries, stands_for, missing
+
+
 def device_compute_capability(device):
     """Infer compute capability from a GPU product name, or None if unknown."""
     return next((cc for pattern, cc in DEVICE_CC if re.search(pattern, device)), None)

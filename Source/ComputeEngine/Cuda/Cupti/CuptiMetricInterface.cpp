@@ -109,11 +109,17 @@ void CuptiMetricInterface::SetMetrics(const std::vector<std::string>& metrics)
 
 CuptiMetricConfiguration CuptiMetricInterface::CreateMetricConfiguration() const
 {
-    CuptiMetricConfiguration result(m_MaxProfiledRanges);
+    return CreateMetricConfiguration(m_MaxProfiledRanges);
+}
+
+CuptiMetricConfiguration CuptiMetricInterface::CreateMetricConfiguration(const uint32_t maxProfiledRanges) const
+{
+    const uint32_t effectiveRanges = std::max<uint32_t>(maxProfiledRanges, 2u);
+    CuptiMetricConfiguration result(effectiveRanges);
     result.m_MetricNames = m_Metrics;
     result.m_ConfigImage = GetConfigImage(m_Metrics);
     std::vector<uint8_t> prefix = GetCounterDataImagePrefix(m_Metrics);
-    CreateCounterDataImage(prefix, result.m_CounterDataImage, result.m_ScratchBuffer);
+    CreateCounterDataImage(prefix, result.m_CounterDataImage, result.m_ScratchBuffer, effectiveRanges);
     return result;
 }
 
@@ -122,6 +128,23 @@ std::unique_ptr<KernelProfilingData> CuptiMetricInterface::GenerateProfilingData
     if (!configuration.m_DataCollected)
     {
         return std::make_unique<KernelProfilingData>(1);
+    }
+
+    auto perRange = GenerateProfilingDataPerRange(configuration);
+    if (perRange.empty())
+    {
+        return std::make_unique<KernelProfilingData>(std::vector<KernelProfilingCounter>{});
+    }
+
+    return std::move(perRange[0]);
+}
+
+std::vector<std::unique_ptr<KernelProfilingData>> CuptiMetricInterface::GenerateProfilingDataPerRange(
+    const CuptiMetricConfiguration& configuration) const
+{
+    if (!configuration.m_DataCollected)
+    {
+        return {};
     }
 
     const auto& counterDataImage = configuration.m_CounterDataImage;
@@ -135,10 +158,28 @@ std::unique_ptr<KernelProfilingData> CuptiMetricInterface::GenerateProfilingData
     };
 
     CheckError(NVPW_CounterData_GetNumRanges(&params), "NVPW_CounterData_GetNumRanges");
+    const size_t numRanges = params.numRanges;
+    std::vector<std::vector<KernelProfilingCounter>> perRangeCounters(numRanges);
+
+    if (numRanges == 0)
+    {
+        return {};
+    }
+
+    NVPW_MetricsEvaluator_SetDeviceAttributes_Params attributesParams =
+    {
+        NVPW_MetricsEvaluator_SetDeviceAttributes_Params_STRUCT_SIZE,
+        nullptr,
+        m_Evaluator,
+        counterDataImage.data(),
+        counterDataImage.size()
+    };
+
+    CheckError(NVPW_MetricsEvaluator_SetDeviceAttributes(&attributesParams), "NVPW_MetricsEvaluator_SetDeviceAttributes");
+
     const auto& metricNames = configuration.m_MetricNames;
     bool isolated = true;
     bool keepInstances = true;
-    std::vector<KernelProfilingCounter> counters;
 
     for (size_t metricIndex = 0; metricIndex < metricNames.size(); ++metricIndex)
     {
@@ -159,20 +200,9 @@ std::unique_ptr<KernelProfilingData> CuptiMetricInterface::GenerateProfilingData
 
         CheckError(NVPW_MetricsEvaluator_ConvertMetricNameToMetricEvalRequest(&evalRequestParams),
             "NVPW_MetricsEvaluator_ConvertMetricNameToMetricEvalRequest");
-        double counterValue = 0.0;
 
-        for (size_t rangeIndex = 0; rangeIndex < params.numRanges; ++rangeIndex)
+        for (size_t rangeIndex = 0; rangeIndex < numRanges; ++rangeIndex)
         {
-            NVPW_MetricsEvaluator_SetDeviceAttributes_Params attributesParams =
-            {
-                NVPW_MetricsEvaluator_SetDeviceAttributes_Params_STRUCT_SIZE,
-                nullptr,
-                m_Evaluator,
-                counterDataImage.data(),
-                counterDataImage.size()
-            };
-
-            CheckError(NVPW_MetricsEvaluator_SetDeviceAttributes(&attributesParams), "NVPW_MetricsEvaluator_SetDeviceAttributes");
             double metricValue = 0.0;
 
             NVPW_MetricsEvaluator_EvaluateToGpuValues_Params evaluateParams =
@@ -192,18 +222,18 @@ std::unique_ptr<KernelProfilingData> CuptiMetricInterface::GenerateProfilingData
             };
 
             CheckError(NVPW_MetricsEvaluator_EvaluateToGpuValues(&evaluateParams), "NVPW_MetricsEvaluator_EvaluateToGpuValues");
-
-            if (rangeIndex == 0)
-            {
-                // Only values from the first range are currently utilized for counters
-                counterValue = metricValue;
-            }
+            perRangeCounters[rangeIndex].emplace_back(metricNames[metricIndex], ProfilingCounterType::Double, metricValue);
         }
-
-        counters.emplace_back(metricNames[metricIndex], ProfilingCounterType::Double, counterValue);
     }
 
-    return std::make_unique<KernelProfilingData>(counters);
+    std::vector<std::unique_ptr<KernelProfilingData>> result;
+    result.reserve(numRanges);
+    for (auto& counters : perRangeCounters)
+    {
+        result.push_back(std::make_unique<KernelProfilingData>(counters));
+    }
+
+    return result;
 }
 
 void CuptiMetricInterface::ListSupportedChips()
@@ -464,7 +494,8 @@ std::vector<uint8_t> CuptiMetricInterface::GetCounterDataImagePrefix(const std::
 }
 
 void CuptiMetricInterface::CreateCounterDataImage(const std::vector<uint8_t>& counterDataImagePrefix,
-    std::vector<uint8_t>& counterDataImage, std::vector<uint8_t>& counterDataScratchBuffer) const
+    std::vector<uint8_t>& counterDataImage, std::vector<uint8_t>& counterDataScratchBuffer,
+    const uint32_t maxProfiledRanges) const
 {
     const CUpti_Profiler_CounterDataImageOptions counterDataImageOptions =
     {
@@ -472,8 +503,8 @@ void CuptiMetricInterface::CreateCounterDataImage(const std::vector<uint8_t>& co
         nullptr,
         counterDataImagePrefix.data(),
         counterDataImagePrefix.size(),
-        m_MaxProfiledRanges,
-        m_MaxProfiledRanges,
+        maxProfiledRanges,
+        maxProfiledRanges,
         m_MaxRangeNameLength
     };
 

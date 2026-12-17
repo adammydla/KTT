@@ -1,0 +1,21 @@
+{
+ "baseline": {"mean_temperature_c":47.52848101265823,"mean_w":19.35051071080818,"runs":2,"slope_w_per_c":0.0},
+ "board": {"clock_policy_ms_during_run":{"board-limit":0.0,"reliability":0.0},"ecc_enabled":null,"memory_power_w":null,"memory_temperature_c":null,"nvlink_low_power":null,"power_profiles_enforced":null,"power_profiles_requested":null,"power_smoothing_enabled":null},
+ "compute_capability": "8.9",
+ "cuda_context": {"generic_compression_supported":true,"l2_fetch_granularity_bytes":64,"l2_persisting_set_aside_bytes":6291456},
+ "device": "NVIDIA GeForce RTX 4060 Ti",
+ "fit_min_duty_pct": 25,
+ "fits": [
+  {"duties":"100/25","fixed_w":-0.8512444735252584,"footprint_bytes":0,"level":"compute","operation":"ffma-lanes1","pj_per_access":98.55932295611332,"r2":null,"width_bytes":0},
+  {"duties":"100/25","fixed_w":-0.1741281367365186,"footprint_bytes":0,"level":"compute","operation":"ffma-lanes8","pj_per_access":13.597911493834069,"r2":null,"width_bytes":0},
+  {"duties":"100/25","fixed_w":-0.251354339615931,"footprint_bytes":0,"level":"compute","operation":"imad-lanes1","pj_per_access":82.39120637101722,"r2":null,"width_bytes":0},
+  {"duties":"100/25","fixed_w":-0.5054706441846859,"footprint_bytes":0,"level":"compute","operation":"imad-lanes8","pj_per_access":15.63718630804481,"r2":null,"width_bytes":0}
+ ],
+ "idle": [
+  {"label":"idle-noctx","memory_clock_mhz":8750.0,"power_w":17.433525974025976,"sm_clock_mhz":1200.0,"temperature_c":40.94155844155844},
+  {"label":"idle-start","memory_clock_mhz":8750.0,"power_w":17.07288235294115,"sm_clock_mhz":1200.0,"temperature_c":39.31372549019608},
+  {"label":"idle-end","memory_clock_mhz":8750.0,"power_w":17.72350657894736,"sm_clock_mhz":1200.0,"temperature_c":43.723684210526315}
+ ],
+ "provenance": {"cuda_driver_version":"12.4","driver_version":"550.163.01","power_limit_w":165.0,"serial":null,"uuid":"GPU-7589762d-796f-4a2c-b061-837d2f67658d"},
+ "sm_clock_mhz": 1200.0
+}

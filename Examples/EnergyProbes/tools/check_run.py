@@ -20,6 +20,8 @@ NOISE_FACTOR = 3.0
 NOISE_LIMIT = 0.25
 DUTY_OVERSHOOT = 1.5
 SYSMEM_PER_ACCESS = 0.01
+DRAM_SHARE = 0.85    # a load at DRAM gets at least this share of its L2 sectors from DRAM
+FAR_FROM_LIMIT = 0.9  # sw-power-cap means nothing while the power stays below this share of the limit and the clock does not move
 
 
 class Report:
@@ -51,6 +53,19 @@ def read_fits(prefix):
     with open(prefix + "_energy_table.json") as file:
         fits = json.load(file)["fits"]
     return [{k: "" if v is None else str(v) for k, v in f.items()} for f in fits if f.get("payload", "random") == "random"]
+
+
+def compute_capability(prefix):
+    with open(prefix + "_energy_table.json") as file:
+        table = json.load(file)
+    value = number(table.get("compute_capability"))
+    return counter_table.device_compute_capability(table.get("device") or "") if math.isnan(value) else value
+
+
+def power_limit(prefix):
+    """The board power limit (W) the run recorded, NaN if it did not."""
+    with open(prefix + "_energy_table.json") as file:
+        return number((json.load(file).get("provenance") or {}).get("power_limit_w"))
 
 
 def fit_table(fits):
@@ -132,7 +147,7 @@ def check_baseline_temperature(probes, powers, temperatures, report):
         report.add("PASS", "baseline follows temperature", f"flat, no clear slope: {detail}")
 
 
-def check_measurement(rows, report, noise):
+def check_measurement(rows, report, noise, limit_w=math.nan):
     probes = [r for r in rows if is_probe(r)]
     invalid = [r for r in probes if r["valid"] != "1" or "run failed" in r["note"]]
     report.check(not invalid, "every configuration ran", f"{len(probes) - len(invalid)} of {len(probes)} probe rows valid")
@@ -146,9 +161,16 @@ def check_measurement(rows, report, noise):
     worst = max(clocks) if clocks else math.nan
     report.check(clocks and worst <= CLOCK_TOLERANCE_PCT, "SM clock of every row = baseline's",
                  f"{len(clocks)} rows, largest difference {worst:.2f} % (limit {CLOCK_TOLERANCE_PCT} %)")
-    limited = [r for r in probes if r["clock_limiters"] not in ("", "none")]
+    # Blackwell (RTX 5050) raises sw-power-cap above about 54 W of its 130 W without touching the clock: that is no limit
+    flagged = [r for r in probes if r["clock_limiters"] not in ("", "none")]
+    highest = max((number(r["power_w"]) for r in flagged), default=math.nan)
+    harmless = [r for r in flagged if r["clock_limiters"] == "sw-power-cap" and highest < FAR_FROM_LIMIT * limit_w
+                and abs(number(r["clock_difference_pct"])) <= CLOCK_TOLERANCE_PCT]
+    limited = [r for r in flagged if r not in harmless]
     report.check(not limited, "no clock limiter active", f"{len(limited)} rows with limiters"
-                 + (f" ({limited[0]['clock_limiters']})" if limited else ""), failure="WARN")
+                 + (f" ({limited[0]['clock_limiters']})" if limited else "")
+                 + (f"; {len(harmless)} rows have the flag sw-power-cap without effect: the clock held, at most {highest:.0f} W of "
+                    f"{limit_w:.0f} W" if harmless else ""), failure="WARN")
 
     rates = {}
     for r in probes:
@@ -213,7 +235,7 @@ def check_measurement(rows, report, noise):
         spreads = [number(r["power_spread_pct"]) for r in unsettled if not math.isnan(number(r["power_spread_pct"]))]
         note = ("; not settled: " + ", ".join(f"duty {d}: {n}" for d, n in sorted(by_duty.items()))
                 + (f", spread up to {max(spreads):.1f} %" if spreads else "")) if unsettled else ""
-        report.check(len(unsettled) <= 0.02 * len(judged), "KTT's power reading settled",
+        report.check(len(unsettled) <= 0.02 * len(judged), "power readings settled",
                      f"{len(judged) - len(unsettled)} of {len(judged)} configurations{note}", failure="WARN")
 
     c_ratios = [number(r["counter_power_w"]) / number(r["power_w"]) for r in probes
@@ -323,9 +345,20 @@ def check_relations(rows, fits_list, report, noise):
                              f"{scat:.0f} vs {adj:.0f} pJ", failure="WARN")
 
 
-def check_counters(counter_rows, report):
+def check_counters(counter_rows, report, compute_capability=None):
     get = lambda r, name: counter_table.value_of(r, name) if name in counter_table.ENTRIES else math.nan  # noqa: E731
     rows = full_rate(counter_rows)
+    present = {name for name in counter_table.NAMES if any(not math.isnan(number(r.get(name))) for r in rows.values())}
+    _, _, missing = counter_table.coverage(present, compute_capability)
+    # a group that is absent as a whole is an older run's: its events are then counted with their pipe
+    groups = {counter_table.ENTRIES[name].get("group") for name in present} | {None}
+    missing = [name for name in missing if counter_table.ENTRIES[name].get("group") in groups]
+    if rows:
+        report.check(not missing, "every event has its counters",
+                     f"{len(present)} counters collected" + ("; not available in this run: " + ", ".join(
+                         f"{name} (\"{counter_table.ENTRIES[name]['feeds']}\" counts 0)" for name in missing)
+                         + "; a newer CUDA toolkit may have them (tools/check_chip_metrics.py)" if missing else ""),
+                     failure="WARN")
     l1_rows = l2_rows = dram_rows = 0
     bad, instructions = [], {}
 
@@ -377,6 +410,23 @@ def check_counters(counter_rows, report):
         report.check(not off, "locality, write hit their level",
                      f"{checked} rows" + ("; off: " + "; ".join(off[:4]) if off else ""))
 
+    # Loads only: a store of part of a sector writes it to L2 several times. A share between 0 and DRAM_SHARE can also come from sectors
+    # that L1 dropped before all their words were read (rows with many warps).
+    shares = []
+    for (level, operation, width), r in rows.items():
+        if r["probe"] not in ("rows", "sub-sector", "write path") or level not in ("L2", "DRAM") or operation.startswith("st"):
+            continue
+        sectors = get(r, "lts__t_sectors_srcunit_tex_op_read.sum")
+        if sectors > 0:
+            shares.append((get(r, "dram__sectors_read.sum") / sectors, level, f"{operation} w{width}"))
+    if shares:
+        off = sorted((share, name) for share, level, name in shares
+                     if (share < DRAM_SHARE if level == "DRAM" else share > 0.05))
+        report.check(not off, "rows, sub-sector, write path: level",
+                     f"{len(shares)} loads" + (f"; {len(off)} off (share of the L2 sectors that came from DRAM): " + ", ".join(
+                         f"{name} {share:.2f}" for share, name in off[:8]) + ("; the fit uses the counters, so they count as what they "
+                         "read, but they do not measure the level they are named after") if off else ""), failure="WARN")
+
     for width, values in sorted(instructions.items()):
         low, high = min(v for _, v in values), max(v for _, v in values)
         report.check(high <= low * 1.03, f"ld w{width}: same instructions per level",
@@ -404,6 +454,11 @@ def check_counters(counter_rows, report):
             requests = get(r, "idc__requests.sum")
             per_access = requests / (number(r["accesses_per_launch"]) / 32)
             to_l15 = get(r, "idc__requests_lookup_miss_tag_miss.sum") / requests
+            if math.isnan(to_l15):
+                report.add("WARN", f"constant probe {level}", f"{per_access:.3f} requests per warp access; its level cannot be "
+                           "checked without idc__requests_lookup_miss_tag_miss (a miss may be asked for again, which the "
+                           "requests then count)")
+                continue
             report.check(abs(per_access - 1) <= 0.05 and (to_l15 <= 0.05 if level == "const-L1" else to_l15 >= 0.8),
                          f"constant probe {level}", f"{per_access:.3f} requests per warp access, {100 * to_l15:.1f} % to L1.5")
 
@@ -495,13 +550,13 @@ def main():
     report = Report()
     noise = baseline_noise(rows)
     print(f"== {args.run}: measurement (power noise {noise:.2f} W: the sleeps' sd around their temperature line)")
-    check_measurement(rows, report, noise)
+    check_measurement(rows, report, noise, power_limit(args.run))
     check_fits(rows, fits, report, noise)
     print(f"== {args.run}: relations")
     check_relations(rows, fits, report, noise)
     if args.counters:
         print(f"== {args.counters}: counters")
-        check_counters(read(args.counters + ".csv"), report)
+        check_counters(read(args.counters + ".csv"), report, compute_capability(args.run))
     print(f"{report.counts['PASS']} passed, {report.counts['WARN']} warnings, {report.counts['FAIL']} failed")
     sys.exit(1 if report.counts["FAIL"] else 0)
 
